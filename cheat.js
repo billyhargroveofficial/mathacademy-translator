@@ -17,7 +17,7 @@
   const XP_GOAL_KEY = 'mat-xp-goal';
 
   let collapsed = false;
-  let openState = { id: false, deriv: false, integ: true, stat: false, graph: false };
+  let openState = { id: false, deriv: false, integ: true, geom: false, stat: false, graph: false };
   let scale = 1.0;
   let pos = null;
   let xpCount = 0;
@@ -41,6 +41,7 @@
         id: !!savedOpen.id,
         deriv: savedOpen.deriv !== undefined ? !!savedOpen.deriv : !!savedOpen.calc,
         integ: savedOpen.integ !== undefined ? !!savedOpen.integ : !!savedOpen.calc,
+        geom: !!savedOpen.geom,
         stat: !!savedOpen.stat,
         graph: !!savedOpen.graph,
       };
@@ -275,7 +276,24 @@
     '\\int \\frac{\\mathrm{d}x}{1+x^2} = \\arctan x',
   ]));
 
-  // 4. Статистика (1 чистый крупный столбец)
+  // 4. Прямые, касательные, параболы и кривые (1 чистый столбец)
+  const secGeom = mkSection('geom', 'Прямые и кривые', mkLines([
+    'y - y_1 = m(x - x_1)',
+    ['y = mx + b, \\qquad m = \\frac{y_2 - y_1}{x_2 - x_1}', 'mc-dim'],
+    'y - f(a) = f\'(a)(x - a)',
+    ['m_{\\perp} = -\\frac{1}{m}, \\qquad y - f(a) = -\\frac{1}{f\'(a)}(x - a)', 'mc-dim'],
+    ['y = ax^2 + bx + c', 'mc-gap'],
+    ['y = a(x - h)^2 + k, \\qquad h = -\\frac{b}{2a},\\; k = f(h)', 'mc-dim'],
+    ['y = a(x - r_1)(x - r_2)', 'mc-dim'],
+    ['x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}', 'mc-dim'],
+    ['(x - h)^2 + (y - k)^2 = r^2', 'mc-gap'],
+    ['\\frac{(x - h)^2}{a^2} + \\frac{(y - k)^2}{b^2} = 1', 'mc-dim'],
+    ['\\frac{(x - h)^2}{a^2} - \\frac{(y - k)^2}{b^2} = 1', 'mc-dim'],
+    ['d = \\sqrt{(x_2 - x_1)^2 + (y_2 - y_1)^2}', 'mc-gap'],
+    ['M = \\left(\\frac{x_1 + x_2}{2},\\; \\frac{y_1 + y_2}{2}\\right)', 'mc-dim'],
+  ]));
+
+  // 5. Статистика (1 чистый крупный столбец)
   const secStat = mkSection('stat', 'Статистика', mkLines([
     'S_{xx} = \\sum (x_i - \\bar x)^2',
     ['S_{xx} = \\sum x_i^2 - \\frac{(\\sum x_i)^2}{n} = \\sum x_i^2 - n\\bar x^2', 'mc-dim'],
@@ -300,7 +318,7 @@
     </div>
   `);
 
-  panel.append(head, secId, secDeriv, secInteg, secStat, secGraph);
+  panel.append(head, secId, secDeriv, secInteg, secGeom, secStat, secGraph);
 
   // --- Минималистичный счётчик XP справа внизу ---
   const xpBox = document.createElement('div');
