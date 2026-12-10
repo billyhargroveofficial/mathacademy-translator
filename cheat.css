@@ -1,0 +1,482 @@
+/* Невесомая минималистичная LaTeX-шпаргалка поверх MathAcademy.
+   Настоящий Computer Modern через KaTeX HTML + WOFF2, один крупный читаемый столбец,
+   раскрывающиеся секции, крутилка масштаба, нативный position: fixed — 0 px дрожания. */
+#mat-cheat-ui {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483640;
+  pointer-events: none;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#mat-cheat-panel {
+  --mc-scale: 1;
+  position: absolute;
+  left: 14px;
+  top: 56px;
+  width: max-content;
+  max-width: calc(100vw - 90px);
+  max-height: calc(100vh - 68px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  pointer-events: none;
+  box-sizing: border-box;
+  font-size: calc(14px * var(--mc-scale));
+  color: rgba(232, 236, 242, 0.90);
+}
+
+#mat-cheat-panel::-webkit-scrollbar {
+  display: none;
+}
+
+#mat-cheat-ui[data-theme="light"] #mat-cheat-panel {
+  color: rgba(24, 27, 34, 0.90);
+}
+
+/* Почти невидимая микро-ручка сверху: только перемещалка и масштаб −/+ */
+#mat-cheat-head {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  margin-bottom: 4px;
+  cursor: grab;
+  opacity: 0.24;
+  transition: opacity 0.16s ease;
+  font-size: 11px;
+}
+
+#mat-cheat-head:hover,
+#mat-cheat-head:focus-within,
+#mat-cheat-head:active {
+  opacity: 0.92;
+}
+
+#mat-cheat-head:active {
+  cursor: grabbing;
+}
+
+#mat-cheat-head .mc-grip::before {
+  content: "";
+  display: inline-block;
+  width: 18px;
+  height: 3px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.55;
+  vertical-align: middle;
+}
+
+.mc-scale-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  cursor: default;
+}
+
+#mat-cheat-head button {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  height: 18px;
+  min-width: 18px;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0 3px;
+}
+
+#mat-cheat-head button:hover {
+  background: rgba(128, 134, 150, 0.22);
+}
+
+#mat-cheat-scale-val {
+  font-size: 10px !important;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.68;
+  min-width: 28px;
+}
+
+#mat-cheat-ui.mat-cheat-collapsed #mat-cheat-panel {
+  display: none;
+}
+
+/* Чистые KaTeX-формулы (Computer Modern как у MathAcademy, масштабируются через em!) */
+#mat-cheat-panel .katex {
+  font-size: 1em;
+  line-height: 1.25;
+  color: inherit;
+}
+
+/* Раскрывающиеся секции без сепараторов и треугольников */
+.mc-sec {
+  margin-bottom: 1.25em;
+}
+
+.mc-sec.mc-closed {
+  margin-bottom: 8px;
+}
+
+.mc-sec:last-child {
+  margin-bottom: 0;
+}
+
+.mc-sec-head {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  opacity: 0.56;
+  padding: 2px 6px 2px 0;
+  margin-bottom: 0.45em;
+  cursor: pointer;
+  transition: opacity 0.14s ease;
+}
+
+.mc-sec.mc-closed .mc-sec-head {
+  opacity: 0.34;
+  margin-bottom: 0;
+}
+
+.mc-sec-head:hover {
+  opacity: 0.96;
+}
+
+.mc-sec.mc-closed .mc-sec-body {
+  display: none;
+}
+
+/* Единый чистый список формул в один столбец */
+.mc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.36em;
+}
+
+.mc-list > div {
+  white-space: nowrap;
+}
+
+.mc-list .mc-dim {
+  opacity: 0.44;
+}
+
+.mc-list .mc-gap {
+  margin-top: 1.05em;
+}
+
+/* 9 элементарных графиков (2 колонки покрупнее, масштабируются через em) */
+.mc-graphs {
+  display: grid;
+  grid-template-columns: repeat(2, 7.2em);
+  gap: 0.65em 0.85em;
+}
+
+.mc-gcard {
+  position: relative;
+  height: 3.9em;
+  overflow: hidden;
+}
+
+.mc-gcard svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.mc-glabel {
+  position: absolute;
+  left: 2px;
+  top: 0;
+  line-height: 1;
+  opacity: 0.84;
+  pointer-events: none;
+}
+
+.mc-glabel .katex {
+  font-size: 0.78em;
+}
+
+#mat-cheat-ui .mc-axis {
+  stroke: currentColor;
+  stroke-opacity: 0.22;
+  stroke-width: 0.75;
+}
+
+#mat-cheat-ui .mc-asym {
+  stroke: currentColor;
+  stroke-opacity: 0.26;
+  stroke-width: 0.7;
+  stroke-dasharray: 2 2.2;
+}
+
+#mat-cheat-ui .mc-curve {
+  stroke: currentColor;
+  stroke-opacity: 0.88;
+  stroke-width: 1.35;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#mat-cheat-ui .mc-curve-alt {
+  stroke: currentColor;
+  stroke-opacity: 0.36;
+  stroke-width: 1.0;
+  stroke-dasharray: 2.2 2;
+  fill: none;
+  stroke-linecap: round;
+}
+
+#mat-cheat-ui .mc-tick {
+  fill: currentColor;
+  fill-opacity: 0.52;
+  font-size: 6.2px;
+  font-family: "KaTeX_Main", Georgia, serif;
+}
+
+/* Минималистичный счётчик XP справа внизу */
+#mat-xp-box {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  color: rgba(232, 236, 242, 0.90);
+}
+
+#mat-cheat-ui[data-theme="light"] #mat-xp-box {
+  color: rgba(24, 27, 34, 0.90);
+}
+
+#mat-xp-pill {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(26, 28, 34, 0.74);
+  color: inherit;
+  border-radius: 10px;
+  padding: 6px 10px 6px;
+  min-width: 96px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  cursor: pointer;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
+  font-variant-numeric: tabular-nums;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+#mat-xp-pill:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+#mat-cheat-ui[data-theme="light"] #mat-xp-pill {
+  background: rgba(250, 251, 253, 0.88);
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.10);
+}
+
+.mc-xp-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 5px;
+}
+
+#mat-xp-val {
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1;
+}
+
+#mat-xp-unit {
+  font-size: 10px;
+  font-weight: 500;
+  opacity: 0.48;
+  letter-spacing: 0.01em;
+  line-height: 1;
+}
+
+.mc-xp-track {
+  width: 100%;
+  height: 3.5px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.11);
+  overflow: hidden;
+}
+
+#mat-cheat-ui[data-theme="light"] .mc-xp-track {
+  background: rgba(15, 23, 42, 0.10);
+}
+
+#mat-xp-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 99px;
+  background: #d99b26;
+  transition: width 0.22s ease, background 0.22s ease;
+}
+
+#mat-xp-fill.mc-xp-done {
+  background: #4ade80;
+}
+
+#mat-cheat-ui[data-theme="light"] #mat-xp-fill {
+  background: #eab308;
+}
+
+#mat-cheat-ui[data-theme="light"] #mat-xp-fill.mc-xp-done {
+  background: #16a34a;
+}
+
+#mat-xp-pop {
+  display: none;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px;
+  width: 176px;
+  border-radius: 12px;
+  background: rgba(24, 26, 32, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-sizing: border-box;
+}
+
+#mat-cheat-ui[data-theme="light"] #mat-xp-pop {
+  background: rgba(252, 252, 254, 0.94);
+  border-color: rgba(15, 23, 42, 0.13);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.14);
+}
+
+#mat-xp-box.mat-xp-open #mat-xp-pop {
+  display: flex;
+}
+
+.mc-xp-input-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+#mat-xp-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 25px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font-family: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  box-sizing: border-box;
+}
+
+#mat-xp-input:focus {
+  border-color: rgba(96, 165, 250, 0.65);
+}
+
+#mat-cheat-ui[data-theme="light"] #mat-xp-input {
+  background: rgba(15, 23, 42, 0.04);
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+.mc-xp-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  height: 25px;
+  min-width: 25px;
+  padding: 0 5px;
+  border-radius: 7px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease;
+}
+
+.mc-xp-btn:hover {
+  background: rgba(128, 136, 154, 0.24);
+}
+
+#mat-cheat-ui[data-theme="light"] .mc-xp-btn {
+  background: rgba(15, 23, 42, 0.05);
+  border-color: rgba(15, 23, 42, 0.10);
+}
+
+#mat-cheat-ui[data-theme="light"] .mc-xp-btn:hover {
+  background: rgba(15, 23, 42, 0.12);
+}
+
+.mc-xp-quick {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+}
+
+.mc-xp-quick .mc-xp-btn {
+  height: 22px;
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.mc-xp-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  padding-top: 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+#mat-cheat-ui[data-theme="light"] .mc-xp-foot {
+  border-top-color: rgba(15, 23, 42, 0.08);
+}
+
+.mc-xp-hint {
+  font-size: 9.5px;
+  opacity: 0.45;
+}
+
+.mc-xp-reset {
+  height: 20px;
+  padding: 0 7px;
+  font-size: 10px;
+  opacity: 0.78;
+}

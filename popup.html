@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { color-scheme: light dark; --bg: #fff; --fg: #111827; --muted: #6b7280; --track: #d1d5db; --on: #eab308; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1c2029; --fg: #f3f4f6; --muted: #9ca3af; --track: #3f4654; } }
+  body { margin: 0; width: 230px; background: var(--bg); color: var(--fg); font: 13px/1.3 -apple-system, system-ui, sans-serif; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 14px; cursor: pointer; }
+  .row + .row { border-top: 1px solid var(--track); }
+  .row small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+  .sw { position: relative; flex: none; width: 36px; height: 21px; border-radius: 11px; background: var(--track); transition: background .15s; }
+  .sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 17px; height: 17px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: left .15s; }
+  .row.on .sw { background: var(--on); }
+  .row.on .sw::after { left: 17px; }
+  .row.off-site { opacity: .45; pointer-events: none; }
+  #opts { color: var(--muted); font-size: 12px; }
+  #status { display: none; padding: 0 14px 10px; color: var(--muted); font-size: 11px; }
+  #status.err { color: #ef4444; }
+  #note { display: none; padding: 10px 14px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+  <div class="row" id="translate"><div>Перевод<small>Alt+Shift+T</small></div><div class="sw"></div></div>
+  <div class="row" id="dark"><div>Тёмная тема<small>Alt+Shift+D</small></div><div class="sw"></div></div>
+  <div class="row" id="draw"><div>Рисование поверх<small>B — перо · V — курсор · E — стёрка</small></div><div class="sw"></div></div>
+  <div class="row" id="opts"><div>Настройки DeepSeek…</div></div>
+  <div id="status"></div>
+  <div id="note">Откройте mathacademy.com или arxiv.org, чтобы управлять переводом и темой.</div>
+  <script src="popup.js"></script>
+</body>
+</html>

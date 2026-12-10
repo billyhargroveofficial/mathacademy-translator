@@ -1,0 +1,89 @@
+{
+  "manifest_version": 3,
+  "name": "MathAcademy Translator",
+  "version": "0.1.0",
+  "description": "Переводит уроки MathAcademy и статьи arXiv через DeepSeek, не трогая формулы.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "ma-translator@billy.local",
+      "strict_min_version": "128.0"
+    }
+  },
+  "permissions": [
+    "storage",
+    "unlimitedStorage"
+  ],
+  "host_permissions": [
+    "*://mathacademy.com/*",
+    "*://*.mathacademy.com/*",
+    "*://arxiv.org/*",
+    "*://*.arxiv.org/*",
+    "https://api.deepseek.com/*"
+  ],
+  "background": {
+    "scripts": [
+      "config.local.js",
+      "background.js"
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://mathacademy.com/*",
+        "*://*.mathacademy.com/*",
+        "*://arxiv.org/*",
+        "*://*.arxiv.org/*"
+      ],
+      "js": [
+        "katex.min.js",
+        "colors.js",
+        "content.js",
+        "cheat.js",
+        "draw.js"
+      ],
+      "css": [
+        "content.css",
+        "katex/katex.min.css",
+        "cheat.css",
+        "draw.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "*://arxiv.org/*",
+        "*://*.arxiv.org/*"
+      ],
+      "js": [
+        "arxiv-cats.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "Перевод: вкл/выкл"
+  },
+  "commands": {
+    "toggle-translation": {
+      "suggested_key": {
+        "default": "Alt+Shift+T"
+      },
+      "description": "Переключить перевод / оригинал"
+    }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "katex/fonts/*"
+      ],
+      "matches": [
+        "*://mathacademy.com/*",
+        "*://*.mathacademy.com/*"
+      ]
+    }
+  ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  }
+}

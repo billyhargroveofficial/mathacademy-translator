@@ -1,0 +1,13 @@
+.DS_Store
+config.local.js
+*.xpi
+dist/
+safari/
+safari-ios/
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/mat/
+

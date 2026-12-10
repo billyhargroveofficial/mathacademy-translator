@@ -1,0 +1,227 @@
+#mat-badge {
+  position: fixed; right: 14px; bottom: 14px; z-index: 2147483647;
+  font: 600 12px/1 -apple-system, system-ui, sans-serif;
+  padding: 7px 10px; border-radius: 14px; cursor: pointer; user-select: none;
+  background: #1f2937; color: #f9fafb; box-shadow: 0 2px 8px rgba(0,0,0,.25); opacity: .85;
+}
+#mat-badge:hover { opacity: 1; }
+#mat-badge.mat-err { background: #b91c1c; }
+#mat-badge.mat-off { background: #6b7280; }
+#mat-badge { display: flex; gap: 0; padding: 0; overflow: hidden; }
+#mat-badge > span { padding: 7px 10px; }
+#mat-badge .mat-prov { border-left: 1px solid rgba(255,255,255,.25); font-weight: 500; }
+#mat-badge > span:hover { background: rgba(255,255,255,.12); }
+
+/* «Чем интересно» под статьями в списках arXiv. */
+.mat-why { margin: 6px 0 2px; padding: 6px 10px; border-radius: 6px; background: #f1f3f6; color: #374151; font-size: .92em; line-height: 1.4; max-width: 70em; }
+.mat-why.mat-wait { color: #9ca3af; }
+
+/* Списки arXiv лентой в стиле X: колонка 600 px, разделители между постами, аватар 40 px,
+   цвета и шрифтовой стек X (Chirp, если установлен; иначе системный). */
+html.mat-feed, html.mat-article {
+  --f-bg: #fff; --f-fg: #0f1419; --f-muted: #536471; --f-line: #eff3f4; --f-link: #1d9bf0;
+  --f-hover: #f7f9f9; --f-card: #f7f9f9;
+  --f-font: "TwitterChirp", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+html.mat-feed.mat-feed-dark, html.mat-article.mat-feed-dark {
+  --f-bg: #000; --f-fg: #e7e9ea; --f-muted: #71767b; --f-line: #2f3336; --f-hover: #080808; --f-card: #16181c;
+  color-scheme: dark;
+}
+html.mat-feed, html.mat-feed body, html.mat-feed #content, html.mat-feed #content-inner {
+  background: var(--f-bg) !important; color: var(--f-fg);
+}
+html.mat-feed #dlpage {
+  max-width: 600px; margin: 0 auto; padding: 0; min-height: 100vh;
+  border-left: 1px solid var(--f-line); border-right: 1px solid var(--f-line);
+  font: 15px/20px var(--f-font); color: var(--f-fg); background: var(--f-bg);
+}
+html.mat-feed #dlpage h1 { margin: 0; padding: 14px 16px 2px; font: 800 20px/24px var(--f-font); color: var(--f-fg); }
+html.mat-feed #dlpage h2, html.mat-feed #dlpage h3 { margin: 0; padding: 0 16px 10px; font: 400 13px/16px var(--f-font); color: var(--f-muted); }
+html.mat-feed #dlpage .paging, html.mat-feed #dlpage .morefewer { padding: 2px 16px 10px; font-size: 13px; color: var(--f-muted); }
+html.mat-feed #dlpage a { color: var(--f-link); text-decoration: none; }
+html.mat-feed #dlpage a:hover { text-decoration: underline; }
+html.mat-feed dl#articles { margin: 0; border-top: 1px solid var(--f-line); }
+
+html.mat-feed .mat-post {
+  display: grid; grid-template-columns: minmax(0, 1fr);
+  padding: 12px 16px; border-bottom: 1px solid var(--f-line); transition: background .15s;
+}
+html.mat-feed .mat-post:hover { background: var(--f-hover); }
+html.mat-feed .mat-post dd, html.mat-feed .mat-post .meta { display: contents; }
+html.mat-feed .mat-post dd { margin: 0; }
+html.mat-feed .mat-post .descriptor { display: none !important; }
+
+/* шапка поста: авторы — как «имя @ник» */
+html.mat-feed .mat-post .list-authors { order: 1; color: var(--f-muted); font-size: 14px; line-height: 18px; }
+html.mat-feed .mat-post .list-authors a { color: var(--f-muted) !important; }
+html.mat-feed .mat-post .list-authors a:first-of-type { color: var(--f-fg) !important; font-weight: 700; }
+/* текст поста */
+html.mat-feed .mat-post .list-title { order: 2; margin: 2px 0 0; font: 400 15px/20px var(--f-font) !important; color: var(--f-fg); }
+html.mat-feed .mat-post p.mathjax {
+  order: 3; margin: 6px 0 0; font-size: 15px; line-height: 20px; color: var(--f-fg); cursor: pointer;
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+}
+html.mat-feed .mat-post p.mathjax.mat-open { display: block; }
+html.mat-feed .mat-post .mat-why {
+  order: 4; margin: 10px 0 0; padding: 12px 14px; max-width: none; border-radius: 16px;
+  background: var(--f-card); color: var(--f-fg); font: 15px/20px var(--f-font);
+}
+html.mat-feed .mat-post .mat-why.mat-wait { color: var(--f-muted); }
+html.mat-feed .mat-post .list-comments, html.mat-feed .mat-post .list-journal-ref,
+html.mat-feed .mat-post .list-subjects { order: 5; margin-top: 6px; font-size: 12px; line-height: 15px; color: var(--f-muted); opacity: .75; }
+html.mat-feed .mat-post .list-comments a, html.mat-feed .mat-post .list-journal-ref a { color: inherit !important; text-decoration: underline !important; text-decoration-color: var(--f-line) !important; }
+html.mat-feed .mat-post .list-journal-ref, html.mat-feed .mat-post .list-subjects { margin-top: 2px; }
+html.mat-feed .mat-post .primary-subject { color: var(--f-muted); font-weight: 400; }
+/* панель действий снизу: номер, PDF, HTML, другое — без скобок и запятых */
+html.mat-feed .mat-post dt { order: 6; margin: 8px 0 0; font-size: 0; display: flex; gap: 18px; align-items: center; opacity: .75; }
+html.mat-feed .mat-post:hover dt { opacity: 1; }
+html.mat-feed .mat-post dt a { font: 400 12px/16px var(--f-font) !important; color: var(--f-muted) !important; }
+html.mat-feed .mat-post dt a:hover { color: var(--f-link) !important; text-decoration: none !important; }
+html.mat-feed .mat-post dt a[name] { display: none; }
+
+html.mat-feed .ds-site-footer { background: var(--f-bg) !important; border-color: var(--f-line) !important; color: var(--f-muted); }
+html.mat-feed .ds-site-footer a { color: var(--f-muted) !important; }
+
+/* Левое меню разделов (как навигация X, но плотнее): фиксированная колонка слева от ленты. */
+#mat-nav { display: none; }
+#mat-nav-btn { display: none; }
+html.mat-feed #mat-nav {
+  display: block; position: fixed; z-index: 50; top: 60px; bottom: 0; width: 220px;
+  left: max(8px, calc(50% - 300px - 232px)); overflow-y: auto; padding: 0 2px 24px;
+  font: 13px/16px var(--f-font); color: var(--f-fg); scrollbar-width: none;
+}
+html.mat-feed #mat-nav::-webkit-scrollbar { display: none; }
+html.mat-feed #mat-nav .mat-nav-h { padding: 2px 10px 6px; font: 800 15px/20px var(--f-font); }
+html.mat-feed #mat-nav summary {
+  list-style: none; cursor: pointer; padding: 4px 10px; border-radius: 9999px; font-size: 14px; line-height: 18px;
+}
+html.mat-feed #mat-nav summary::-webkit-details-marker { display: none; }
+html.mat-feed #mat-nav details[open] > summary { font-weight: 700; }
+html.mat-feed #mat-nav summary:hover, html.mat-feed #mat-nav a:hover { background: var(--f-navhover); }
+html.mat-feed #mat-nav a {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 6px; padding: 2px 10px 2px 18px;
+  border-radius: 9999px; color: var(--f-fg) !important; text-decoration: none !important;
+  white-space: nowrap; overflow: hidden;
+}
+html.mat-feed #mat-nav a > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+html.mat-feed #mat-nav a.mat-arch { font-weight: 700; margin-top: 2px; }
+html.mat-feed #mat-nav a small { flex: none; color: var(--f-muted); font-size: 11px; }
+html.mat-feed #mat-nav a.mat-cur { font-weight: 700; background: var(--f-navhover); }
+html.mat-feed #mat-nav a.mat-cur small { color: var(--f-link); }
+html.mat-feed { --f-navhover: rgba(15, 20, 25, .1); }
+html.mat-feed.mat-feed-dark { --f-navhover: rgba(231, 233, 234, .1); }
+/* Узкий экран (iPhone, маленькое окно): меню по кнопке поверх ленты. */
+@media (max-width: 1099px) {
+  html.mat-feed #mat-nav { display: none; }
+  html.mat-feed #mat-nav-btn {
+    display: block; position: fixed; z-index: 51; left: 12px; bottom: 16px; padding: 8px 14px;
+    border: 0; border-radius: 9999px; background: var(--f-link); color: #fff; font: 700 14px/18px var(--f-font);
+  }
+  html.mat-feed.mat-nav-open #mat-nav {
+    display: block; left: 0; top: 0; width: min(280px, 85vw); padding-top: 12px; background: var(--f-bg);
+  }
+}
+
+/* Лампочка «💡»: при наведении загорается (свечение и лёгкое покачивание), пока модель пишет — пульсирует. */
+.mat-why-btn { cursor: pointer; display: inline-block; transition: transform .2s, filter .2s; }
+html.mat-feed .mat-post dt a.mat-why-btn {
+  font-size: 15px !important; line-height: 16px !important; text-decoration: none !important;
+  filter: grayscale(1) brightness(1.4); opacity: .8;
+}
+html.mat-feed .mat-post dt a.mat-why-btn:hover {
+  filter: grayscale(0) drop-shadow(0 0 6px rgba(255, 214, 10, .9)); opacity: 1;
+  animation: mat-bulb-wiggle .5s ease-in-out;
+}
+html.mat-feed .mat-post dt a.mat-why-btn[data-busy] {
+  filter: grayscale(0); opacity: 1; animation: mat-bulb-pulse 1s ease-in-out infinite;
+}
+@keyframes mat-bulb-wiggle { 0%, 100% { transform: rotate(0) scale(1.15); } 30% { transform: rotate(-14deg) scale(1.15); } 60% { transform: rotate(10deg) scale(1.15); } }
+@keyframes mat-bulb-pulse {
+  0%, 100% { transform: scale(1); filter: drop-shadow(0 0 0 rgba(255, 214, 10, 0)); }
+  50% { transform: scale(1.2); filter: drop-shadow(0 0 8px rgba(255, 214, 10, 1)); }
+}
+
+/* HTML-статья arXiv как статья в X: колонка 640 px, Chirp/системный шрифт 17/26, крупный заголовок,
+   строка автора, аннотация и теоремы — карточками, формулы прокручиваются вбок, а не вылезают. */
+html.mat-article, html.mat-article body, html.mat-article .ltx_page_main, html.mat-article .ltx_page_content,
+html.mat-article article.ltx_document { background: var(--f-bg) !important; color: var(--f-fg) !important; }
+html.mat-article .ltx_page_main {
+  max-width: 640px !important; width: auto !important; margin: 0 auto !important; padding: 0 16px 48px !important;
+  border-left: 1px solid var(--f-line); border-right: 1px solid var(--f-line); min-height: 100vh;
+}
+html.mat-article .ltx_page_content, html.mat-article article.ltx_document {
+  max-width: none !important; width: auto !important; margin: 0 !important; padding: 0 !important;
+}
+html.mat-article #infobox, html.mat-article .ltx_authors, html.mat-article .color-tog { display: none !important; }
+html.mat-article article.ltx_document { font: 17px/26px var(--f-font) !important; }
+html.mat-article .ltx_document .ltx_p, html.mat-article .ltx_document .ltx_para,
+html.mat-article .ltx_document .ltx_item, html.mat-article .ltx_document li {
+  font: inherit !important; color: inherit; text-align: left !important; hyphens: auto;
+}
+html.mat-article .ltx_para { margin: 0 0 16px !important; }
+html.mat-article .ltx_p { margin: 0 !important; }
+html.mat-article h1.ltx_title_document {
+  margin: 28px 0 14px !important; font: 800 31px/36px var(--f-font) !important; letter-spacing: -.01em; text-align: left !important;
+}
+html.mat-article .ltx_title_section { margin: 40px 0 12px !important; font: 800 24px/30px var(--f-font) !important; }
+html.mat-article .ltx_title_subsection { margin: 28px 0 10px !important; font: 700 20px/26px var(--f-font) !important; }
+html.mat-article .ltx_title_subsubsection, html.mat-article .ltx_title_paragraph { margin: 20px 0 8px !important; font: 700 17px/24px var(--f-font) !important; }
+html.mat-article .ltx_title .ltx_tag { color: var(--f-muted); margin-right: .4em; }
+
+html.mat-article .mat-art-head { display: flex; gap: 0; align-items: center; margin: 0 0 24px; padding-bottom: 16px; border-bottom: 1px solid var(--f-line); }
+html.mat-article .mat-art-names { font: 15px/20px var(--f-font); color: var(--f-muted); }
+html.mat-article .mat-art-names b { color: var(--f-fg); }
+html.mat-article .mat-art-sub { font: 13px/18px var(--f-font); color: var(--f-muted); }
+
+html.mat-article .ltx_abstract {
+  margin: 0 0 28px !important; padding: 16px 18px !important; border-radius: 16px; background: var(--f-card) !important;
+}
+html.mat-article .ltx_title_abstract { margin: 0 0 6px !important; font: 700 13px/16px var(--f-font) !important; color: var(--f-muted); text-transform: uppercase; letter-spacing: .04em; text-align: left !important; }
+html.mat-article .ltx_theorem {
+  margin: 0 0 16px !important; padding: 12px 16px !important; border-radius: 16px; background: var(--f-card) !important;
+}
+html.mat-article .ltx_theorem .ltx_para:last-child { margin-bottom: 0 !important; }
+html.mat-article .ltx_title_theorem, html.mat-article .ltx_title_proof { font: 700 17px/26px var(--f-font) !important; }
+html.mat-article .ltx_equation, html.mat-article .ltx_equationgroup, html.mat-article table.ltx_eqn_table {
+  display: block; max-width: 100%; overflow-x: auto; overflow-y: hidden; margin: 8px 0 !important;
+}
+html.mat-article math { color: inherit !important; }
+html.mat-article .ltx_document a { color: var(--f-link) !important; text-decoration: none !important; }
+html.mat-article .ltx_document a:hover { text-decoration: underline !important; }
+html.mat-article .ltx_figure img, html.mat-article .ltx_graphics { max-width: 100% !important; height: auto !important; border-radius: 16px; }
+html.mat-article .ltx_caption { font: 14px/20px var(--f-font) !important; color: var(--f-muted) !important; }
+html.mat-article .ltx_tabular { font-size: 15px; }
+html.mat-article .ltx_tabular td, html.mat-article .ltx_tabular th { border-color: var(--f-line) !important; }
+html.mat-article .ltx_bibliography { font: 14px/20px var(--f-font) !important; }
+html.mat-article .ltx_bibliography .ltx_title_bibliography { font: 800 24px/30px var(--f-font) !important; }
+html.mat-article .ltx_bibitem { margin-bottom: 8px !important; color: var(--f-fg); }
+html.mat-article .ltx_note_content { background: var(--f-card) !important; color: var(--f-fg) !important; border-radius: 12px; }
+
+/* Оглавление — компактной колонкой слева, как меню разделов в ленте. */
+html.mat-article nav.ltx_page_navbar {
+  position: fixed !important; z-index: 50; top: 64px !important; bottom: 0; left: max(8px, calc(50% - 320px - 232px)) !important;
+  width: 220px !important; height: auto !important; overflow-y: auto; padding: 0 !important; margin: 0 !important;
+  background: transparent !important; border: 0 !important; scrollbar-width: none;
+}
+html.mat-article nav.ltx_page_navbar .ltx_TOC { padding: 0 !important; margin: 0 !important; background: transparent !important; border: 0 !important; }
+html.mat-article nav.ltx_page_navbar a {
+  display: block; padding: 3px 10px !important; border-radius: 9999px; font: 400 13px/16px var(--f-font) !important;
+  color: var(--f-muted) !important; text-decoration: none !important;
+}
+html.mat-article nav.ltx_page_navbar a:hover { background: rgba(127, 127, 127, .15); color: var(--f-fg) !important; }
+html.mat-article nav.ltx_page_navbar li { list-style: none; margin: 0 !important; padding: 0 !important; }
+html.mat-article nav.ltx_page_navbar ol, html.mat-article nav.ltx_page_navbar ul { margin: 0 !important; padding: 0 0 0 10px !important; }
+html.mat-article nav.ltx_page_navbar .ltx_tag { color: var(--f-muted) !important; }
+html.mat-article nav.ltx_page_navbar * { font-weight: 400 !important; }
+@media (max-width: 1099px) { html.mat-article nav.ltx_page_navbar { display: none !important; } }
+
+html.mat-article .arxiv-html-footer, html.mat-article .ds-site-footer { background: var(--f-bg) !important; color: var(--f-muted) !important; border-color: var(--f-line) !important; }
+/* На телефоне широкие таблицы и формулы не должны раздвигать страницу — они прокручиваются у себя. */
+html.mat-article .ltx_page_main { box-sizing: border-box; }
+html.mat-article, html.mat-article body { overflow-x: clip; }
+html.mat-article .ltx_tabular, html.mat-article .ltx_table { display: block; max-width: 100%; overflow-x: auto; }
+@media (max-width: 680px) { html.mat-article .ltx_page_main { border: 0; } }
+
+/* Прокрутку при вставке перевода держит content.js (keepScroll); родная привязка Chrome/Firefox
+   сработала бы второй раз поверх неё. */
+html, body { overflow-anchor: none; }

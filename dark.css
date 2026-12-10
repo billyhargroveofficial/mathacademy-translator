@@ -1,0 +1,26 @@
+/* Тёмная тема: инвертируем контент страницы (детей body и детей #wrap, кроме наших оверлеев и плашки),
+   а html/body красим в #1a1a1a (точное значение #fff после invert(0.9)).
+   За счёт этого ни на <html>, ни на #wrap нет filter — position:fixed у шапки урока (#header),
+   верхнего меню (#topBarContainer) и наших панелей рисования/шпаргалки работает нативно на 120 Гц
+   с 0 px дрожания и без потери sticky/fixed при прокрутке! */
+html.mat-dark,
+html.mat-dark body {
+  background: #1a1a1a !important;
+  min-height: 100%;
+}
+html.mat-dark body > :not(#wrap):not([data-mat-draw]):not([data-mat-cheat]):not(#mat-badge),
+html.mat-dark body > #wrap > * {
+  filter: invert(0.9) hue-rotate(180deg);
+}
+html.mat-dark img:not([src*="/graphics/"]),
+html.mat-dark video,
+html.mat-dark iframe {
+  filter: invert(1) hue-rotate(180deg);
+}
+/* Графики чуть приглушаем, чтобы белые линии не слепили. */
+html.mat-dark img[src*="/graphics/"] { filter: brightness(0.92); }
+/* Цветные формулы (colors.js): возвращаем их из инверсии, светлый цвет ставит скрипт. */
+html.mat-dark .mat-keep { filter: invert(1) hue-rotate(180deg); }
+html.mat-dark .mat-keep .mat-keep { filter: none; }
+/* Шапка arXiv и так тёмная (--arxiv-ink): возвращаем её из инверсии, иначе она становится светло-серой. */
+html.mat-dark .ds-site-header { filter: invert(1) hue-rotate(180deg); }

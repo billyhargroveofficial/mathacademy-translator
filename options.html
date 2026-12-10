@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>MathAcademy Translator</title>
+<style>
+ body{font:14px/1.5 -apple-system,system-ui,sans-serif;max-width:560px;margin:32px auto;padding:0 16px;color:#111;background:#fff}
+ @media (prefers-color-scheme:dark){body{color:#eee;background:#1c1c1e} input,select{background:#2c2c2e;color:#eee;border-color:#444}}
+ label{display:block;margin:14px 0 4px;font-weight:600} input,select{width:100%;padding:7px;border:1px solid #ccc;border-radius:6px;box-sizing:border-box}
+ .row{display:flex;gap:8px;align-items:center;margin-top:14px} .row input{width:auto}
+ button{margin-top:18px;padding:8px 14px;border-radius:6px;border:0;background:#2563eb;color:#fff;cursor:pointer} #clear{background:#6b7280}
+ small{color:#888}
+</style></head><body>
+<h2>MathAcademy Translator</h2>
+<label>Ключ DeepSeek</label><input id="deepseekKey" type="password" autocomplete="off">
+<label>Модель DeepSeek</label><input id="deepseekModel">
+<label>Язык перевода</label><input id="targetLang">
+<div class="row"><input id="autoTranslate" type="checkbox"><span>Переводить автоматически при открытии</span></div>
+<button id="save">Сохранить</button> <button id="clear">Очистить кэш переводов</button>
+<p id="status"></p>
+<script src="options.js"></script>
+</body></html>

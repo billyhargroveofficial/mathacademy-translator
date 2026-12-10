@@ -1,0 +1,105 @@
+{
+  "manifest_version": 3,
+  "name": "MathAcademy Translator",
+  "version": "0.1.0",
+  "description": "Переводит уроки MathAcademy и статьи arXiv через DeepSeek и включает тёмную тему.",
+  "permissions": [
+    "storage",
+    "unlimitedStorage"
+  ],
+  "host_permissions": [
+    "*://mathacademy.com/*",
+    "*://*.mathacademy.com/*",
+    "*://arxiv.org/*",
+    "*://*.arxiv.org/*",
+    "https://api.deepseek.com/*"
+  ],
+  "background": {
+    "service_worker": "sw.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://mathacademy.com/*",
+        "*://*.mathacademy.com/*",
+        "*://arxiv.org/*",
+        "*://*.arxiv.org/*"
+      ],
+      "js": [
+        "dark.js"
+      ],
+      "css": [
+        "dark.css"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://mathacademy.com/*",
+        "*://*.mathacademy.com/*",
+        "*://arxiv.org/*",
+        "*://*.arxiv.org/*"
+      ],
+      "js": [
+        "katex.min.js",
+        "colors.js",
+        "content.js",
+        "cheat.js",
+        "draw.js"
+      ],
+      "css": [
+        "content.css",
+        "katex/katex.min.css",
+        "cheat.css",
+        "draw.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "*://arxiv.org/*",
+        "*://*.arxiv.org/*"
+      ],
+      "js": [
+        "arxiv-cats.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "MathAcademy: перевод и тема",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png"
+    },
+    "default_popup": "popup.html"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "browser_specific_settings": {
+    "safari": {
+      "strict_min_version": "17.0"
+    }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "katex/fonts/*"
+      ],
+      "matches": [
+        "*://mathacademy.com/*",
+        "*://*.mathacademy.com/*"
+      ]
+    }
+  ],
+  "icons": {
+    "48": "icons/icon-48.png",
+    "96": "icons/icon-96.png",
+    "128": "icons/icon-128.png",
+    "256": "icons/icon-256.png",
+    "512": "icons/icon-512.png"
+  }
+}
