@@ -569,21 +569,15 @@
     return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
   }
 
-  // --- Сохранение на время урока (sessionStorage) ---
-  function saveStrokes() {
+  // --- Штрихи живут только в памяти текущей страницы (при обновлении/переходе холст чистый) ---
+  function saveStrokes() {}
+
+  function purgeLegacyStrokeStorage() {
     try {
-      if (!strokes.length) {
-        sessionStorage.removeItem(storageKey());
-        return;
+      for (let i = sessionStorage.length - 1; i >= 0; i--) {
+        const k = sessionStorage.key(i);
+        if (k && k.startsWith(STROKE_PREFIX)) sessionStorage.removeItem(k);
       }
-      const compact = strokes.map((s) => ({
-        t: s.tool,
-        c: s.colorId,
-        w: s.width,
-        b: s.bbox,
-        p: s.points.map((pt) => [Math.round(pt.x * 2) / 2, Math.round(pt.y * 2) / 2, Math.round(pt.r * 10) / 10]),
-      }));
-      sessionStorage.setItem(storageKey(), JSON.stringify(compact));
     } catch {}
   }
 
@@ -591,23 +585,7 @@
     strokes = [];
     undoStack = [];
     redoStack = [];
-    try {
-      const raw = sessionStorage.getItem(storageKey());
-      if (raw) {
-        const arr = JSON.parse(raw);
-        if (Array.isArray(arr)) {
-          strokes = arr.map((s) => ({
-            id: nextStrokeId++,
-            tool: s.t || 'pen',
-            colorId: s.c || 'auto',
-            width: Number(s.w) || 2.0,
-            bbox: s.b,
-            points: (s.p || []).map(([x, y, r]) => ({ x, y, r: r ?? 1.0 })),
-            el: null,
-          }));
-        }
-      }
-    } catch {}
+    purgeLegacyStrokeStorage();
     rebuildAllSVG();
   }
 
