@@ -6,19 +6,32 @@
 // родную тему arXiv (ключ ar5iv_theme) держим светлой, чтобы её цвета не спорили с нашими.
 (() => {
   const KEY = 'mat-dark';
-  const root = document.documentElement;
+  const getRoot = () => document.documentElement;
   const article = /(^|\.)arxiv\.org$/.test(location.hostname) && /^\/html\//.test(location.pathname);
   // Списки arXiv (/list/…) расширение показывает лентой в стиле X (content.css, .mat-feed) со своей
   // тёмной палитрой — инверсия там не нужна.
   const feed = /(^|\.)arxiv\.org$/.test(location.hostname) && /^\/(list|catchup)\//.test(location.pathname);
-  const saved = () => localStorage.getItem(KEY) !== '0';
+  const saved = () => {
+    try { return localStorage.getItem(KEY) !== '0'; } catch { return true; }
+  };
   const on = saved;
   const own = feed || article;   // страницы с нашей палитрой
   // Скрипт arXiv в <head> читает ar5iv_theme уже после нас, поэтому до загрузки хватает localStorage.
-  if (article) { localStorage.setItem('ar5iv_theme', 'light'); root.classList.add('mat-article'); }
-  if (feed) root.classList.add('mat-feed');
-  if (own) root.classList.toggle('mat-feed-dark', saved());
-  else root.classList.toggle('mat-dark', saved());
+  function applyClasses(darkOn) {
+    const root = getRoot();
+    if (!root) return false;
+    if (article) { try { localStorage.setItem('ar5iv_theme', 'light'); } catch {} root.classList.add('mat-article'); }
+    if (feed) root.classList.add('mat-feed');
+    if (own) root.classList.toggle('mat-feed-dark', darkOn);
+    else root.classList.toggle('mat-dark', darkOn);
+    return true;
+  }
+  if (!applyClasses(saved())) {
+    const mo = new MutationObserver(() => {
+      if (applyClasses(saved())) mo.disconnect();
+    });
+    mo.observe(document, { childList: true, subtree: true });
+  }
 
   // Safari на iPhone красит полосу статуса по цвету страницы до фильтра (белому),
   // поэтому подсказываем ему цвет через theme-color: белый после invert(0.9) ≈ #1a1a1a.
@@ -35,16 +48,20 @@
   }
   if (document.head) themeColor();
   else document.addEventListener('DOMContentLoaded', themeColor, { once: true });
+  function setDark(next) {
+    const v = !!next;
+    try { localStorage.setItem(KEY, v ? '1' : '0'); } catch {}
+    applyClasses(v);
+    themeColor();
+    window.__matDark.onChange?.(v);
+    try { window.MatNative?.onDarkChanged?.(v); } catch {}
+    return v;
+  }
   window.__matDark = {
     get: on,
+    set: setDark,
     toggle() {
-      const next = !on();
-      localStorage.setItem(KEY, next ? '1' : '0');
-      if (own) root.classList.toggle('mat-feed-dark', next);
-      else root.classList.toggle('mat-dark', next);
-      themeColor();
-      window.__matDark.onChange?.();
-      return next;
+      return setDark(!on());
     },
   };
   addEventListener('keydown', (e) => {

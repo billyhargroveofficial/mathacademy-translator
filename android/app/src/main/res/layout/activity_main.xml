@@ -9,7 +9,7 @@
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
-        android:layout_height="42dp"
+        android:layout_height="40dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="4dp"
@@ -63,13 +63,30 @@
             android:textSize="13sp" />
 
         <TextView
-            android:id="@+id/btnTranslate"
+            android:id="@+id/btnScale"
             android:layout_width="wrap_content"
             android:layout_height="28dp"
             android:layout_marginEnd="6dp"
             android:background="@drawable/pill_bg"
+            android:backgroundTint="#2B2D35"
             android:gravity="center"
             android:minWidth="46dp"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp"
+            android:text="95%"
+            android:textColor="#E5E7EB"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:contentDescription="Масштаб интерфейса" />
+
+        <TextView
+            android:id="@+id/btnTranslate"
+            android:layout_width="wrap_content"
+            android:layout_height="28dp"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/pill_bg"
+            android:gravity="center"
+            android:minWidth="44dp"
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
             android:text="RU"
@@ -90,6 +107,17 @@
             android:contentDescription="Тёмная тема" />
 
         <TextView
+            android:id="@+id/btnFullscreen"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:gravity="center"
+            android:text="⛶"
+            android:textColor="#E5E7EB"
+            android:textSize="16sp"
+            android:contentDescription="Полноэкранный режим" />
+
+        <TextView
             android:id="@+id/btnSettings"
             android:layout_width="36dp"
             android:layout_height="36dp"
@@ -101,27 +129,62 @@
             android:contentDescription="Настройки" />
     </LinearLayout>
 
-    <ProgressBar
-        android:id="@+id/progressBar"
-        style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent"
-        android:layout_height="2dp"
-        android:max="100"
-        android:progress="0"
-        android:progressTint="#3B82F6"
-        android:visibility="gone" />
-
     <View
         android:id="@+id/divider"
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:background="#2B2B2B" />
 
-    <WebView
-        android:id="@+id/webView"
+    <FrameLayout
+        android:id="@+id/canvasContainer"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:focusable="true"
-        android:focusableInTouchMode="true" />
+        android:layout_weight="1">
+
+        <ru.billyhargrove.matranslator.InkHostLayout
+            android:id="@+id/inkHost"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
+
+            <WebView
+                android:id="@+id/webView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:focusable="true"
+                android:focusableInTouchMode="true" />
+
+            <ru.billyhargrove.matranslator.NativeInkOverlayView
+                android:id="@+id/inkOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+        </ru.billyhargrove.matranslator.InkHostLayout>
+
+        <ProgressBar
+            android:id="@+id/progressBar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="2dp"
+            android:layout_gravity="top"
+            android:max="100"
+            android:progress="0"
+            android:progressTint="#3B82F6"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/btnExitFullscreen"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_gravity="top|start"
+            android:layout_marginStart="8dp"
+            android:layout_marginTop="8dp"
+            android:alpha="0.45"
+            android:background="@drawable/pill_bg"
+            android:backgroundTint="#2B2D35"
+            android:gravity="center"
+            android:text="☰"
+            android:textColor="#E5E7EB"
+            android:textSize="14sp"
+            android:visibility="gone"
+            android:contentDescription="Показать верхнюю панель" />
+    </FrameLayout>
 </LinearLayout>

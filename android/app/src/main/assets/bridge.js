@@ -2,6 +2,10 @@
 (() => {
   if (window.__matBridge) return;
   window.__matBridge = true;
+  window.__matAndroidInk = true;
+  if (document.documentElement) {
+    document.documentElement.classList.add('mat-android');
+  }
 
   let nextId = 1;
   const inflight = new Map();
@@ -34,7 +38,9 @@
   };
 
   let lastStateStr = '';
-  function pushState() {
+  let stateRaf = 0;
+  function pushStateNow() {
+    stateRaf = 0;
     if (!window.MatNative || !listeners.length) return;
     let reply = null;
     for (const fn of listeners) {
@@ -47,8 +53,49 @@
       try { window.MatNative.onState(s); } catch {}
     }
   }
+  function pushState() {
+    if (stateRaf) return;
+    stateRaf = requestAnimationFrame(pushStateNow);
+  }
   window.__matPushState = pushState;
-  setInterval(pushState, 700);
+  setInterval(pushStateNow, 1500);
+
+  let scaleReleaseTimer = 0;
+  window.__matSetPageScale = (scalePercent, webViewDpWidth) => {
+    const pct = Math.max(55, Math.min(140, Math.round(Number(scalePercent) || 95)));
+    const s = Math.round(pct) / 100;
+    const dpW = Math.max(360, Number(webViewDpWidth) || window.screen.width || 1280);
+    const vw = Math.max(640, Math.round(dpW / s));
+    const head = document.head || document.documentElement;
+    if (!head) return;
+
+    let meta = document.querySelector('meta[name="viewport"]');
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.name = 'viewport';
+      head.appendChild(meta);
+    }
+
+    const sStr = s.toFixed(2);
+    // 1. Force Chromium's viewport controller to snap immediately to exact target scale
+    meta.setAttribute(
+      'content',
+      `width=${vw}, initial-scale=${sStr}, minimum-scale=${sStr}, maximum-scale=${sStr}, user-scalable=yes`
+    );
+
+    // 2. Immediately unlock smooth pinch-to-zoom (0.35x .. 4.0x) on next frames
+    if (scaleReleaseTimer) clearTimeout(scaleReleaseTimer);
+    scaleReleaseTimer = setTimeout(() => {
+      scaleReleaseTimer = 0;
+      meta.setAttribute(
+        'content',
+        `width=${vw}, initial-scale=${sStr}, minimum-scale=0.35, maximum-scale=4.0, user-scalable=yes`
+      );
+      if (window.__matDraw && window.__matDraw.pushMetrics) {
+        window.__matDraw.pushMetrics();
+      }
+    }, 90);
+  };
 
   const runtime = {
     sendMessage(msg) {

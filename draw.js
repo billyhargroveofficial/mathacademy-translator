@@ -35,12 +35,12 @@
   let collapsed = false;
   try { collapsed = localStorage.getItem(COLLAPSE_KEY) === '1'; } catch {}
 
-  let tool = 'cursor'; // 'cursor' | 'pen' | 'highlighter' | 'eraser'
+  let tool = window.__matAndroidInk ? 'pen' : 'cursor'; // 'cursor' | 'pen' | 'highlighter' | 'eraser'
   let colorId = 'auto';
   let widthIdx = 0;
   try {
     const st = localStorage.getItem(TOOL_KEY);
-    if (st === 'cursor' || st === 'pen' || st === 'highlighter' || st === 'eraser') tool = st;
+    if (st === 'pen' || st === 'highlighter' || st === 'eraser' || (!window.__matAndroidInk && st === 'cursor')) tool = st;
     const sc = localStorage.getItem(COLOR_KEY);
     if (sc && COLORS.some((x) => x.id === sc)) colorId = sc;
     const swRaw = localStorage.getItem(WIDTH_KEY);
@@ -71,7 +71,11 @@
   let lastHoverY = -1;
 
   let liveRaf = 0;
+  let metricsRaf = 0;
   let currentPathKey = location.pathname;
+  let documentEpoch = 1;
+  let committedNativeIds = new Set();
+  const isAndroidNativeInk = () => !!window.__matAndroidInk;
 
   const hasMatDarkFilter = () => document.documentElement.classList.contains('mat-dark');
   const isDarkTheme = () => (
@@ -152,9 +156,13 @@
   grip.title = 'Перетащить панель';
 
   const btnCursor = mkBtn(SVG_ICONS.cursor, 'Курсор — клики по странице (V)', '', () => setTool('cursor'));
+  btnCursor.dataset.tool = 'cursor';
   const btnPen = mkBtn(SVG_ICONS.pen, 'Карандаш (B)', '', () => setTool('pen'));
+  btnPen.dataset.tool = 'pen';
   const btnHL = mkBtn(SVG_ICONS.highlighter, 'Маркер (H)', 'mat-bar-extra', () => setTool('highlighter'));
+  btnHL.dataset.tool = 'highlighter';
   const btnEraser = mkBtn(SVG_ICONS.eraser, 'Стёрка по штрихам (E)', 'mat-bar-extra', () => setTool('eraser'));
+  btnEraser.dataset.tool = 'eraser';
 
   const sep1 = document.createElement('div');
   sep1.className = 'mat-sep mat-bar-extra';
@@ -170,10 +178,7 @@
     b.addEventListener('pointerdown', (e) => e.stopPropagation());
     b.addEventListener('click', (e) => {
       e.stopPropagation();
-      colorId = c.id;
-      try { localStorage.setItem(COLOR_KEY, colorId); } catch {}
-      if (tool === 'cursor' || tool === 'eraser') setTool('pen', false);
-      syncBarUI();
+      setColor(c.id);
     });
     colorsWrap.append(b);
     return b;
@@ -195,10 +200,7 @@
     b.addEventListener('pointerdown', (e) => e.stopPropagation());
     b.addEventListener('click', (e) => {
       e.stopPropagation();
-      widthIdx = w.id;
-      try { localStorage.setItem(WIDTH_KEY, String(widthIdx)); } catch {}
-      if (tool === 'cursor' || tool === 'eraser') setTool('pen', false);
-      syncBarUI();
+      setWidth(w.id);
     });
     widthsWrap.append(b);
     return b;
@@ -309,13 +311,66 @@
     uiLayer.classList.toggle('mat-draw-hidden', !visible);
   }
 
+  function pushDrawStateToNative() {
+    if (!isAndroidNativeInk()) return;
+    try {
+      window.MatNative?.onDrawState?.(JSON.stringify({
+        visible,
+        tool,
+        colorId,
+        colorHex: resolveColor(colorId),
+        widthIdx,
+        widthPx: WIDTHS[widthIdx].px,
+        dark: isDarkTheme(),
+        canUndo: undoStack.length > 0,
+        canRedo: redoStack.length > 0,
+        strokeCount: strokes.length,
+        epoch: documentEpoch,
+      }));
+    } catch {}
+  }
+
+  function getViewportMetrics() {
+    const vv = window.visualViewport;
+    const dpr = window.devicePixelRatio || 1;
+    const vvScale = vv ? vv.scale : 1;
+    const vvLeft = vv ? vv.offsetLeft : 0;
+    const vvTop = vv ? vv.offsetTop : 0;
+    const r = svgEl.getBoundingClientRect();
+    return {
+      epoch: documentEpoch,
+      dpr,
+      vvScale,
+      k: dpr * vvScale,
+      vvLeft,
+      vvTop,
+      svgLeft: r.left,
+      svgTop: r.top,
+      scrollX: window.scrollX || 0,
+      scrollY: window.scrollY || 0,
+      vw: vv ? vv.width : (window.innerWidth || 1200),
+      vh: vv ? vv.height : (window.innerHeight || 800),
+    };
+  }
+
+  function scheduleMetricsPush() {
+    if (!isAndroidNativeInk() || metricsRaf) return;
+    metricsRaf = requestAnimationFrame(() => {
+      metricsRaf = 0;
+      try {
+        window.MatNative?.onViewportMetrics?.(JSON.stringify(getViewportMetrics()));
+      } catch {}
+    });
+  }
+
   function syncBarUI() {
     const dark = isDarkTheme();
     uiLayer.dataset.theme = dark ? 'dark' : 'light';
     if (tool === 'cursor' || !visible) hoverPassThrough = false;
+    const hitActive = !isAndroidNativeInk() && tool !== 'cursor';
     hitLayer.className =
       `notranslate mat-tool-${tool}` +
-      (tool !== 'cursor' ? ' mat-draw-active' : '') +
+      (hitActive ? ' mat-draw-active' : '') +
       (hoverPassThrough ? ' mat-draw-passthrough' : '') +
       (visible ? '' : ' mat-draw-hidden');
     btnCursor.classList.toggle('active', tool === 'cursor');
@@ -337,6 +392,25 @@
       btnCheat.classList.toggle('active', window.__matCheat.isOpen());
     }
     btnCollapse.style.transform = collapsed ? 'rotate(180deg)' : 'none';
+    pushDrawStateToNative();
+  }
+
+  function setColor(nextId) {
+    if (!COLORS.some((x) => x.id === nextId)) return;
+    colorId = nextId;
+    try { localStorage.setItem(COLOR_KEY, colorId); } catch {}
+    if (!isAndroidNativeInk() && (tool === 'cursor' || tool === 'eraser')) setTool('pen', false);
+    else if (isAndroidNativeInk() && tool === 'eraser') setTool('pen', false);
+    syncBarUI();
+  }
+
+  function setWidth(idx) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= WIDTHS.length) return;
+    widthIdx = idx;
+    try { localStorage.setItem(WIDTH_KEY, String(widthIdx)); } catch {}
+    if (!isAndroidNativeInk() && (tool === 'cursor' || tool === 'eraser')) setTool('pen', false);
+    else if (isAndroidNativeInk() && tool === 'eraser') setTool('pen', false);
+    syncBarUI();
   }
 
   function setTool(next, notify = true) {
@@ -582,11 +656,24 @@
   }
 
   function loadStrokesForCurrentPath() {
+    documentEpoch++;
+    committedNativeIds.clear();
+    if (activeStroke) {
+      activeStroke = null;
+      activePointerId = null;
+      livePath.removeAttribute('d');
+    }
+    isErasing = false;
+    eraseSnapshot = null;
+    eraseChanged = false;
+    lastErasePt = null;
     strokes = [];
     undoStack = [];
     redoStack = [];
     purgeLegacyStrokeStorage();
     rebuildAllSVG();
+    pushDrawStateToNative();
+    scheduleMetricsPush();
   }
 
   function cloneState() {
@@ -607,6 +694,7 @@
     strokes = undoStack.pop();
     rebuildAllSVG();
     saveStrokes();
+    pushDrawStateToNative();
   }
 
   function redo() {
@@ -615,6 +703,7 @@
     strokes = redoStack.pop();
     rebuildAllSVG();
     saveStrokes();
+    pushDrawStateToNative();
   }
 
   function clearAll() {
@@ -623,6 +712,7 @@
     strokes = [];
     rebuildAllSVG();
     saveStrokes();
+    pushDrawStateToNative();
     showToast('Очищено (⌘Z — вернуть)');
   }
 
@@ -664,8 +754,7 @@
     return false;
   }
 
-  function eraseAlong(pA, pB) {
-    const radius = 12;
+  function eraseAlong(pA, pB, radius = 12) {
     for (let i = strokes.length - 1; i >= 0; i--) {
       if (strokeHitBySegment(strokes[i], pA, pB, radius)) {
         strokes[i].el?.remove();
@@ -879,8 +968,28 @@
     finishActiveStroke();
   }
 
+  function cancelPointer(e) {
+    if (activePointerId !== e.pointerId) return;
+    try { hitLayer.releasePointerCapture(e.pointerId); } catch {}
+    activePointerId = null;
+    if (isErasing) {
+      isErasing = false;
+      lastErasePt = null;
+      if (eraseChanged && eraseSnapshot) {
+        strokes = eraseSnapshot;
+        rebuildAllSVG();
+      }
+      eraseSnapshot = null;
+      eraseChanged = false;
+      return;
+    }
+    activeStroke = null;
+    livePath.removeAttribute('d');
+  }
+
   hitLayer.addEventListener('pointerup', endPointer);
-  hitLayer.addEventListener('pointercancel', endPointer);
+  hitLayer.addEventListener('pointercancel', cancelPointer);
+  hitLayer.addEventListener('lostpointercapture', cancelPointer);
 
   // --- Горячие клавиши (EN и RU через e.code) ---
   function isTypingTarget(el) {
@@ -926,18 +1035,24 @@
   }, true);
 
   // При обычном скролле в светлой теме / с Dark Reader не трогаем вообще ничего (0 px джиттера)!
-  // Обновляем только если активен html.mat-dark (где filter на <html> ломает position:fixed).
   addEventListener('scroll', () => {
     if (hasMatDarkFilter()) syncDarkFixedFallback();
-    if (visible && tool !== 'cursor' && activePointerId === null && lastHoverX >= 0) {
+    if (!isAndroidNativeInk() && visible && tool !== 'cursor' && activePointerId === null && lastHoverX >= 0) {
       updateHoverPassThrough(lastHoverX, lastHoverY);
     }
+    scheduleMetricsPush();
   }, { passive: true });
 
   addEventListener('resize', () => {
     applyBarPos();
     if (hasMatDarkFilter()) syncDarkFixedFallback();
+    scheduleMetricsPush();
   }, { passive: true });
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('scroll', scheduleMetricsPush, { passive: true });
+    window.visualViewport.addEventListener('resize', scheduleMetricsPush, { passive: true });
+  }
 
   new MutationObserver(() => {
     syncBarUI();
@@ -979,13 +1094,150 @@
   });
 
   addEventListener('popstate', checkRoute);
+  addEventListener('pageshow', () => {
+    if (isAndroidNativeInk()) {
+      syncBarUI();
+      scheduleMetricsPush();
+    }
+  });
+
+  // --- Гибридный нативный мост Android (мокрый штрих в Kotlin -> сухой SVG в документе) ---
+  function commitNativeStroke(payload) {
+    if (!payload || !Array.isArray(payload.points) || !payload.points.length) {
+      return { ok: false, reason: 'empty' };
+    }
+    if (payload.epoch != null && payload.epoch !== documentEpoch) {
+      scheduleMetricsPush();
+    }
+    const extId = payload.id != null ? String(payload.id) : null;
+    if (extId && committedNativeIds.has(extId)) {
+      return { ok: true, id: extId, duplicate: true };
+    }
+    const pts = payload.points.map((pt) => (
+      Array.isArray(pt)
+        ? { x: Number(pt[0]) || 0, y: Number(pt[1]) || 0, r: Math.max(0.55, Number(pt[2]) || 1) }
+        : { x: Number(pt.x) || 0, y: Number(pt.y) || 0, r: Math.max(0.55, Number(pt.r) || 1) }
+    ));
+    const sTool = payload.tool === 'highlighter' ? 'highlighter' : 'pen';
+    const sColor = COLORS.some((c) => c.id === payload.colorId) ? payload.colorId : colorId;
+    const sWidth = Number(payload.width) || WIDTHS[widthIdx].px;
+    const maxR = pts.reduce((m, p) => Math.max(m, p.r), sWidth);
+    const pad = sTool === 'highlighter' ? sWidth * 3.5 : maxR + 2;
+    const s = {
+      id: nextStrokeId++,
+      tool: sTool,
+      colorId: sColor,
+      width: sWidth,
+      points: pts,
+      bbox: computeBBox(pts, pad),
+      el: null,
+    };
+    pushUndo(cloneState());
+    strokes.push(s);
+    createStrokeElement(s);
+    if (extId) committedNativeIds.add(extId);
+    pushDrawStateToNative();
+    return { ok: true, id: extId, count: strokes.length };
+  }
+
+  let nativeEraseSnapshot = null;
+  let nativeEraseChanged = false;
+  function beginNativeErase() {
+    nativeEraseSnapshot = cloneState();
+    nativeEraseChanged = false;
+  }
+  function eraseNativeSegments(segs, radiusCss = 12) {
+    if (!Array.isArray(segs)) return false;
+    const prevFlag = eraseChanged;
+    eraseChanged = false;
+    for (let i = 0; i < segs.length; i++) {
+      const seg = segs[i];
+      if (!Array.isArray(seg) || seg.length < 4) continue;
+      eraseAlong({ x: seg[0], y: seg[1] }, { x: seg[2], y: seg[3] }, radiusCss);
+    }
+    if (eraseChanged) nativeEraseChanged = true;
+    eraseChanged = prevFlag;
+    return nativeEraseChanged;
+  }
+  function endNativeErase(commit = true) {
+    if (commit) {
+      if (nativeEraseChanged && nativeEraseSnapshot) {
+        pushUndo(nativeEraseSnapshot);
+        pushDrawStateToNative();
+      }
+    } else if (nativeEraseChanged && nativeEraseSnapshot) {
+      strokes = nativeEraseSnapshot;
+      rebuildAllSVG();
+    }
+    nativeEraseSnapshot = null;
+    nativeEraseChanged = false;
+  }
+
+  // Hit-test интерактивных элементов для нативного стилуса Android
+  window.__matHitTest = (u, v) => {
+    const vv = window.visualViewport;
+    const vw = vv ? vv.width : (window.innerWidth || 1);
+    const vh = vv ? vv.height : (window.innerHeight || 1);
+    const ox = vv ? vv.offsetLeft : 0;
+    const oy = vv ? vv.offsetTop : 0;
+    const clientX = ox + u * vw;
+    const clientY = oy + v * vh;
+    const stack = document.elementsFromPoint(clientX, clientY);
+    for (let i = 0; i < stack.length; i++) {
+      const el = stack[i];
+      if (!el || el === document.documentElement || el === document.body) return false;
+      if (el === hitLayer || el === svgEl || svgEl.contains(el)) continue;
+      if (el === uiLayer) continue;
+      if (el.closest?.('#mat-draw-bar')) return true;
+      if (el.closest?.('#mat-cheat-head, #mat-cheat-pill, .mc-sec-head, #mat-xp-box')) return true;
+      if (el.closest?.('#mat-cheat-ui')) continue;
+      if (el.closest(INTERACTIVE_SEL)) return true;
+      const cur = getComputedStyle(el).cursor;
+      if (cur === 'pointer') {
+        const r = el.getBoundingClientRect();
+        const area = r.width * r.height;
+        if (area < vw * vh * 0.7) return true;
+      }
+      return false;
+    }
+    return false;
+  };
 
   window.__matDraw = {
     get: () => visible,
     set: (on) => { setVisible(!!on); return visible; },
     toggle: () => { setVisible(!visible); return visible; },
     setTool,
+    setColor,
+    setWidth,
+    undo,
+    redo,
     clear: clearAll,
+    resetSession: loadStrokesForCurrentPath,
+    showToast,
+    getViewportMetrics,
+    pushMetrics: scheduleMetricsPush,
+    syncNative: () => {
+      syncBarUI();
+      scheduleMetricsPush();
+    },
+    commitNativeStroke,
+    beginNativeErase,
+    eraseNativeSegments,
+    endNativeErase,
+    getState: () => ({
+      visible,
+      tool,
+      colorId,
+      colorHex: resolveColor(colorId),
+      widthIdx,
+      widthPx: WIDTHS[widthIdx].px,
+      dark: isDarkTheme(),
+      canUndo: undoStack.length > 0,
+      canRedo: redoStack.length > 0,
+      strokeCount: strokes.length,
+      epoch: documentEpoch,
+    }),
   };
 
   function mount() {
@@ -996,6 +1248,7 @@
     applyBarPos();
     syncDarkFixedFallback();
     loadStrokesForCurrentPath();
+    scheduleMetricsPush();
   }
   if (document.body) mount();
   else document.addEventListener('DOMContentLoaded', mount, { once: true });

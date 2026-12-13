@@ -55,9 +55,33 @@ class Prefs(context: Context) {
         get() = sp.getInt("textZoom", 100).coerceIn(70, 160)
         set(v) = sp.edit().putInt("textZoom", v.coerceIn(70, 160)).apply()
 
+    var pageScale: Int
+        get() = sp.getInt("pageScale", 95).coerceIn(55, 140)
+        set(v) = sp.edit().putInt("pageScale", v.coerceIn(55, 140)).apply()
+
     var lastUrl: String
         get() = sp.getString("lastUrl", HOME_URL)?.takeIf { it.startsWith("https://") } ?: HOME_URL
         set(v) = sp.edit().putString("lastUrl", v).apply()
+
+    var immersiveMode: Boolean
+        get() = sp.getBoolean("immersiveMode", false)
+        set(v) = sp.edit().putBoolean("immersiveMode", v).apply()
+
+    var frontBufferInk: Boolean
+        get() = sp.getBoolean("frontBufferInk", true)
+        set(v) = sp.edit().putBoolean("frontBufferInk", v).apply()
+
+    var stylusOnlyMode: Boolean
+        get() = sp.getBoolean("stylusOnlyMode", false)
+        set(v) = sp.edit().putBoolean("stylusOnlyMode", v).apply()
+
+    var xpCount: Int
+        get() = sp.getInt("xpCount", 0)
+        set(v) = sp.edit().putInt("xpCount", v).apply()
+
+    var xpGoal: Int
+        get() = sp.getInt("xpGoal", 120).coerceAtLeast(1)
+        set(v) = sp.edit().putInt("xpGoal", v.coerceAtLeast(1)).apply()
 
     fun hasCustomDeepseekKey(): Boolean = !sp.getString("deepseekKey", "").isNullOrBlank()
     fun hasCustomAnthropicKey(): Boolean = !sp.getString("anthropicKey", "").isNullOrBlank()

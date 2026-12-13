@@ -77,6 +77,8 @@
       if (LAZY && !near(u)) continue;
       const d = done.get(u);
       if (d && u.textContent === d.text) continue;   // уже переведено нами
+      // Не перестраиваем блок, внутри которого сейчас активно поле ввода / MathQuill
+      if (document.activeElement && u.contains(document.activeElement)) continue;
       if ((fails.get(u) || 0) >= 3 || (netFails.get(u) || 0) >= 4) continue;
       units.add(u);
     }

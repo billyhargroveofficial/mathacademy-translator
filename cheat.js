@@ -23,7 +23,11 @@
   let xpCount = 0;
   let xpGoal = 120;
 
-  try { collapsed = localStorage.getItem(COLLAPSE_KEY) === '1'; } catch {}
+  try {
+    const savedCol = localStorage.getItem(COLLAPSE_KEY);
+    if (savedCol === '1' || savedCol === '0') collapsed = savedCol === '1';
+    else if (window.innerWidth < 900) collapsed = true;
+  } catch {}
   try {
     const savedScale = Number(localStorage.getItem(SCALE_KEY));
     if (Number.isFinite(savedScale) && savedScale >= 0.7 && savedScale <= 2.2) scale = savedScale;
@@ -359,6 +363,7 @@
   function setXp(val) {
     xpCount = Math.round(val);
     try { localStorage.setItem(XP_KEY, String(xpCount)); } catch {}
+    try { window.MatNative?.onXpChanged?.(xpCount, xpGoal); } catch {}
     renderXp();
   }
 
@@ -366,6 +371,7 @@
     if (!Number.isFinite(val) || val <= 0) return;
     xpGoal = Math.round(val);
     try { localStorage.setItem(XP_GOAL_KEY, String(xpGoal)); } catch {}
+    try { window.MatNative?.onXpChanged?.(xpCount, xpGoal); } catch {}
     renderXp();
   }
 
@@ -441,7 +447,7 @@
   xpPill.addEventListener('click', (e) => {
     e.stopPropagation();
     const open = xpBox.classList.toggle('mat-xp-open');
-    if (open) setTimeout(() => xpInput.focus(), 20);
+    if (open && !window.__matAndroidInk) setTimeout(() => xpInput.focus(), 20);
   });
 
   document.addEventListener('pointerdown', (e) => {
@@ -481,8 +487,9 @@
     const vw = document.documentElement.clientWidth || window.innerWidth || 1200;
     const vh = document.documentElement.clientHeight || window.innerHeight || 800;
     const w = Math.min(panel.offsetWidth || 260, vw - 12);
+    const h = Math.min(panel.offsetHeight || 160, vh - 12);
     const x = Math.max(6, Math.min(vw - w - 6, pos.x));
-    const y = Math.max(6, Math.min(vh - 60, pos.y));
+    const y = Math.max(6, Math.min(vh - Math.min(h, 120) - 6, pos.y));
     panel.style.left = `${x}px`;
     panel.style.top = `${y}px`;
   }
@@ -539,6 +546,18 @@
     isOpen: () => !collapsed,
     setOpen: (on) => { setCollapsed(!on); return !collapsed; },
     toggle: () => { setCollapsed(!collapsed); return !collapsed; },
+    getXp: () => ({ count: xpCount, goal: xpGoal }),
+    syncXpFromNative: (count, goal) => {
+      if (Number.isFinite(count)) {
+        xpCount = Math.round(count);
+        try { localStorage.setItem(XP_KEY, String(xpCount)); } catch {}
+      }
+      if (Number.isFinite(goal) && goal > 0) {
+        xpGoal = Math.round(goal);
+        try { localStorage.setItem(XP_GOAL_KEY, String(xpGoal)); } catch {}
+      }
+      renderXp();
+    },
     onChange: null,
   };
 

@@ -238,3 +238,48 @@
   opacity: 1;
   transform: translateX(-50%) translateY(0);
 }
+
+/* Планшетный режим Android: нативное перо перехватывает касания выше WebView, поэтому hitLayer прозрачен для событий,
+   а кнопки панели слегка крупнее под палец/стилус */
+html.mat-android #mat-draw-hit {
+  pointer-events: none !important;
+}
+
+/* На планшете пальцы всегда скроллят/кликают, а стилус всегда рисует (и кликает кнопки тапом) — режим «Курсор» лишний */
+html.mat-android #mat-draw-bar button[data-tool="cursor"] {
+  display: none !important;
+}
+
+html.mat-android #mat-draw-bar {
+  gap: 4px;
+  padding: 6px 5px;
+  touch-action: none;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+html.mat-android #mat-draw-bar::-webkit-scrollbar {
+  display: none;
+}
+
+html.mat-android #mat-draw-bar button {
+  width: 32px;
+  height: 32px;
+}
+
+html.mat-android #mat-draw-bar .mat-swatch {
+  width: 22px;
+  height: 22px;
+}
+
+html.mat-android #mat-draw-bar .mat-wbtn {
+  width: 28px;
+  height: 22px;
+}
+
+html.mat-android #mat-draw-bar .mat-drag-grip {
+  width: 24px;
+  height: 6px;
+  touch-action: none;
+}

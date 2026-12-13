@@ -3,11 +3,23 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+import groovy.json.JsonSlurper
+
 def signingPropsFile = file("${System.getProperty('user.home')}/.android/mathacademy-translator-signing.properties")
 def signingProps = new Properties()
 if (signingPropsFile.exists()) {
     signingPropsFile.withInputStream { signingProps.load(it) }
 }
+
+def extensionRoot = file('../..')
+def chromeManifestFile = new File(extensionRoot, 'manifest.chrome.json')
+def chromeManifest = new JsonSlurper().parse(chromeManifestFile)
+def sharedExtensionFiles = chromeManifest.content_scripts.collectMany { entry ->
+    (entry.js ?: []) + (entry.css ?: [])
+}.unique()
+
+def includeLocalConfig = project.findProperty('matIncludeLocalConfig')?.toString()?.toBoolean() ?: false
+def generatedAssetsDir = layout.buildDirectory.dir('generated/matAssets')
 
 android {
     namespace 'ru.billyhargrove.matranslator'
@@ -17,8 +29,8 @@ android {
         applicationId 'ru.billyhargrove.matranslator'
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName '1.0.0'
+        versionCode 5
+        versionName '1.1.3'
     }
 
     signingConfigs {
@@ -48,6 +60,12 @@ android {
         }
     }
 
+    sourceSets {
+        main {
+            assets.setSrcDirs([generatedAssetsDir])
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -74,19 +92,51 @@ android {
     }
 }
 
-tasks.register('syncMatAssets', Copy) {
-    from(file('../..')) {
-        include 'dark.js', 'dark.css', 'colors.js', 'content.js', 'content.css', 'katex.min.js', 'arxiv-cats.js', 'config.local.js'
+def syncMatAssets = tasks.register('syncMatAssets', Sync) {
+    inputs.file(chromeManifestFile)
+    inputs.property('includeLocalConfig', includeLocalConfig)
+    into(generatedAssetsDir)
+    includeEmptyDirs = false
+
+    from('src/main/assets') {
+        exclude 'mat/**'
     }
-    into file('src/main/assets/mat')
+
+    from(extensionRoot) {
+        include sharedExtensionFiles
+        include 'katex/fonts/*.woff2', 'katex.LICENSE'
+        into 'mat'
+    }
+
+    def localCfg = new File(extensionRoot, 'config.local.js')
+    def cfgSource = (includeLocalConfig && localCfg.isFile())
+            ? localCfg
+            : new File(extensionRoot, 'config.local.example.js')
+    from(cfgSource) {
+        rename { 'config.local.js' }
+        into 'mat'
+    }
+
+    doFirst {
+        sharedExtensionFiles.each { path ->
+            if (!new File(extensionRoot, path).isFile()) {
+                throw new GradleException("Missing shared extension asset: ${path}")
+            }
+        }
+    }
 }
 
-preBuild.dependsOn(tasks.named('syncMatAssets'))
+tasks.named('preBuild').configure {
+    dependsOn(syncMatAssets)
+}
 
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'androidx.core:core:1.13.1'
     implementation 'androidx.activity:activity:1.9.3'
+    implementation 'androidx.webkit:webkit:1.18.0'
+    implementation 'androidx.graphics:graphics-core:1.0.4'
+    implementation 'androidx.input:input-motionprediction:1.0.1'
     implementation 'com.google.android.material:material:1.14.0'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 }

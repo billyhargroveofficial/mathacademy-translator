@@ -10,7 +10,6 @@ if [ -f config.local.js ]; then cp config.local.js dist/chrome/config.local.js; 
 if [ -f config.local.js ]; then
   rm -f mathacademy-translator.xpi && zip -qr mathacademy-translator.xpi manifest.json $FILES config.local.js
 else
-  cp config.local.example.js /tmp/mat-cfg-tmp.js 2>/dev/null || true
   rm -f mathacademy-translator.xpi && zip -qr mathacademy-translator.xpi manifest.json $FILES
 fi
 
@@ -72,14 +71,28 @@ if [ "$1" = ios ]; then
   echo "Готово: установлено на iPhone"
 fi
 
-# Android (MatePad 12X): ./build.sh android — собирает подписанный release APK и ставит по ADB.
+# Android (MatePad 12X): ./build.sh android [serial] — собирает подписанный release APK и ставит по ADB.
 if [ "$1" = android ]; then
+  LOCAL_CFG_ARG=""
+  [ -f config.local.js ] && LOCAL_CFG_ARG="-PmatIncludeLocalConfig=true"
   JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" \
-    ./android/gradlew -p android assembleRelease
+    ./android/gradlew -p android :app:assembleRelease $LOCAL_CFG_ARG
   APK="android/app/build/outputs/apk/release/app-release.apk"
   echo "Готово: $APK"
-  if adb devices | awk 'NR>1 && $2=="device"{found=1} END{exit !found}'; then
-    adb install -r "$APK"
-    echo "Установлено по ADB"
+  ADB="${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb"
+  [ -x "$ADB" ] || ADB="adb"
+  SERIAL="${2:-${ANDROID_SERIAL:-}}"
+  if [ -z "$SERIAL" ]; then
+    # Автовыбор MatePad (BKY-W09), если подключено несколько устройств
+    for s in $("$ADB" devices | awk 'NR>1 && $2=="device"{print $1}'); do
+      m=$("$ADB" -s "$s" shell getprop ro.product.model 2>/dev/null | tr -d '\r')
+      if [ "$m" = "BKY-W09" ]; then SERIAL="$s"; break; fi
+    done
+  fi
+  if [ -n "$SERIAL" ] && [ "$("$ADB" -s "$SERIAL" get-state 2>/dev/null)" = "device" ]; then
+    "$ADB" -s "$SERIAL" install -r "$APK"
+    echo "Установлено по ADB на $SERIAL"
+  else
+    echo "Планшет не найден (передай serial: ./build.sh android <serial>)"
   fi
 fi

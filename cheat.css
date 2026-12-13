@@ -480,3 +480,27 @@
   font-size: 10px;
   opacity: 0.78;
 }
+
+/* Планшетный режим Android: такой же невесомый минималистичный вид слева без рамки, как в Chrome,
+   но с удобными кликабельными заголовками и кнопками масштаба под палец/стилус */
+html.mat-android #mat-cheat-head {
+  opacity: 0.62;
+  touch-action: none;
+  margin-bottom: 6px;
+}
+
+html.mat-android #mat-cheat-head button {
+  height: 24px;
+  min-width: 24px;
+  font-size: 15px;
+}
+
+html.mat-android .mc-sec-head {
+  font-size: 13px;
+  padding: 4px 8px 4px 0;
+}
+
+html.mat-android #mat-xp-pill {
+  padding: 7px 11px;
+  min-width: 106px;
+}
