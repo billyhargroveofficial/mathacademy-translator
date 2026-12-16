@@ -1,0 +1,504 @@
+/* Инженерный калькулятор с живым вводом формул (кнопка слева снизу, сворачиваемый, тёмная/светлая тема).
+   Нативный position: fixed с 0 px дрожания на 120 Гц, работает в Chrome, Safari, Firefox и Android. */
+
+#mat-calc-ui {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483641;
+  pointer-events: none;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Кнопка-пилюля слева снизу */
+#mat-calc-toggle {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  pointer-events: auto;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px 0 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(28, 30, 36, 0.84);
+  color: #f3f4f6;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.08s ease, opacity 0.14s ease;
+}
+
+#mat-calc-toggle:hover {
+  background: rgba(38, 41, 50, 0.92);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+#mat-calc-toggle:active {
+  transform: scale(0.96);
+}
+
+#mat-calc-toggle.active {
+  background: rgba(59, 130, 246, 0.24);
+  border-color: rgba(96, 165, 250, 0.55);
+  color: #93c5fd;
+}
+
+#mat-calc-toggle svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+#mat-calc-ui[data-theme="light"] #mat-calc-toggle {
+  background: rgba(250, 250, 252, 0.92);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #1f2937;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+#mat-calc-ui[data-theme="light"] #mat-calc-toggle:hover {
+  background: rgba(255, 255, 255, 0.98);
+  border-color: rgba(15, 23, 42, 0.24);
+}
+
+#mat-calc-ui[data-theme="light"] #mat-calc-toggle.active {
+  background: rgba(37, 99, 235, 0.12);
+  border-color: rgba(37, 99, 235, 0.42);
+  color: #1d4ed8;
+}
+
+/* Плавающее окно инженерного калькулятора */
+#mat-calc-panel {
+  position: absolute;
+  left: 14px;
+  bottom: 56px;
+  width: 316px;
+  max-width: calc(100vw - 28px);
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px 11px;
+  border-radius: 16px;
+  background: rgba(24, 26, 32, 0.90);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f3f4f6;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  box-sizing: border-box;
+}
+
+#mat-calc-ui.mat-calc-hidden #mat-calc-panel {
+  display: none;
+}
+
+#mat-calc-ui[data-theme="light"] #mat-calc-panel {
+  background: rgba(250, 251, 253, 0.94);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #111827;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+/* Шапка (перетаскивание + RAD/DEG + клавиатура + скрыть) */
+#mat-calc-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: grab;
+  padding-bottom: 2px;
+}
+
+#mat-calc-head:active {
+  cursor: grabbing;
+}
+
+.mcalc-grip {
+  width: 20px;
+  height: 4px;
+  border-radius: 99px;
+  background: currentColor;
+  opacity: 0.24;
+  flex: none;
+}
+
+.mcalc-title {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.62;
+  letter-spacing: 0.02em;
+  flex: 1;
+}
+
+.mcalc-pill-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 7px;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.mcalc-pill-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.mcalc-pill-btn.active {
+  background: rgba(59, 130, 246, 0.28);
+  border-color: rgba(96, 165, 250, 0.5);
+  color: #93c5fd;
+}
+
+#mat-calc-ui[data-theme="light"] .mcalc-pill-btn {
+  border-color: rgba(15, 23, 42, 0.12);
+  background: rgba(15, 23, 42, 0.05);
+}
+
+#mat-calc-ui[data-theme="light"] .mcalc-pill-btn:hover {
+  background: rgba(15, 23, 42, 0.11);
+}
+
+#mat-calc-ui[data-theme="light"] .mcalc-pill-btn.active {
+  background: rgba(37, 99, 235, 0.14);
+  border-color: rgba(37, 99, 235, 0.36);
+  color: #1d4ed8;
+}
+
+.mcalc-close {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 15px;
+  line-height: 1;
+  opacity: 0.62;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.mcalc-close:hover {
+  opacity: 1;
+  background: rgba(128, 134, 150, 0.2);
+}
+
+/* Компактная история */
+#mat-calc-hist {
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 76px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 2px 2px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+#mat-calc-hist.has-items {
+  display: flex;
+}
+
+#mat-calc-hist::-webkit-scrollbar {
+  display: none;
+}
+
+#mat-calc-ui[data-theme="light"] #mat-calc-hist {
+  border-bottom-color: rgba(15, 23, 42, 0.08);
+}
+
+.mcalc-hrow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.35;
+  padding: 2px 4px;
+  border-radius: 5px;
+}
+
+.mcalc-hrow:hover {
+  background: rgba(128, 136, 154, 0.14);
+}
+
+.mcalc-hexpr {
+  opacity: 0.56;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mcalc-hexpr:hover {
+  opacity: 0.92;
+}
+
+.mcalc-hres {
+  font-weight: 600;
+  color: #93c5fd;
+  white-space: nowrap;
+  cursor: pointer;
+  flex: none;
+}
+
+#mat-calc-ui[data-theme="light"] .mcalc-hres {
+  color: #1d4ed8;
+}
+
+/* Поле формулы и мгновенный ответ */
+.mcalc-display {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.mcalc-display:focus-within {
+  border-color: rgba(96, 165, 250, 0.65);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.18);
+}
+
+#mat-calc-ui[data-theme="light"] .mcalc-display {
+  background: rgba(15, 23, 42, 0.045);
+  border-color: rgba(15, 23, 42, 0.12);
+}
+
+#mat-calc-ui[data-theme="light"] .mcalc-display:focus-within {
+  background: #ffffff;
+  border-color: rgba(37, 99, 235, 0.55);
+}
+
+#mat-calc-input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font-family: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+  font-size: 14.5px;
+  line-height: 1.35;
+  padding: 0;
+  margin: 0;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#mat-calc-input::placeholder {
+  color: currentColor;
+  opacity: 0.34;
+  font-size: 12.5px;
+}
+
+.mcalc-res-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 24px;
+}
+
+#mat-calc-exact {
+  display: none;
+  font-family: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(59, 130, 246, 0.16);
+  color: #93c5fd;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#mat-calc-exact.show {
+  display: inline-block;
+}
+
+#mat-calc-ui[data-theme="light"] #mat-calc-exact {
+  background: rgba(37, 99, 235, 0.10);
+  color: #1d4ed8;
+}
+
+#mat-calc-result {
+  font-family: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  color: #f9fafb;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+  transition: opacity 0.12s ease;
+}
+
+#mat-calc-result.muted {
+  opacity: 0.38;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: default;
+}
+
+#mat-calc-result.err {
+  color: #f87171;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: default;
+}
+
+#mat-calc-ui[data-theme="light"] #mat-calc-result {
+  color: #0f172a;
+}
+
+#mat-calc-ui[data-theme="light"] #mat-calc-result.err {
+  color: #dc2626;
+}
+
+/* Компактная инженерная клавиатура */
+#mat-calc-pad {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+}
+
+#mat-calc-panel.mcalc-compact #mat-calc-pad {
+  display: none;
+}
+
+.mcalc-key {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  height: 29px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition: background 0.1s ease, transform 0.06s ease;
+}
+
+.mcalc-key:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.mcalc-key:active {
+  transform: scale(0.95);
+}
+
+.mcalc-key.fn {
+  font-size: 11px;
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.mcalc-key.op {
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.14);
+  border-color: rgba(96, 165, 250, 0.22);
+  font-weight: 600;
+}
+
+.mcalc-key.op:hover {
+  background: rgba(59, 130, 246, 0.24);
+}
+
+.mcalc-key.eq {
+  background: #3b82f6;
+  border-color: #3b82f6;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.mcalc-key.eq:hover {
+  background: #2563eb;
+}
+
+.mcalc-key.danger {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(248, 113, 113, 0.2);
+}
+
+#mat-calc-ui[data-theme="light"] .mcalc-key {
+  border-color: rgba(15, 23, 42, 0.09);
+  background: rgba(15, 23, 42, 0.045);
+}
+
+#mat-calc-ui[data-theme="light"] .mcalc-key:hover {
+  background: rgba(15, 23, 42, 0.10);
+}
+
+#mat-calc-ui[data-theme="light"] .mcalc-key.fn {
+  color: #475569;
+  background: rgba(15, 23, 42, 0.03);
+}
+
+#mat-calc-ui[data-theme="light"] .mcalc-key.op {
+  color: #1d4ed8;
+  background: rgba(37, 99, 235, 0.09);
+  border-color: rgba(37, 99, 235, 0.18);
+}
+
+#mat-calc-ui[data-theme="light"] .mcalc-key.danger {
+  color: #b91c1c;
+  background: rgba(220, 38, 38, 0.08);
+  border-color: rgba(220, 38, 38, 0.18);
+}
+
+.mcalc-hint {
+  font-size: 10px;
+  opacity: 0.44;
+  display: flex;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+
+/* Планшетный режим Android */
+html.mat-android #mat-calc-toggle {
+  height: 38px;
+  padding: 0 14px 0 12px;
+  font-size: 13px;
+}
+
+html.mat-android .mcalc-key {
+  height: 34px;
+  font-size: 13px;
+}

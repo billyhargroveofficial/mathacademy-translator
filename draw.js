@@ -827,33 +827,79 @@
     '[role="button"]', '[role="link"]', '[role="tab"]', '[role="menuitem"]',
     '[role="checkbox"]', '[role="radio"]', '[role="switch"]', '[role="option"]',
     '[role="textbox"]', '[contenteditable="true"]', '[contenteditable=""]',
-    '.mq-editable-field', '.mq-textarea',
+    '.mq-editable-field', '.mq-textarea', '.mq-root-block',
+    '[class*="answerInput" i]', '[class*="mathInput" i]', '[class*="inputBox" i]',
+    '[class*="inputContainer" i]', '[id*="answerInput" i]', '[id*="mathInput" i]',
     '[onclick]', '[tabindex]:not([tabindex="-1"])',
   ].join(',');
+
+  const EDITABLE_CHILD_SEL =
+    '.mq-editable-field, .mq-textarea, input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), textarea, [contenteditable="true"], [contenteditable=""]';
+
+  function isInsideAnswerInputBox(el, clientX, clientY) {
+    // 1. Поднимаемся до 4 уровней от элемента под курсором: если это компактная рамка/квадратик вокруг поля ответа MathAcademy —
+    // сразу переключаем карандаш на курсор по всей площади квадратика, а не только в узкой полоске текста внутри.
+    let node = el;
+    for (let depth = 0; depth < 4 && node && node !== document.body && node !== document.documentElement; depth++) {
+      if (node.matches?.(EDITABLE_CHILD_SEL)) return true;
+      if (node.querySelector) {
+        const r = node.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && r.width <= 680 && r.height <= 200) {
+          if (node.querySelector(EDITABLE_CHILD_SEL)) return true;
+        }
+      }
+      node = node.parentElement;
+    }
+
+    // 2. Мягкий буфер 12px вокруг видимых полей ввода / MathQuill (и их ближайшей рамки), чтобы край квадратика тоже был курсором.
+    const fields = document.querySelectorAll(EDITABLE_CHILD_SEL);
+    for (let i = 0; i < fields.length; i++) {
+      const f = fields[i];
+      const r = f.getBoundingClientRect();
+      if (r.width <= 0 && r.height <= 0) continue;
+      if (clientX >= r.left - 14 && clientX <= r.right + 14 && clientY >= r.top - 12 && clientY <= r.bottom + 12) {
+        return true;
+      }
+      const p = f.parentElement;
+      if (p && p !== document.body && p !== document.documentElement) {
+        const pr = p.getBoundingClientRect();
+        if (pr.width > 0 && pr.height > 0 && pr.width <= 680 && pr.height <= 180) {
+          if (clientX >= pr.left - 10 && clientX <= pr.right + 10 && clientY >= pr.top - 10 && clientY <= pr.bottom + 10) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
 
   function isInteractiveUnderPoint(clientX, clientY) {
     if (clientX < 0 || clientY < 0) return false;
     const stack = document.elementsFromPoint(clientX, clientY);
     for (let i = 0; i < stack.length; i++) {
       const el = stack[i];
-      if (!el || el === document.documentElement || el === document.body) return false;
+      if (!el || el === document.documentElement || el === document.body) break;
       if (el === hitLayer || el === svgEl || svgEl.contains(el)) continue;
       if (el === uiLayer || uiLayer.contains(el)) return false;
+      if (el.closest?.('#mat-calc-panel, #mat-calc-toggle')) return true;
+      if (el.closest?.('#mat-calc-ui')) continue;
       if (el.closest?.('#mat-cheat-head, #mat-cheat-pill, .mc-sec-head, #mat-xp-box')) return true;
       if (el.closest?.('#mat-cheat-ui')) continue;
 
       if (el.closest(INTERACTIVE_SEL)) return true;
+      if (isInsideAnswerInputBox(el, clientX, clientY)) return true;
 
       const cur = getComputedStyle(el).cursor;
-      if (cur === 'pointer') {
+      if (cur === 'pointer' || cur === 'text') {
         const r = el.getBoundingClientRect();
         const area = r.width * r.height;
         const vpArea = (document.documentElement.clientWidth || 1200) * (document.documentElement.clientHeight || 800);
-        if (area < vpArea * 0.7) return true;
+        if (cur === 'pointer' && area < vpArea * 0.7) return true;
+        if (cur === 'text' && r.width <= 680 && r.height <= 200) return true;
       }
       return false;
     }
-    return false;
+    return isInsideAnswerInputBox(null, clientX, clientY);
   }
 
   function setHoverPassThrough(on) {
@@ -1189,14 +1235,21 @@
       if (el === hitLayer || el === svgEl || svgEl.contains(el)) continue;
       if (el === uiLayer) continue;
       if (el.closest?.('#mat-draw-bar')) return true;
+      if (el.closest?.('#mat-calc-panel, #mat-calc-toggle')) return true;
+      if (el.closest?.('#mat-calc-ui')) continue;
       if (el.closest?.('#mat-cheat-head, #mat-cheat-pill, .mc-sec-head, #mat-xp-box')) return true;
       if (el.closest?.('#mat-cheat-ui')) continue;
       if (el.closest(INTERACTIVE_SEL)) return true;
+      if (isInsideAnswerInputBox(el, clientX, clientY)) return true;
       const cur = getComputedStyle(el).cursor;
       if (cur === 'pointer') {
         const r = el.getBoundingClientRect();
         const area = r.width * r.height;
         if (area < vw * vh * 0.7) return true;
+      }
+      if (cur === 'text') {
+        const r = el.getBoundingClientRect();
+        if (r.width <= 680 && r.height <= 200) return true;
       }
       return false;
     }

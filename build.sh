@@ -2,7 +2,7 @@
 # Собирает dist/chrome (распакованное расширение) и mathacademy-translator.xpi для Zen/Firefox.
 set -e
 cd "$(dirname "$0")"
-FILES="katex katex.min.js arxiv-cats.js katex.LICENSE background.js colors.js content.js content.css cheat.js cheat.css draw.js draw.css options.html options.js README.md"
+FILES="katex katex.min.js arxiv-cats.js katex.LICENSE background.js colors.js content.js content.css cheat.js cheat.css calc.js calc.css draw.js draw.css options.html options.js README.md"
 # Не удаляем саму папку dist/chrome через rm -rf, чтобы Chrome Shared не терял распакованное расширение при сборке под iOS/Safari.
 mkdir -p dist/chrome
 cp -R $FILES sw.js dark.js dark.css popup.html popup.js icons dist/chrome/ && cp manifest.chrome.json dist/chrome/manifest.json

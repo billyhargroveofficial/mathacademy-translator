@@ -9,7 +9,7 @@
     'mjx-container', '.mjpage', '.MathJax', '.katex', 'svg', 'math', 'img', 'canvas',
     'script', 'style', 'code', 'pre', 'textarea', 'input', 'select', 'iframe',
     '.mq-editable-field', '.mq-math-mode', '[contenteditable=""]', '[contenteditable="true"]',
-    '.ace_editor', '.notranslate', '#mat-badge', '#mat-cheat-ui', '[data-mat-cheat]', '[data-mat-draw]',
+    '.ace_editor', '.notranslate', '#mat-badge', '#mat-cheat-ui', '#mat-calc-ui', '[data-mat-cheat]', '[data-mat-draw]', '[data-mat-calc]',
     // шапка сайта, меню курсов и диалоги целей — не учебный текст
     '#topBarContainer', '[class^="coursesMenu"]', '[class^="xpGoalsDialog"]',
     // arXiv: шапка и подвал сайта, авторы, список литературы, служебные блоки страницы аннотации

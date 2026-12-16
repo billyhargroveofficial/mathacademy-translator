@@ -31,8 +31,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ProgressBar
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -745,6 +743,8 @@ class MainActivity : AppCompatActivity() {
             append("\n")
             append(injectStyleJs("mat-cheat-css", readAsset("mat/cheat.css")))
             append("\n")
+            append(injectStyleJs("mat-calc-css", readAsset("mat/calc.css")))
+            append("\n")
             append(injectStyleJs("mat-draw-css", readAsset("mat/draw.css")))
             append("\n")
             append("if (window.__matSetPageScale) { window.__matSetPageScale(${prefs.pageScale}, ${webViewDpWidth()}); }\n")
@@ -782,8 +782,10 @@ class MainActivity : AppCompatActivity() {
             view.evaluateJavascript(chunk5, null)
         }
 
-        // Chunk 6: Drawing overlay + hybrid native stylus sync (always re-sync even on BFCache restore!)
+        // Chunk 6: Calculator + drawing overlay + hybrid native stylus sync (always re-sync even on BFCache restore!)
         val chunk6 = buildString {
+            append(readAsset("mat/calc.js"))
+            append("\n")
             append(readAsset("mat/draw.js"))
             append("\n")
             append("if (window.__matDraw && window.__matDraw.syncNative) { window.__matDraw.syncNative(); }\n")
@@ -823,9 +825,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun showSettingsDialog() {
         val view = LayoutInflater.from(this).inflate(R.layout.dialog_settings, null)
-        val rgProvider = view.findViewById<RadioGroup>(R.id.rgProvider)
-        val rbDeepSeek = view.findViewById<RadioButton>(R.id.rbDeepSeek)
-        val rbAnthropic = view.findViewById<RadioButton>(R.id.rbAnthropic)
         val cbAuto = view.findViewById<CheckBox>(R.id.cbAutoTranslate)
         val cbFrontBuffer = view.findViewById<CheckBox>(R.id.cbFrontBufferInk)
         val cbStylusOnly = view.findViewById<CheckBox>(R.id.cbStylusOnly)
@@ -835,12 +834,9 @@ class MainActivity : AppCompatActivity() {
         val sbZoom = view.findViewById<SeekBar>(R.id.sbZoom)
         val etDsKey = view.findViewById<EditText>(R.id.etDeepseekKey)
         val etDsModel = view.findViewById<EditText>(R.id.etDeepseekModel)
-        val etAntKey = view.findViewById<EditText>(R.id.etAnthropicKey)
-        val etAntModel = view.findViewById<EditText>(R.id.etAnthropicModel)
         val tvCache = view.findViewById<TextView>(R.id.tvCacheCount)
         val btnClear = view.findViewById<Button>(R.id.btnClearCache)
 
-        if (prefs.provider == "anthropic") rbAnthropic.isChecked = true else rbDeepSeek.isChecked = true
         cbAuto.isChecked = prefs.autoTranslate
         cbFrontBuffer.isChecked = prefs.frontBufferInk
         cbStylusOnly.isChecked = prefs.stylusOnlyMode
@@ -878,11 +874,6 @@ class MainActivity : AppCompatActivity() {
 
         etDsModel.setText(prefs.deepseekModel)
 
-        if (prefs.hasCustomAnthropicKey()) etAntKey.setText(prefs.anthropicKey)
-        else if (prefs.anthropicKey.isNotBlank()) etAntKey.hint = "Встроенный ключ активен (введите свой для замены)"
-
-        etAntModel.setText(prefs.anthropicModel)
-
         tvCache.text = "Кэш: …"
         executor.execute {
             val count = cacheDb.count()
@@ -900,14 +891,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val oldProvider = prefs.provider
-
         AlertDialog.Builder(this)
             .setTitle("Настройки MathAcademy")
             .setView(view)
             .setPositiveButton("Сохранить") { _, _ ->
-                val newProvider = if (rgProvider.checkedRadioButtonId == R.id.rbAnthropic) "anthropic" else "deepseek"
-                prefs.provider = newProvider
                 prefs.autoTranslate = cbAuto.isChecked
                 prefs.frontBufferInk = cbFrontBuffer.isChecked
                 prefs.stylusOnlyMode = cbStylusOnly.isChecked
@@ -927,16 +914,6 @@ class MainActivity : AppCompatActivity() {
                     prefs.deepseekKey = dsKeyInput
                 }
                 prefs.deepseekModel = etDsModel.text.toString().trim().ifEmpty { "deepseek-chat" }
-
-                val antKeyInput = etAntKey.text.toString().trim()
-                if (antKeyInput.isNotEmpty() || prefs.hasCustomAnthropicKey()) {
-                    prefs.anthropicKey = antKeyInput
-                }
-                prefs.anthropicModel = etAntModel.text.toString().trim().ifEmpty { "claude-opus-5-5" }
-
-                if (newProvider != oldProvider && isSupportedUrl(webView.url)) {
-                    dispatchToPage(JSONObject().put("type", "setProvider").put("provider", newProvider))
-                }
             }
             .setNegativeButton("Отмена") { _, _ ->
                 applyPageScale(prefs.pageScale)
@@ -1056,14 +1033,8 @@ class MainActivity : AppCompatActivity() {
             }
             "settings" -> {
                 JSONObject()
-                    .put("provider", prefs.provider)
                     .put("targetLang", prefs.targetLang)
                     .put("autoTranslate", prefs.autoTranslate)
-            }
-            "setProvider" -> {
-                val p = msg.optString("provider", "deepseek")
-                if (p == "deepseek" || p == "anthropic") prefs.provider = p
-                JSONObject().put("ok", true)
             }
             "invalidate" -> {
                 val arr = msg.optJSONArray("sources") ?: JSONArray()

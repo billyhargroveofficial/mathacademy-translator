@@ -9,35 +9,6 @@
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Провайдер перевода"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <RadioGroup
-            android:id="@+id/rgProvider"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:orientation="horizontal">
-
-            <RadioButton
-                android:id="@+id/rbDeepSeek"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="DeepSeek" />
-
-            <RadioButton
-                android:id="@+id/rbAnthropic"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Claude" />
-        </RadioGroup>
-
         <CheckBox
             android:id="@+id/cbAutoTranslate"
             android:layout_width="match_parent"
@@ -119,40 +90,6 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:hint="deepseek-chat"
-            android:inputType="textNoSuggestions"
-            android:singleLine="true"
-            android:textSize="14sp" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="Anthropic API Key (Claude)"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <EditText
-            android:id="@+id/etAnthropicKey"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="Оставьте пустым для встроенного ключа"
-            android:inputType="textPassword"
-            android:singleLine="true"
-            android:textSize="14sp" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Claude модель"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <EditText
-            android:id="@+id/etAnthropicModel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="claude-opus-5-5"
             android:inputType="textNoSuggestions"
             android:singleLine="true"
             android:textSize="14sp" />

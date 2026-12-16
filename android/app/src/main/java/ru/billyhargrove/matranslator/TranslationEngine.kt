@@ -106,83 +106,9 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
         }
     }
 
-    private fun callAnthropic(payload: JSONObject, system: String): JSONObject {
-        val key = prefs.anthropicKey
-        if (key.isBlank()) throw IllegalStateException("Нет ключа Anthropic — откройте настройки")
-        val keys = mutableListOf<String>()
-        val props = JSONObject()
-        val it = payload.keys()
-        while (it.hasNext()) {
-            val k = it.next()
-            keys.add(k)
-            props.put(k, JSONObject().put("type", "string"))
-        }
-        val body = JSONObject().apply {
-            put("model", prefs.anthropicModel)
-            put("max_tokens", 16000)
-            put("system", system)
-            put(
-                "messages",
-                JSONArray().put(
-                    JSONObject().put("role", "user").put("content", payload.toString())
-                )
-            )
-            put(
-                "output_config",
-                JSONObject().apply {
-                    put("effort", prefs.anthropicEffort)
-                    put(
-                        "format",
-                        JSONObject().apply {
-                            put("type", "json_schema")
-                            put(
-                                "schema",
-                                JSONObject().apply {
-                                    put("type", "object")
-                                    put("properties", props)
-                                    put("required", JSONArray(keys))
-                                    put("additionalProperties", false)
-                                }
-                            )
-                        }
-                    )
-                }
-            )
-            put("fallbacks", "default")
-        }
-        val req = Request.Builder()
-            .url("https://api.anthropic.com/v1/messages")
-            .header("content-type", "application/json")
-            .header("x-api-key", key)
-            .header("anthropic-version", "2023-06-01")
-            .header("anthropic-beta", "server-side-fallback-2026-07-01")
-            .post(body.toString().toRequestBody(jsonType))
-            .build()
-        http.newCall(req).execute().use { resp ->
-            val respBody = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                throw IllegalStateException("Anthropic ${resp.code}: ${respBody.take(300)}")
-            }
-            val j = JSONObject(respBody)
-            if (j.optString("stop_reason") == "refusal") {
-                throw IllegalStateException("Claude отказался переводить этот фрагмент")
-            }
-            val contentArr = j.getJSONArray("content")
-            val sb = StringBuilder()
-            for (i in 0 until contentArr.length()) {
-                val block = contentArr.getJSONObject(i)
-                if (block.optString("type") == "text") {
-                    sb.append(block.optString("text"))
-                }
-            }
-            return parseJsonObject(sb.toString())
-        }
-    }
-
     fun translate(sources: List<String>): JSONArray {
-        val provider = prefs.provider
         val lang = prefs.targetLang
-        val prefix = "t:$provider:$lang:"
+        val prefix = "t:deepseek:$lang:"
         val keys = sources.map { prefix + sha1(it) }
         val cached = cache.getBatch(keys)
         val out = arrayOfNulls<String>(sources.size)
@@ -195,11 +121,7 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
             val payload = JSONObject()
             for (i in missing) payload.put(i.toString(), sources[i])
             val sys = systemPrompt(lang)
-            val res = if (provider == "anthropic") {
-                callAnthropic(payload, sys)
-            } else {
-                callDeepSeek(payload, sys)
-            }
+            val res = callDeepSeek(payload, sys)
             val toStore = HashMap<String, String>(missing.size)
             for (i in missing) {
                 val k = i.toString()
@@ -219,7 +141,7 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
     }
 
     fun invalidate(sources: List<String>) {
-        val prefix = "t:${prefs.provider}:${prefs.targetLang}:"
+        val prefix = "t:deepseek:${prefs.targetLang}:"
         cache.removeBatch(sources.map { prefix + sha1(it) })
     }
 
@@ -284,9 +206,8 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
             val payload = JSONObject()
             for (id in missing) abs[id]?.let { payload.put(id, it) }
             if (payload.length() > 0) {
-                val useDs = prefs.deepseekKey.isNotBlank() || prefs.anthropicKey.isBlank()
                 val sys = whySystemPrompt(lang)
-                val res = if (useDs) callDeepSeek(payload, sys) else callAnthropic(payload, sys)
+                val res = callDeepSeek(payload, sys)
                 val toStore = HashMap<String, String>()
                 ids.forEachIndexed { i, id ->
                     if (res.has(id) && !res.isNull(id)) {

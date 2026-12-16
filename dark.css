@@ -8,7 +8,7 @@ html.mat-dark body {
   background: #1a1a1a !important;
   min-height: 100%;
 }
-html.mat-dark body > :not(#wrap):not([data-mat-draw]):not([data-mat-cheat]):not(#mat-badge),
+html.mat-dark body > :not(#wrap):not([data-mat-draw]):not([data-mat-cheat]):not([data-mat-calc]):not(#mat-badge),
 html.mat-dark body > #wrap > * {
   filter: invert(0.9) hue-rotate(180deg);
 }

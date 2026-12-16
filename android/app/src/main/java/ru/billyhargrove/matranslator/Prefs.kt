@@ -11,10 +11,6 @@ class Prefs(context: Context) {
         loadLocalDefaults(context)
     }
 
-    var provider: String
-        get() = sp.getString("provider", "deepseek") ?: "deepseek"
-        set(v) = sp.edit().putString("provider", v).apply()
-
     var deepseekKey: String
         get() = sp.getString("deepseekKey", "")?.takeIf { it.isNotBlank() }
             ?: localDefaults["deepseekKey"].orEmpty()
@@ -24,20 +20,6 @@ class Prefs(context: Context) {
         get() = sp.getString("deepseekModel", "deepseek-chat")?.takeIf { it.isNotBlank() }
             ?: "deepseek-chat"
         set(v) = sp.edit().putString("deepseekModel", v.trim()).apply()
-
-    var anthropicKey: String
-        get() = sp.getString("anthropicKey", "")?.takeIf { it.isNotBlank() }
-            ?: localDefaults["anthropicKey"].orEmpty()
-        set(v) = sp.edit().putString("anthropicKey", v.trim()).apply()
-
-    var anthropicModel: String
-        get() = sp.getString("anthropicModel", "claude-opus-5-5")?.takeIf { it.isNotBlank() }
-            ?: "claude-opus-5-5"
-        set(v) = sp.edit().putString("anthropicModel", v.trim()).apply()
-
-    var anthropicEffort: String
-        get() = sp.getString("anthropicEffort", "low")?.takeIf { it.isNotBlank() } ?: "low"
-        set(v) = sp.edit().putString("anthropicEffort", v.trim()).apply()
 
     var targetLang: String
         get() = sp.getString("targetLang", "русский")?.takeIf { it.isNotBlank() } ?: "русский"
@@ -84,7 +66,6 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putInt("xpGoal", v.coerceAtLeast(1)).apply()
 
     fun hasCustomDeepseekKey(): Boolean = !sp.getString("deepseekKey", "").isNullOrBlank()
-    fun hasCustomAnthropicKey(): Boolean = !sp.getString("anthropicKey", "").isNullOrBlank()
 
     companion object {
         const val HOME_URL = "https://www.mathacademy.com/"
@@ -96,7 +77,7 @@ class Prefs(context: Context) {
             } catch (_: Exception) {
                 return out
             }
-            val regex = Regex("""(deepseekKey|anthropicKey)\s*:\s*['"]([^'"]+)['"]""")
+            val regex = Regex("""(deepseekKey)\s*:\s*['"]([^'"]+)['"]""")
             for (m in regex.findAll(text)) {
                 out[m.groupValues[1]] = m.groupValues[2]
             }

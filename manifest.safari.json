@@ -45,12 +45,14 @@
         "colors.js",
         "content.js",
         "cheat.js",
+        "calc.js",
         "draw.js"
       ],
       "css": [
         "content.css",
         "katex/katex.min.css",
         "cheat.css",
+        "calc.css",
         "draw.css"
       ],
       "run_at": "document_idle"
@@ -76,8 +78,7 @@
     "default_popup": "popup.html"
   },
   "options_ui": {
-    "page": "options.html",
-    "open_in_tab": true
+    "page": "options.html"
   },
   "browser_specific_settings": {
     "safari": {
