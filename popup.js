@@ -1,11 +1,14 @@
 'use strict';
-// Меню кнопки расширения (Chrome и Safari): перевод (DeepSeek) и тёмная тема для текущей вкладки.
+// Меню кнопки расширения (Chrome и Safari): перевод (DeepSeek), тема (Зимняя Тёмная/Светлая + Обычная) и рисование.
 const api = globalThis.browser ?? globalThis.chrome;
 const rows = {
   translate: document.getElementById('translate'),
-  dark: document.getElementById('dark'),
+  theme: document.getElementById('theme-row'),
   draw: document.getElementById('draw'),
 };
+const themeSeg = document.getElementById('theme-seg');
+const themeBtns = [...themeSeg.querySelectorAll('button[data-theme]')];
+const winterBtns = themeBtns.filter((b) => b.dataset.theme.startsWith('winter-'));
 const status = document.getElementById('status');
 let tabId = null;
 
@@ -17,8 +20,13 @@ document.getElementById('opts').addEventListener('click', () => {
 function paint(st) {
   if (!st) return;
   rows.translate.classList.toggle('on', !!st.translate);
-  rows.dark.classList.toggle('on', !!st.dark);
   rows.draw.classList.toggle('on', !!st.draw);
+  const showWinter = st.isMA !== false;
+  for (const b of winterBtns) b.style.display = showWinter ? '' : 'none';
+  const activeTheme = st.theme || (st.dark ? (showWinter ? 'winter-dark' : 'dark') : 'light');
+  for (const b of themeBtns) {
+    b.classList.toggle('active', b.dataset.theme === activeTheme);
+  }
   status.className = st.error ? 'err' : '';
   status.textContent = st.error ? `Ошибка: ${st.error}` : st.inFlight ? `Переводится… (${st.inFlight})` : '';
   status.style.display = status.textContent ? 'block' : 'none';
@@ -34,7 +42,6 @@ const send = (msg) => api.tabs.sendMessage(tabId, msg);
   if (!st) {
     Object.values(rows).forEach((r) => r.classList.add('off-site'));
     const note = document.getElementById('note');
-    // Сайт наш, но вкладка не отвечает: на ней остался скрипт прежней версии расширения — помогает перезагрузка страницы.
     if (/^https?:\/\/([^/]*\.)?(mathacademy\.com|arxiv\.org)\//.test(tab?.url || '')) {
       note.textContent = 'Расширение не отвечает на этой вкладке — перезагрузите страницу (⌘R).';
     }
@@ -43,8 +50,9 @@ const send = (msg) => api.tabs.sendMessage(tabId, msg);
   }
   paint(st);
   rows.translate.addEventListener('click', async () => paint(await send({ type: 'setTranslate', on: !rows.translate.classList.contains('on') })));
-  rows.dark.addEventListener('click', async () => paint(await send({ type: 'setDark', on: !rows.dark.classList.contains('on') })));
+  for (const b of themeBtns) {
+    b.addEventListener('click', async () => paint(await send({ type: 'setTheme', theme: b.dataset.theme })));
+  }
   rows.draw.addEventListener('click', async () => paint(await send({ type: 'setDraw', on: !rows.draw.classList.contains('on') })));
-  // Пока меню открыто, обновляем прогресс перевода.
   setInterval(async () => { try { paint(await send({ type: 'state' })); } catch {} }, 1000);
 })();

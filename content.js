@@ -9,7 +9,7 @@
     'mjx-container', '.mjpage', '.MathJax', '.katex', 'svg', 'math', 'img', 'canvas',
     'script', 'style', 'code', 'pre', 'textarea', 'input', 'select', 'iframe',
     '.mq-editable-field', '.mq-math-mode', '[contenteditable=""]', '[contenteditable="true"]',
-    '.ace_editor', '.notranslate', '#mat-badge', '#mat-cheat-ui', '#mat-calc-ui', '[data-mat-cheat]', '[data-mat-draw]', '[data-mat-calc]',
+    '.ace_editor', '.notranslate', '#mat-badge', '#mat-winter-bg', '#mat-cheat-ui', '#mat-calc-ui', '[data-mat-cheat]', '[data-mat-draw]', '[data-mat-calc]', '[data-mat-winter]',
     // шапка сайта, меню курсов и диалоги целей — не учебный текст
     '#topBarContainer', '[class^="coursesMenu"]', '[class^="xpGoalsDialog"]',
     // arXiv: шапка и подвал сайта, авторы, список литературы, служебные блоки страницы аннотации
@@ -505,12 +505,15 @@
   api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg?.type === 'toggle') toggle();
     else if (msg?.type === 'setTranslate') { if (msg.on !== enabled) toggle(); }
+    else if (msg?.type === 'setTheme') { if (window.__matDark?.setTheme) window.__matDark.setTheme(msg.theme); }
     else if (msg?.type === 'setDark') { if (window.__matDark && msg.on !== window.__matDark.get()) window.__matDark.toggle(); }
     else if (msg?.type === 'setDraw') { if (window.__matDraw) window.__matDraw.set(!!msg.on); }
     else if (msg?.type !== 'state') return;
     sendResponse({
       translate: enabled,
       dark: window.__matDark ? window.__matDark.get() : null,
+      theme: window.__matDark?.getTheme ? window.__matDark.getTheme() : null,
+      isMA: /(^|\.)mathacademy\.com$/.test(location.hostname),
       draw: window.__matDraw ? window.__matDraw.get() : null,
       inFlight,
       error: errors ? lastError : '',

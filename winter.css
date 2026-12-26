@@ -1,0 +1,1081 @@
+/* Зимний дизайн Google Antigravity для Math Academy — ТЁМНАЯ И СВЕТЛАЯ ВЕРСИИ.
+   100% чистый ахроматический монохром (R=G=B, НОЛЬ синих оттенков):
+     • Тёмная (data-mat-winter="dark"): глубокий обсидиан, морозное стекло, серебряный иней, хрустальные кромки.
+     • Светлая (data-mat-winter="light"): снежный алебастр, белое морозное стекло, графитовый шрифт, хрусталь.
+   Пружинная хореография уровня Framer Motion (CSS linear() springs + 120 Гц specular-блик).
+   Полностью локальный CSS без сторонних CDN и без filter:invert на #wrap. */
+
+html.mat-winter {
+  /* Framer Motion spring equivalents (CSS linear()) */
+  --mw-spring-hover: linear(0, 0.072 4.1%, 0.252 8.9%, 0.493 13.9%, 0.732 19.3%, 0.916 25%, 1.032 30.7%, 1.082 36.5%, 1.086 42.6%, 1.053 50.1%, 1.013 58.7%, 0.995 68.6%, 1);
+  --mw-spring-pop: linear(0, 0.038 2.2%, 0.158 4.8%, 0.355 8.1%, 0.609 12.1%, 0.865 17%, 1.066 22.8%, 1.173 28.5%, 1.196 33.7%, 1.161 39.5%, 1.096 46.1%, 1.035 53.6%, 1.002 62.4%, 0.991 71.3%, 1);
+  --mw-spring-smooth: linear(0, 0.006 1.5%, 0.025 3.1%, 0.062 4.7%, 0.118 6.4%, 0.19 8.1%, 0.274 9.9%, 0.367 11.8%, 0.463 13.8%, 0.558 15.9%, 0.648 18.2%, 0.73 20.7%, 0.801 23.5%, 0.86 26.7%, 0.907 30.4%, 0.943 34.8%, 0.969 40.2%, 0.985 47.1%, 0.994 56.2%, 0.998 68.6%, 1);
+
+  --mw-font-ui: "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
+  --mw-font-mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+
+  /* === ТЁМНАЯ ЗИМА (ОБСИДИАН + ХРУСТАЛЬНОЕ СЕРЕБРО, 0% СИНЕВЫ) === */
+  color-scheme: dark;
+  --mw-bg-deep: #090909;
+  --mw-bg-grad:
+    radial-gradient(64% 48% at 14% -6%, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0.015) 48%, transparent 74%),
+    radial-gradient(56% 42% at 86% 6%, rgba(255, 255, 255, 0.05) 0%, transparent 72%),
+    radial-gradient(50% 38% at 50% 104%, rgba(255, 255, 255, 0.04) 0%, transparent 70%),
+    linear-gradient(180deg, #080808 0%, #0e0e0e 52%, #090909 100%);
+
+  --mw-nav-bg: rgba(12, 12, 12, 0.80);
+  --mw-surface: rgba(20, 20, 20, 0.78);
+  --mw-surface-elevated: rgba(28, 28, 28, 0.88);
+  --mw-surface-hover: rgba(31, 31, 31, 0.90);
+  --mw-surface-recessed: rgba(15, 15, 15, 0.72);
+  --mw-surface-inset: rgba(8, 8, 8, 0.86);
+  --mw-menu-bg: rgba(17, 17, 17, 0.95);
+
+  --mw-border: rgba(255, 255, 255, 0.12);
+  --mw-border-soft: rgba(255, 255, 255, 0.075);
+  --mw-border-hover: rgba(255, 255, 255, 0.28);
+  --mw-border-focus: rgba(255, 255, 255, 0.55);
+
+  --mw-text: #ececec;
+  --mw-text-strong: #ffffff;
+  --mw-text-secondary: #a3a3a3;
+  --mw-text-muted: #767676;
+
+  --mw-cta-bg: #f5f5f5;
+  --mw-cta-ink: #0a0a0a;
+  --mw-cta-shadow: 0 6px 20px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+
+  --mw-bar-fill: linear-gradient(90deg, #a8a8a8 0%, #e5e5e5 55%, #ffffff 100%);
+  --mw-bar-vert: linear-gradient(180deg, #ffffff 0%, #d4d4d4 45%, #737373 100%);
+  --mw-bar-glow: 0 0 16px rgba(255, 255, 255, 0.28);
+
+  /* 6-ступенчатая монохромная шкала мастерства (полоски и квадратики курса, 0% синего) */
+  --mw-m6: #ffffff;
+  --mw-m5: #dadada;
+  --mw-m4: #b0b0b0;
+  --mw-m3: #868686;
+  --mw-m2: #5e5e5e;
+  --mw-m1: #3c3c3c;
+  --mw-m0: rgba(255, 255, 255, 0.06);
+
+  --mw-emerald: #46b86c;
+  --mw-emerald-soft: rgba(70, 184, 108, 0.48);
+  --mw-rose: #e05a5a;
+  --mw-tint-bg: rgba(255, 255, 255, 0.07);
+  --mw-hover-row: rgba(255, 255, 255, 0.06);
+  --mw-self-row: linear-gradient(90deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.04));
+  --mw-gridline: rgba(255, 255, 255, 0.09);
+
+  /* Органичный морозный иней и хрустальные кромки на карточках (0% синевы) */
+  --mw-frost-rim: linear-gradient(90deg, transparent 3%, rgba(255, 255, 255, 0.42) 22%, rgba(255, 255, 255, 0.85) 50%, rgba(255, 255, 255, 0.42) 78%, transparent 97%);
+  --mw-frost-cap: radial-gradient(72% 20px at 50% 0%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.03) 58%, transparent 100%);
+  --mw-frost-shard: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='16' viewBox='0 0 260 16' fill='none'%3E%3Cpath d='M0 0H260V2.4C246 2.8 238 6.8 225 5.4C212 4.0 204 1.6 190 3.2C176 4.8 168 9.2 154 6.6C140 4.0 132 1.8 118 3.8C104 5.8 94 9.6 80 6.2C66 2.8 54 1.4 40 4.2C26 7.0 14 4.6 0 2.8V0Z' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpath d='M0 0H260V1.4C236 2.0 220 4.4 198 2.6C176 0.8 160 5.4 136 3.2C112 1.0 96 4.8 72 2.8C48 0.8 26 3.6 0 1.8V0Z' fill='%23ffffff' fill-opacity='0.22'/%3E%3C/svg%3E");
+  --mw-spot-border: rgba(255, 255, 255, 0.44);
+  --mw-spot-fill: rgba(255, 255, 255, 0.045);
+
+  --mw-shadow-card: 0 10px 30px rgba(0, 0, 0, 0.50), 0 1px 2px rgba(0, 0, 0, 0.40), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  --mw-shadow-hover: 0 18px 42px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --mw-shadow-menu: 0 22px 54px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+
+  --mw-widget-bg: rgba(18, 18, 18, 0.86);
+  --mw-widget-hover: rgba(30, 30, 30, 0.94);
+  --mw-widget-active-bg: rgba(255, 255, 255, 0.16);
+  --mw-widget-active-bd: rgba(255, 255, 255, 0.44);
+
+  background-color: var(--mw-bg-deep) !important;
+  min-height: 100%;
+}
+
+/* === СВЕТЛАЯ ЗИМА (СНЕЖНЫЙ АЛЕБАСТР + ХРУСТАЛЬНЫЙ ИНЕЙ + ГРАФИТ, 0% СИНЕВЫ) === */
+html.mat-winter[data-mat-winter="light"] {
+  color-scheme: light;
+  --mw-bg-deep: #efefef;
+  --mw-bg-grad:
+    radial-gradient(65% 48% at 15% -5%, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.35) 52%, transparent 76%),
+    radial-gradient(56% 42% at 86% 6%, rgba(255, 255, 255, 0.88) 0%, transparent 72%),
+    radial-gradient(54% 40% at 50% 102%, rgba(215, 215, 215, 0.55) 0%, transparent 72%),
+    linear-gradient(180deg, #e9e9e9 0%, #f3f3f3 48%, #eaeaea 100%);
+
+  --mw-nav-bg: rgba(255, 255, 255, 0.76);
+  --mw-surface: rgba(255, 255, 255, 0.78);
+  --mw-surface-elevated: rgba(255, 255, 255, 0.92);
+  --mw-surface-hover: rgba(255, 255, 255, 0.94);
+  --mw-surface-recessed: rgba(248, 248, 248, 0.72);
+  --mw-surface-inset: rgba(235, 235, 235, 0.88);
+  --mw-menu-bg: rgba(255, 255, 255, 0.95);
+
+  --mw-border: rgba(0, 0, 0, 0.10);
+  --mw-border-soft: rgba(0, 0, 0, 0.065);
+  --mw-border-hover: rgba(0, 0, 0, 0.24);
+  --mw-border-focus: rgba(17, 17, 17, 0.45);
+
+  --mw-text: #1c1c1c;
+  --mw-text-strong: #0a0a0a;
+  --mw-text-secondary: #525252;
+  --mw-text-muted: #737373;
+
+  --mw-cta-bg: #111111;
+  --mw-cta-ink: #ffffff;
+  --mw-cta-shadow: 0 6px 18px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+
+  --mw-bar-fill: linear-gradient(90deg, #171717 0%, #404040 58%, #737373 100%);
+  --mw-bar-vert: linear-gradient(180deg, #111111 0%, #404040 55%, #8a8a8a 100%);
+  --mw-bar-glow: 0 2px 10px rgba(0, 0, 0, 0.16);
+
+  /* 6-ступенчатая шкала мастерства для светлой темы */
+  --mw-m6: #111111;
+  --mw-m5: #303030;
+  --mw-m4: #525252;
+  --mw-m3: #787878;
+  --mw-m2: #9e9e9e;
+  --mw-m1: #c4c4c4;
+  --mw-m0: rgba(0, 0, 0, 0.055);
+
+  --mw-emerald: #1f8a4c;
+  --mw-emerald-soft: rgba(31, 138, 76, 0.44);
+  --mw-rose: #c43b3b;
+  --mw-tint-bg: rgba(0, 0, 0, 0.045);
+  --mw-hover-row: rgba(0, 0, 0, 0.04);
+  --mw-self-row: linear-gradient(90deg, rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.02));
+  --mw-gridline: rgba(0, 0, 0, 0.08);
+
+  /* Органичная снежно-ледяная кромка на светлом стекле */
+  --mw-frost-rim: linear-gradient(90deg, transparent 3%, rgba(255, 255, 255, 0.98) 25%, rgba(255, 255, 255, 1) 50%, rgba(255, 255, 255, 0.96) 75%, transparent 97%);
+  --mw-frost-cap: radial-gradient(76% 18px at 50% 0%, rgba(255, 255, 255, 0.96), rgba(235, 235, 235, 0.30) 60%, transparent 100%);
+  --mw-frost-shard: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='16' viewBox='0 0 260 16' fill='none'%3E%3Cpath d='M0 0H260V2.4C246 2.8 238 6.8 225 5.4C212 4.0 204 1.6 190 3.2C176 4.8 168 9.2 154 6.6C140 4.0 132 1.8 118 3.8C104 5.8 94 9.6 80 6.2C66 2.8 54 1.4 40 4.2C26 7.0 14 4.6 0 2.8V0Z' fill='%23ffffff' fill-opacity='0.92'/%3E%3Cpath d='M0 2.8C14 4.6 26 7.0 40 4.2C54 1.4 66 2.8 80 6.2C94 9.6 104 5.8 118 3.8C132 1.8 140 4.0 154 6.6C168 9.2 176 4.8 190 3.2C204 1.6 212 4.0 225 5.4C238 6.8 246 2.8 260 2.4' stroke='%23000000' stroke-opacity='0.10' stroke-width='0.75'/%3E%3C/svg%3E");
+  --mw-spot-border: rgba(0, 0, 0, 0.30);
+  --mw-spot-fill: rgba(255, 255, 255, 0.55);
+
+  --mw-shadow-card: 0 8px 26px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --mw-shadow-hover: 0 16px 36px rgba(0, 0, 0, 0.10), 0 0 0 1px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 1);
+  --mw-shadow-menu: 0 18px 46px rgba(0, 0, 0, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+
+  --mw-widget-bg: rgba(255, 255, 255, 0.86);
+  --mw-widget-hover: rgba(255, 255, 255, 0.96);
+  --mw-widget-active-bg: rgba(17, 17, 17, 0.10);
+  --mw-widget-active-bd: rgba(17, 17, 17, 0.32);
+}
+
+/* Глубокий зимний фон (fixed, плавная смена темы) */
+html.mat-winter body {
+  background-color: var(--mw-bg-deep) !important;
+  background-image: var(--mw-bg-grad) !important;
+  background-attachment: fixed !important;
+  color: var(--mw-text) !important;
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 0.28s ease, color 0.22s ease;
+}
+
+/* Современная чистая типографика UI (формулы MathJax/KaTeX/MathQuill и код не трогаем) */
+html.mat-winter body,
+html.mat-winter p,
+html.mat-winter td,
+html.mat-winter th,
+html.mat-winter input,
+html.mat-winter select,
+html.mat-winter option,
+html.mat-winter textarea,
+html.mat-winter button {
+  font-family: var(--mw-font-ui) !important;
+  color: var(--mw-text);
+}
+
+html.mat-winter code,
+html.mat-winter pre,
+html.mat-winter code[class*="language-"],
+html.mat-winter pre[class*="language-"] {
+  font-family: var(--mw-font-mono) !important;
+}
+
+html.mat-winter ::selection {
+  background: rgba(128, 128, 128, 0.32);
+  color: var(--mw-text-strong);
+}
+
+/* Тонкие ахроматические скроллбары */
+html.mat-winter ::-webkit-scrollbar { width: 9px; height: 9px; }
+html.mat-winter ::-webkit-scrollbar-track { background: transparent; }
+html.mat-winter ::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.26);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+html.mat-winter ::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 128, 0.45);
+  background-clip: content-box;
+}
+
+/* Два слоя метели: задний за стеклом (z:0) + лёгкий передний боке-слой (z:15, pointer-events:none) */
+#mat-winter-bg,
+#mat-winter-fg {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none !important;
+  transition: opacity 0.4s ease;
+}
+#mat-winter-bg { z-index: 0; opacity: 1; }
+#mat-winter-fg { z-index: 15; opacity: 0.92; }
+
+/* На страницах уроков/задач метель мягко притихает, чтобы не мешать матану */
+html.mat-winter.mat-winter-focus #mat-winter-bg { opacity: 0.46; }
+html.mat-winter.mat-winter-focus #mat-winter-fg { opacity: 0.22; }
+
+/* ВАЖНО: #wrap НЕ создаёт z-index stacking context, чтобы фиксированная шапка внутри него была поверх topbar-bg! */
+html.mat-winter #wrap {
+  position: relative;
+}
+html.mat-winter #content {
+  position: relative;
+  z-index: 1;
+}
+
+/* ==========================================================================
+   ВЕРХНЯЯ НАВИГАЦИЯ (МОРОЗНОЕ СТЕКЛО + ХРУСТАЛЬНАЯ КРОМКА)
+   ========================================================================== */
+
+html.mat-winter body > div:first-child:not(#wrap):not([data-mat-draw]):not([data-mat-cheat]):not([data-mat-calc]):not(#mat-badge):not(#mat-winter-bg):not(#mat-winter-fg),
+html.mat-winter [data-mat-w="topbar-bg"] {
+  z-index: 9 !important;
+  background: var(--mw-nav-bg) !important;
+  backdrop-filter: blur(22px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(140%) !important;
+  border-bottom: 1px solid var(--mw-border) !important;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16) !important;
+  overflow: visible !important;
+}
+
+/* Тонкая обледеневшая хрустальная кромка вдоль нижней границы шапки */
+html.mat-winter body > div:first-child:not(#wrap):not([data-mat-draw]):not([data-mat-cheat]):not([data-mat-calc]):not(#mat-badge):not(#mat-winter-bg):not(#mat-winter-fg)::after,
+html.mat-winter [data-mat-w="topbar-bg"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 11px;
+  background-image: var(--mw-frost-shard);
+  background-repeat: repeat-x;
+  background-size: 260px 12px;
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+/* Внутренний фиксированный блок шапки — СТРОГО поверх topbar-bg */
+html.mat-winter #wrap > div:first-child {
+  z-index: 12 !important;
+}
+
+/* Логотип Math Academy: 100% монохром, без белой коробки и без синего в обеих темах */
+html.mat-winter[data-mat-winter="dark"] img.logo {
+  filter: grayscale(1) invert(1) brightness(1.30) contrast(1.18) !important;
+  mix-blend-mode: lighten !important;
+  opacity: 0.94;
+  transition: transform 280ms var(--mw-spring-hover), opacity 0.16s ease, filter 0.16s ease;
+}
+html.mat-winter[data-mat-winter="dark"] img.logo:hover {
+  opacity: 1;
+  transform: scale(1.04);
+  filter: grayscale(1) invert(1) brightness(1.42) contrast(1.22) drop-shadow(0 0 10px rgba(255, 255, 255, 0.35)) !important;
+}
+html.mat-winter[data-mat-winter="light"] img.logo {
+  filter: grayscale(1) contrast(1.18) brightness(0.92) !important;
+  mix-blend-mode: multiply !important;
+  opacity: 0.90;
+  transition: transform 280ms var(--mw-spring-hover), opacity 0.16s ease;
+}
+html.mat-winter[data-mat-winter="light"] img.logo:hover {
+  opacity: 1;
+  transform: scale(1.04);
+}
+
+/* Вкладки в шапке (ИЗУЧАТЬ / КУРСЫ) */
+html.mat-winter #wrap > div:first-child a:not(.coursesMenu-courseLink) {
+  color: var(--mw-text-secondary) !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.07em;
+  transition: color 0.16s ease, border-color 0.16s ease, transform 240ms var(--mw-spring-hover);
+}
+html.mat-winter #wrap > div:first-child a:not(.coursesMenu-courseLink):hover {
+  color: var(--mw-text-strong) !important;
+}
+html.mat-winter #wrap > div:first-child a[data-mat-w="nav-active"] {
+  color: var(--mw-text-strong) !important;
+  border-bottom-color: var(--mw-text-strong) !important;
+}
+
+/* Аватар пользователя в шапке */
+html.mat-winter [data-mat-w="avatar"] {
+  background: var(--mw-surface-elevated) !important;
+  border: 1px solid var(--mw-border-hover) !important;
+  color: var(--mw-text-strong) !important;
+  font-weight: 600 !important;
+  box-shadow: var(--mw-shadow-card) !important;
+  transition: transform 280ms var(--mw-spring-hover), border-color 0.16s ease, box-shadow 0.16s ease;
+}
+html.mat-winter [data-mat-w="avatar"]:hover {
+  transform: scale(1.06);
+  border-color: var(--mw-text-strong) !important;
+}
+
+/* Выпадающие меню (с пружинным появлением) */
+@keyframes mw-menu-pop {
+  0% { opacity: 0; transform: translateY(-6px) scale(0.97); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+html.mat-winter #coursesMenu,
+html.mat-winter #userMenu,
+html.mat-winter #adminMenu,
+html.mat-winter #contentMenu,
+html.mat-winter div.menu,
+html.mat-winter div.selectListOptions {
+  background: var(--mw-menu-bg) !important;
+  backdrop-filter: blur(24px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(140%) !important;
+  border: 1px solid var(--mw-border) !important;
+  border-radius: 18px !important;
+  box-shadow: var(--mw-shadow-menu) !important;
+  color: var(--mw-text) !important;
+  overflow: hidden;
+  animation: mw-menu-pop 340ms var(--mw-spring-pop);
+}
+
+html.mat-winter #userMenu > div,
+html.mat-winter #adminMenu > div,
+html.mat-winter div.menuItem,
+html.mat-winter div.menuItemWithSubMenu,
+html.mat-winter div.menuItemWithCheck {
+  background: transparent !important;
+  color: var(--mw-text) !important;
+  border-color: var(--mw-border-soft) !important;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+html.mat-winter #userMenu > div:hover,
+html.mat-winter #adminMenu > div:hover,
+html.mat-winter div.menuItemHover,
+html.mat-winter div.menuItemWithSubMenuHover,
+html.mat-winter div.menuItemWithCheckHover {
+  background: var(--mw-hover-row) !important;
+  color: var(--mw-text-strong) !important;
+}
+html.mat-winter div.menuItemSeparator {
+  background-color: var(--mw-border-soft) !important;
+}
+
+/* Ссылки — чистый монохром, никакого синего */
+html.mat-winter a {
+  color: var(--mw-text-strong) !important;
+  text-decoration-color: var(--mw-border-hover);
+  transition: color 0.14s ease, opacity 0.14s ease;
+}
+html.mat-winter a:hover {
+  opacity: 0.82;
+}
+
+/* ==========================================================================
+   ОБЛЕДЕНЕВШИЕ МОРОЗНЫЕ КАРТОЧКИ + 120 ГЦ SPECULAR-БЛИК ПО БОРДЕРУ
+   ========================================================================== */
+
+html.mat-winter div.sidebarFrame,
+html.mat-winter [id^="task-"],
+html.mat-winter div.step,
+html.mat-winter div.question,
+html.mat-winter div.unit {
+  position: relative;
+  border-radius: 20px !important;
+}
+
+/* Верхняя обледеневшая хрустальная кромка + инеистые кристаллики на карточках */
+html.mat-winter div.sidebarFrame::before,
+html.mat-winter [id^="task-"]:not(.taskCompleted)::before,
+html.mat-winter div.step::before,
+html.mat-winter div.unit::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 14px;
+  border-radius: 20px 20px 0 0;
+  background-image: var(--mw-frost-rim), var(--mw-frost-shard), var(--mw-frost-cap);
+  background-size: 100% 1px, 260px 14px, 100% 16px;
+  background-repeat: no-repeat, repeat-x, no-repeat;
+  background-position: top center, top left, top center;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0.86;
+}
+
+/* Курсорный 120 Гц specular-блик по 1px-бордеру (чистое серебро, mask-composite: exclude) */
+html.mat-winter [data-mat-w-spot="1"]::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.25px;
+  pointer-events: none;
+  z-index: 3;
+  background: radial-gradient(280px circle at var(--mx, -999px) var(--my, -999px), var(--mw-spot-border), transparent 65%);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+html.mat-winter [data-mat-w-spot="1"]:hover::after {
+  opacity: 1;
+}
+
+/* ==========================================================================
+   ЛЕВЫЙ САЙДБАР: КУРС, XP, НЕДЕЛЬНЫЙ ГРАФИК, ЛИГА
+   ========================================================================== */
+
+html.mat-winter div.sidebarFrame {
+  background: var(--mw-surface) !important;
+  backdrop-filter: blur(20px) saturate(135%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(135%) !important;
+  border: 1px solid var(--mw-border) !important;
+  box-shadow: var(--mw-shadow-card) !important;
+  margin-bottom: 18px !important;
+  overflow: hidden;
+  transition: border-color 0.2s ease, box-shadow 260ms var(--mw-spring-hover);
+}
+html.mat-winter div.sidebarFrame:hover {
+  border-color: var(--mw-border-hover) !important;
+}
+
+/* Карточка курса */
+html.mat-winter #courseName a {
+  color: var(--mw-text-strong) !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.015em;
+  line-height: 1.28 !important;
+  text-decoration: none !important;
+}
+
+/* Кольцо прогресса курса (8%) */
+html.mat-winter #courseProgress > div {
+  background: var(--mw-surface-elevated) !important;
+  border: 1.5px solid var(--mw-border-hover) !important;
+  color: var(--mw-text-strong) !important;
+  font-weight: 700 !important;
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 4px 14px rgba(0, 0, 0, 0.12) !important;
+  transition: transform 280ms var(--mw-spring-hover), border-color 0.18s ease;
+}
+html.mat-winter #courseFrame:hover #courseProgress > div {
+  transform: scale(1.06);
+  border-color: var(--mw-text-strong) !important;
+}
+
+/* Ожидаемое завершение */
+html.mat-winter #estimatedCompletion {
+  border-top: 1px solid var(--mw-border-soft) !important;
+  color: var(--mw-text-secondary) !important;
+  background: var(--mw-surface-recessed) !important;
+}
+html.mat-winter #estimatedCompletion span {
+  color: var(--mw-text-strong) !important;
+  font-weight: 600 !important;
+}
+
+/* XP-блок */
+html.mat-winter #overallXPFrame {
+  border-bottom: 1px solid var(--mw-border-soft) !important;
+}
+html.mat-winter #overallXPFrame > div:first-child,
+html.mat-winter #dailyGoalFrame > div:first-child,
+html.mat-winter #weeklyActivityFrame > div:first-child {
+  color: var(--mw-text-muted) !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.09em !important;
+  text-transform: uppercase !important;
+}
+html.mat-winter #overallXPFrame > div:last-child {
+  color: var(--mw-text-strong) !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Прогресс-бар СЕГОДНЯ (хрустально-платиновый, 0% синевы) */
+html.mat-winter #dailyGoalProgressBarFrame {
+  background: var(--mw-surface-inset) !important;
+  border: 1px solid var(--mw-border) !important;
+  border-radius: 9999px !important;
+  overflow: hidden !important;
+  padding: 2px !important;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.25) !important;
+}
+html.mat-winter #dailyGoalProgressBarFrame > div {
+  background: var(--mw-bar-fill) !important;
+  border-radius: 9999px !important;
+  box-shadow: var(--mw-bar-glow) !important;
+  transform-origin: left center;
+}
+html.mat-winter #dailyGoalFrame td:last-child {
+  color: var(--mw-text-secondary) !important;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* Недельная активность (ледяные монохромные столбики) */
+html.mat-winter #weeklyActivityFrame {
+  border-top: 1px solid var(--mw-border-soft) !important;
+}
+html.mat-winter #weeklyActivityFrame > div:nth-child(2) {
+  color: var(--mw-text-strong) !important;
+  font-weight: 700 !important;
+  font-variant-numeric: tabular-nums;
+}
+html.mat-winter #weeklyActivityFrame [id^="day"] {
+  background: var(--mw-bar-vert) !important;
+  border-radius: 6px 6px 2px 2px !important;
+  box-shadow: var(--mw-bar-glow) !important;
+  transform-origin: bottom center;
+}
+html.mat-winter #weeklyActivityFrame [data-mat-w="gridline"] {
+  background-color: var(--mw-gridline) !important;
+  border-color: var(--mw-gridline) !important;
+}
+
+/* ==========================================================================
+   ТАБЛИЦА ЛИГИ (LEADERBOARD)
+   ========================================================================== */
+
+html.mat-winter #leaderboardFrame {
+  overflow: visible !important;
+}
+html.mat-winter #leaderboardHeader td {
+  color: var(--mw-text-strong) !important;
+  font-weight: 700 !important;
+}
+html.mat-winter #leaderboardHeader > div:last-child {
+  color: var(--mw-text-muted) !important;
+  font-size: 12.5px !important;
+}
+html.mat-winter #leaderboardTableFrame {
+  border-top: 1px solid var(--mw-border-soft) !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+html.mat-winter #leaderboardTableFrame table {
+  width: 100% !important;
+  border-collapse: collapse !important;
+}
+html.mat-winter #leaderboardTableFrame tr {
+  transition: background-color 0.14s ease;
+}
+html.mat-winter #leaderboardTableFrame tr:hover {
+  background: var(--mw-hover-row) !important;
+}
+html.mat-winter #leaderboardTableFrame td {
+  color: var(--mw-text);
+  font-variant-numeric: tabular-nums;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+html.mat-winter #leaderboardTableFrame td:last-child:not([data-mat-w-ink="green"]):not([data-mat-w-ink="red"]) {
+  color: var(--mw-text-secondary) !important;
+  font-weight: 500;
+}
+html.mat-winter #leaderboardTableFrame td[data-mat-w-ink="green"] {
+  color: var(--mw-emerald) !important;
+  font-weight: 600 !important;
+}
+html.mat-winter #leaderboardTableFrame td[data-mat-w-ink="red"] {
+  color: var(--mw-rose) !important;
+  font-weight: 600 !important;
+}
+html.mat-winter #leaderboardTableFrame tr[data-mat-w="lb-self"] {
+  background: var(--mw-self-row) !important;
+  box-shadow: inset 2px 0 0 var(--mw-text-strong);
+}
+html.mat-winter #leaderboardTableFrame tr[data-mat-w="lb-self"] td {
+  color: var(--mw-text-strong) !important;
+  font-weight: 600 !important;
+}
+
+/* Стрелки зоны повышения/понижения (убираем белую квадратную подложку в обеих темах) */
+html.mat-winter[data-mat-winter="dark"] img[src*="promotion-arrow.png"],
+html.mat-winter[data-mat-winter="dark"] img[src*="demotion-arrow.png"] {
+  filter: invert(1) hue-rotate(180deg) saturate(1.35) brightness(1.12) !important;
+  mix-blend-mode: lighten !important;
+}
+html.mat-winter[data-mat-winter="light"] img[src*="promotion-arrow.png"],
+html.mat-winter[data-mat-winter="light"] img[src*="demotion-arrow.png"] {
+  mix-blend-mode: multiply !important;
+}
+
+/* Попап уровней лиг */
+html.mat-winter #leaderboardFrame > div:last-child:not(#leaderboardTableFrame):not(#leaderboardHeader) {
+  background: var(--mw-menu-bg) !important;
+  backdrop-filter: blur(22px) !important;
+  -webkit-backdrop-filter: blur(22px) !important;
+  border: 1px solid var(--mw-border) !important;
+  border-radius: 16px !important;
+  box-shadow: var(--mw-shadow-menu) !important;
+}
+html.mat-winter #leagueLevelsTable td {
+  color: var(--mw-text) !important;
+  border-color: var(--mw-border-soft) !important;
+}
+
+/* ==========================================================================
+   КАРТОЧКИ УРОКОВ И ЗАВЕРШЁННЫХ ЗАДАНИЙ (SPRING HOVER + МОРОЗНОЕ СТЕКЛО)
+   ========================================================================== */
+
+html.mat-winter [id^="task-"]:not(.taskCompleted) {
+  background: var(--mw-surface) !important;
+  backdrop-filter: blur(20px) saturate(135%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(135%) !important;
+  border: 1px solid var(--mw-border) !important;
+  box-shadow: var(--mw-shadow-card) !important;
+  margin-bottom: 14px !important;
+  overflow: hidden;
+  transition:
+    transform 300ms var(--mw-spring-hover),
+    border-color 0.2s ease,
+    box-shadow 260ms ease,
+    background-color 0.2s ease !important;
+}
+html.mat-winter [id^="task-"]:not(.taskCompleted):hover {
+  background: var(--mw-surface-hover) !important;
+  border-color: var(--mw-border-hover) !important;
+  box-shadow: var(--mw-shadow-hover) !important;
+  transform: translateY(-2.5px) scale(1.005);
+}
+html.mat-winter [id^="task-"]:not(.taskCompleted):active {
+  transform: translateY(0) scale(0.992);
+  transition-duration: 120ms;
+}
+
+html.mat-winter div.taskCompleted {
+  background: var(--mw-surface-recessed) !important;
+  backdrop-filter: blur(16px) saturate(130%) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(130%) !important;
+  border: 1px solid var(--mw-border-soft) !important;
+  box-shadow: var(--mw-shadow-card), inset 3px 0 0 var(--mw-emerald-soft) !important;
+  margin-bottom: 12px !important;
+  overflow: hidden;
+  transition:
+    transform 280ms var(--mw-spring-hover),
+    border-color 0.18s ease,
+    background-color 0.18s ease !important;
+}
+html.mat-winter div.taskCompleted:hover {
+  background: var(--mw-surface-elevated) !important;
+  border-color: var(--mw-emerald-soft) !important;
+  transform: translateY(-1.5px);
+}
+
+html.mat-winter span.taskTypeUnlocked,
+html.mat-winter span.taskTypeLocked,
+html.mat-winter span.taskTypeLocked2 {
+  color: var(--mw-text-strong) !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.015em;
+}
+html.mat-winter [id^="taskName-"],
+html.mat-winter [id^="taskTopicLink-"] {
+  color: var(--mw-text-strong) !important;
+  font-weight: 500 !important;
+  letter-spacing: -0.01em;
+  text-decoration: none !important;
+}
+html.mat-winter [id^="task-"] .taskPoints {
+  color: var(--mw-emerald) !important;
+  font-weight: 700 !important;
+  font-variant-numeric: tabular-nums;
+}
+html.mat-winter div.taskProgressBarFrame {
+  background: var(--mw-surface-inset) !important;
+  border-radius: 9999px !important;
+  overflow: hidden;
+}
+
+/* Замочек урока — 100% монохромное серебро / графит, без синего */
+html.mat-winter[data-mat-winter="dark"] img[src*="unlocked.png"] {
+  filter: grayscale(1) brightness(1.45) contrast(1.12) drop-shadow(0 0 6px rgba(255, 255, 255, 0.25)) !important;
+}
+html.mat-winter[data-mat-winter="light"] img[src*="unlocked.png"] {
+  filter: grayscale(1) brightness(0.45) contrast(1.25) !important;
+}
+html.mat-winter img.completedCheckmark,
+html.mat-winter img[src*="green-checkmark.png"] {
+  filter: saturate(1.15) brightness(1.06);
+}
+
+/* Заголовки дат ("Сегодня", "Ср, 16 декабря...") */
+html.mat-winter [data-mat-w="date-header"] {
+  color: var(--mw-text-muted) !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.09em !important;
+  text-transform: uppercase !important;
+}
+
+/* ==========================================================================
+   УРОКИ, ТЕМЫ, ВОПРОСЫ, ПРОГРЕСС КУРСА, КНОПКИ, ФОРМЫ
+   ========================================================================== */
+
+html.mat-winter div.step,
+html.mat-winter div.question,
+html.mat-winter div.unit,
+html.mat-winter div#confirmationDialog,
+html.mat-winter div#processingDialog,
+html.mat-winter div#flagContentDialog {
+  background: var(--mw-surface) !important;
+  backdrop-filter: blur(20px) saturate(135%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(135%) !important;
+  border: 1px solid var(--mw-border) !important;
+  box-shadow: var(--mw-shadow-card) !important;
+  color: var(--mw-text) !important;
+}
+
+html.mat-winter div.unit {
+  transition: transform 280ms var(--mw-spring-hover), border-color 0.18s ease, background-color 0.18s ease;
+}
+html.mat-winter div.unit:hover {
+  background: var(--mw-surface-hover) !important;
+  border-color: var(--mw-border-hover) !important;
+  transform: translateY(-1.5px);
+}
+
+/* Цепочка курсов в сайдбаре страницы прогресса */
+html.mat-winter .sidebarFrame div.course {
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  border-radius: 10px !important;
+  padding: 5px 10px !important;
+  margin: 2px -10px !important;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 240ms var(--mw-spring-hover);
+}
+html.mat-winter .sidebarFrame div.course:hover {
+  background: var(--mw-hover-row) !important;
+  border-color: var(--mw-border-soft) !important;
+  transform: translateX(2px);
+}
+
+/* Стрелка раскрытия юнита (без белого квадрата в обеих темах) */
+html.mat-winter[data-mat-winter="dark"] [id^="unitArrow-"] {
+  filter: invert(1) brightness(1.18) !important;
+  mix-blend-mode: lighten !important;
+  opacity: 0.78;
+}
+html.mat-winter[data-mat-winter="light"] [id^="unitArrow-"] {
+  mix-blend-mode: multiply !important;
+  opacity: 0.72;
+}
+
+html.mat-winter div.questionHeader,
+html.mat-winter div.explanationHeader,
+html.mat-winter div.sidebarHeader,
+html.mat-winter #topicName,
+html.mat-winter #prerequisitesHeader,
+html.mat-winter td.testAnalysis-unitHeader,
+html.mat-winter a.questionKP,
+html.mat-winter a.sequenceCourseMoreButton {
+  color: var(--mw-text-strong) !important;
+  border-color: var(--mw-border-soft) !important;
+}
+
+html.mat-winter div.questionText blockquote {
+  background: var(--mw-tint-bg) !important;
+  border-left: 2px solid var(--mw-border-hover) !important;
+  border-radius: 0 12px 12px 0 !important;
+  padding: 8px 14px !important;
+}
+
+html.mat-winter div.unitProgressBarFrame,
+html.mat-winter [data-mat-w="prog-bar"] {
+  background: var(--mw-surface-inset) !important;
+  border: 1px solid var(--mw-border) !important;
+  border-radius: 9999px !important;
+  overflow: hidden !important;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+html.mat-winter div.unitProgressBarFrame table,
+html.mat-winter [data-mat-w="prog-bar"] table {
+  border-collapse: collapse !important;
+  border-spacing: 0 !important;
+}
+html.mat-winter [data-mat-w-m="6"] { background: var(--mw-m6) !important; box-shadow: 0 0 8px rgba(255, 255, 255, 0.22); }
+html.mat-winter [data-mat-w-m="5"] { background: var(--mw-m5) !important; }
+html.mat-winter [data-mat-w-m="4"] { background: var(--mw-m4) !important; }
+html.mat-winter [data-mat-w-m="3"] { background: var(--mw-m3) !important; }
+html.mat-winter [data-mat-w-m="2"] { background: var(--mw-m2) !important; }
+html.mat-winter [data-mat-w-m="1"] { background: var(--mw-m1) !important; }
+html.mat-winter [data-mat-w-m="0"] { background: var(--mw-m0) !important; }
+html.mat-winter[data-mat-winter="light"] [data-mat-w-m="6"] { box-shadow: none; }
+html.mat-winter [data-mat-w-m] {
+  border-color: transparent !important;
+  transition: background-color 0.2s ease;
+}
+html.mat-winter div[data-mat-w-m] {
+  border-radius: 3px !important;
+  border: 1px solid var(--mw-border-soft) !important;
+}
+
+/* Фирменные кнопки Google Antigravity: инвертированный монохромный pill CTA + spring press */
+html.mat-winter .button,
+html.mat-winter a.button,
+html.mat-winter input[type="submit"],
+html.mat-winter input[type="button"] {
+  background: var(--mw-cta-bg) !important;
+  color: var(--mw-cta-ink) !important;
+  border: 1px solid var(--mw-border-hover) !important;
+  border-radius: 9999px !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em;
+  box-shadow: var(--mw-cta-shadow) !important;
+  transition: transform 260ms var(--mw-spring-hover), opacity 0.16s ease, box-shadow 0.16s ease !important;
+}
+html.mat-winter .button:hover,
+html.mat-winter a.button:hover,
+html.mat-winter input[type="submit"]:hover,
+html.mat-winter input[type="button"]:hover {
+  opacity: 0.90 !important;
+  transform: translateY(-1px) scale(1.02);
+}
+html.mat-winter .button:active,
+html.mat-winter a.button:active {
+  transform: scale(0.96);
+  transition-duration: 100ms;
+}
+
+/* Поля ввода */
+html.mat-winter input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="range"]):not([data-mat-calc] *),
+html.mat-winter textarea:not([data-mat-calc] *),
+html.mat-winter select,
+html.mat-winter div.selectListFrame {
+  background: var(--mw-surface-inset) !important;
+  color: var(--mw-text-strong) !important;
+  border: 1px solid var(--mw-border) !important;
+  border-radius: 12px !important;
+  outline: none !important;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+html.mat-winter input:not([type="checkbox"]):not([type="radio"]):focus,
+html.mat-winter textarea:focus,
+html.mat-winter select:focus {
+  border-color: var(--mw-border-focus) !important;
+  box-shadow: 0 0 0 3px var(--mw-tint-bg) !important;
+}
+
+/* ==========================================================================
+   МАТАН: MATHJAX, KATEX, MATHQUILL И ГРАФИКИ
+   ========================================================================== */
+
+html.mat-winter[data-mat-winter="dark"] img[src*="/graphics/"],
+html.mat-winter[data-mat-winter="dark"] img.questionGraphic,
+html.mat-winter[data-mat-winter="dark"] .graphic img {
+  filter: invert(1) hue-rotate(180deg) brightness(1.06) contrast(1.06) !important;
+  mix-blend-mode: lighten !important;
+  border-radius: 12px;
+}
+html.mat-winter[data-mat-winter="light"] img[src*="/graphics/"],
+html.mat-winter[data-mat-winter="light"] img.questionGraphic,
+html.mat-winter[data-mat-winter="light"] .graphic img {
+  mix-blend-mode: multiply !important;
+  filter: contrast(1.04) !important;
+  border-radius: 12px;
+}
+
+html.mat-winter[data-mat-winter="dark"] div.mathIcon {
+  background-color: #ffffff !important;
+  border-color: var(--mw-border-hover) !important;
+  border-radius: 8px !important;
+  filter: invert(0.92) grayscale(1) brightness(1.08) !important;
+}
+html.mat-winter[data-mat-winter="light"] div.mathIcon {
+  background-color: #ffffff !important;
+  border-color: var(--mw-border) !important;
+  border-radius: 8px !important;
+}
+
+html.mat-winter div[class^="matheditor-toolbar-"] {
+  background: var(--mw-surface-elevated) !important;
+  border: 1px solid var(--mw-border) !important;
+  border-radius: 14px !important;
+}
+html.mat-winter div[class^="matheditor-wrapper-"] ul[class^="tabs-"] {
+  border-bottom-color: var(--mw-border-soft) !important;
+}
+html.mat-winter div[class^="matheditor-wrapper-"] li.current {
+  background: var(--mw-tint-bg) !important;
+  color: var(--mw-text-strong) !important;
+  border-radius: 8px 8px 0 0;
+}
+
+html.mat-winter .matheditor-wrapper-answer {
+  border-color: var(--mw-border) !important;
+  border-radius: 12px !important;
+  background: var(--mw-surface-inset) !important;
+}
+html.mat-winter .mq-editable-field,
+html.mat-winter .mq-math-mode .mq-editable-field {
+  background: var(--mw-surface-inset) !important;
+  border: 1px solid var(--mw-border-hover) !important;
+  border-radius: 12px !important;
+  color: var(--mw-text-strong) !important;
+}
+html.mat-winter .mq-editable-field.mq-focused,
+html.mat-winter .mq-math-mode .mq-editable-field.mq-focused {
+  border-color: var(--mw-border-focus) !important;
+  box-shadow: 0 0 0 3px var(--mw-tint-bg) !important;
+}
+html.mat-winter .mq-math-mode,
+html.mat-winter .mq-math-mode * {
+  border-color: currentColor;
+}
+html.mat-winter .mq-editable-field .mq-cursor {
+  border-left-color: var(--mw-text-strong) !important;
+}
+html.mat-winter .mq-math-mode .mq-empty {
+  background: var(--mw-tint-bg) !important;
+}
+html.mat-winter .mq-math-mode .mq-matrixed {
+  background: transparent !important;
+}
+html.mat-winter .mq-math-mode .mq-selection,
+html.mat-winter .mq-editable-field .mq-selection {
+  background: rgba(128, 128, 128, 0.35) !important;
+  color: var(--mw-text-strong) !important;
+}
+
+html.mat-winter mjx-container,
+html.mat-winter .MathJax {
+  color: var(--mw-text-strong);
+}
+
+/* ==========================================================================
+   АВТО-СТРАХОВКА ДЛЯ ОБФУСЦИРОВАННЫХ ЭЛЕМЕНТОВ MATHACADEMY (winter.js)
+   ========================================================================== */
+
+html.mat-winter [data-mat-w="card"] {
+  background: var(--mw-surface) !important;
+  backdrop-filter: blur(18px) saturate(135%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(135%) !important;
+  border-color: var(--mw-border) !important;
+  box-shadow: var(--mw-shadow-card) !important;
+  color: var(--mw-text) !important;
+  border-radius: 16px !important;
+}
+html.mat-winter [data-mat-w="subtle"] {
+  background: var(--mw-surface-recessed) !important;
+  border-color: var(--mw-border-soft) !important;
+  color: var(--mw-text) !important;
+}
+html.mat-winter [data-mat-w="tint"] {
+  background: var(--mw-tint-bg) !important;
+  border-color: var(--mw-border) !important;
+  color: var(--mw-text-strong) !important;
+}
+html.mat-winter [data-mat-w-ink="heading"] { color: var(--mw-text-strong) !important; }
+html.mat-winter [data-mat-w-ink="body"] { color: var(--mw-text) !important; }
+html.mat-winter [data-mat-w-ink="muted"] { color: var(--mw-text-secondary) !important; }
+html.mat-winter [data-mat-w-ink="subtle"] { color: var(--mw-text-muted) !important; }
+html.mat-winter [data-mat-w-ink="green"] { color: var(--mw-emerald) !important; }
+html.mat-winter [data-mat-w-ink="red"] { color: var(--mw-rose) !important; }
+html.mat-winter [data-mat-w-ink="accent"] { color: var(--mw-text-strong) !important; }
+html.mat-winter [data-mat-w-bd="1"] { border-color: var(--mw-border-soft) !important; }
+
+/* ==========================================================================
+   ГАРМОНИЯ ВИДЖЕТОВ РАСШИРЕНИЯ (ЧИСТЫЙ МОНОХРОМ, 0% СИНЕГО, DARK + LIGHT)
+   ========================================================================== */
+
+html.mat-winter #mat-draw-bar {
+  background: var(--mw-widget-bg) !important;
+  border: 1px solid var(--mw-border) !important;
+  box-shadow: var(--mw-shadow-menu) !important;
+}
+html.mat-winter #mat-draw-bar button.active,
+html.mat-winter #mat-draw-bar .mat-btn.active,
+html.mat-winter #mat-draw-bar .mat-wbtn.active {
+  background: var(--mw-cta-bg) !important;
+  border-color: transparent !important;
+  color: var(--mw-cta-ink) !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22) !important;
+}
+html.mat-winter #mat-draw-bar button.active svg,
+html.mat-winter #mat-draw-bar .mat-btn.active svg {
+  stroke: var(--mw-cta-ink) !important;
+}
+
+html.mat-winter #mat-calc-toggle {
+  background: var(--mw-widget-bg) !important;
+  border: 1px solid var(--mw-border) !important;
+  color: var(--mw-text-strong) !important;
+  box-shadow: var(--mw-shadow-card) !important;
+  transition: transform 260ms var(--mw-spring-hover), background-color 0.15s ease, border-color 0.15s ease !important;
+}
+html.mat-winter #mat-calc-toggle:hover {
+  background: var(--mw-widget-hover) !important;
+  border-color: var(--mw-border-hover) !important;
+  transform: translateY(-1px) scale(1.03);
+}
+html.mat-winter #mat-calc-toggle.active {
+  background: var(--mw-cta-bg) !important;
+  border-color: var(--mw-cta-bg) !important;
+  color: var(--mw-cta-ink) !important;
+}
+
+html.mat-winter #mat-calc-panel {
+  background: var(--mw-menu-bg) !important;
+  border: 1px solid var(--mw-border) !important;
+  box-shadow: var(--mw-shadow-menu) !important;
+  border-radius: 18px !important;
+}
+html.mat-winter #mat-calc-panel .mcalc-key.op,
+html.mat-winter #mat-calc-panel .mcalc-pill-btn.active {
+  background: var(--mw-tint-bg) !important;
+  border-color: var(--mw-border-hover) !important;
+  color: var(--mw-text-strong) !important;
+}
+html.mat-winter #mat-calc-panel .mcalc-key.eq {
+  background: var(--mw-cta-bg) !important;
+  color: var(--mw-cta-ink) !important;
+  border-color: transparent !important;
+}
+
+html.mat-winter #mat-xp-pill {
+  background: var(--mw-widget-bg) !important;
+  border: 1px solid var(--mw-border) !important;
+  box-shadow: var(--mw-shadow-card) !important;
+}
+html.mat-winter #mat-xp-fill {
+  background: var(--mw-bar-fill) !important;
+}
+html.mat-winter #mat-xp-fill.mc-xp-done {
+  background: linear-gradient(90deg, #1f8a4c, #46b86c) !important;
+}
+html.mat-winter #mat-xp-pop {
+  background: var(--mw-menu-bg) !important;
+  border: 1px solid var(--mw-border) !important;
+  box-shadow: var(--mw-shadow-menu) !important;
+  border-radius: 16px !important;
+}
+
+html.mat-winter[data-mat-winter="dark"] #mat-cheat-panel {
+  color: rgba(242, 242, 242, 0.88) !important;
+}
+html.mat-winter[data-mat-winter="light"] #mat-cheat-panel {
+  color: rgba(20, 20, 20, 0.88) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.mat-winter *,
+  html.mat-winter *::before,
+  html.mat-winter *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

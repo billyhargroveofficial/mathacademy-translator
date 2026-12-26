@@ -29,7 +29,8 @@
         "dark.js"
       ],
       "css": [
-        "dark.css"
+        "dark.css",
+        "winter.css"
       ],
       "run_at": "document_start"
     },
@@ -43,6 +44,7 @@
       "js": [
         "katex.min.js",
         "colors.js",
+        "winter.js",
         "content.js",
         "cheat.js",
         "calc.js",
