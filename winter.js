@@ -791,7 +791,7 @@
         seg.setAttribute('data-mat-w-step', 'correct');
       } else if (/incorrect|wrong|red/.test(cls) || /rgb\(\s*2\d\d\s*,\s*0/.test(raw) || raw === 'red') {
         seg.setAttribute('data-mat-w-step', 'incorrect');
-      } else if (/completed|done|visited/.test(cls) || (raw && !seg.classList.contains('current'))) {
+      } else if (seg.classList.contains('c1076') || /completed|done|visited/.test(cls) || (raw && !seg.classList.contains('current'))) {
         seg.setAttribute('data-mat-w-step', 'done');
       } else {
         seg.removeAttribute('data-mat-w-step');

@@ -456,10 +456,20 @@ html.mat-winter [id^="stepButton-"] {
   transition: background-color 0.2s ease, border-color 0.2s ease, transform 240ms var(--mw-spring-hover) !important;
 }
 html.mat-winter [id^="stepButton-"][data-mat-w-step="done"],
+html.mat-winter [id^="stepButton-"].c1076,
 html.mat-winter [id^="stepButton-"].completed,
 html.mat-winter [id^="stepButton-"].done {
   background: var(--mw-m3) !important;
   border-color: var(--mw-m4) !important;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.22) !important;
+}
+html.mat-winter[data-mat-winter="light"] [id^="stepButton-"][data-mat-w-step="done"],
+html.mat-winter[data-mat-winter="light"] [id^="stepButton-"].c1076,
+html.mat-winter[data-mat-winter="light"] [id^="stepButton-"].completed,
+html.mat-winter[data-mat-winter="light"] [id^="stepButton-"].done {
+  background: var(--mw-m3) !important;
+  border-color: var(--mw-m4) !important;
+  box-shadow: none !important;
 }
 html.mat-winter [id^="stepButton-"][data-mat-w-step="correct"],
 html.mat-winter [id^="stepButton-"].correct {
