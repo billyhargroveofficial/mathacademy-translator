@@ -1732,9 +1732,9 @@ html.mat-winter div#i190 {
 html.mat-winter div#i190:hover { opacity: 0.90 !important; transform: translateY(-1px) scale(1.025); }
 html.mat-winter div#i190 * { color: #ffffff !important; }
 
-/* Поля ввода (строго исключаем калькулятор, Gemini-портал и XP-попап шпоры!) */
+/* Поля ввода (строго исключаем калькулятор, Gemini-портал, MathQuill textarea и XP-попап шпоры!) */
 html.mat-winter input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="range"]):not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *),
-html.mat-winter textarea:not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *),
+html.mat-winter textarea:not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *):not(.mq-textarea textarea),
 html.mat-winter select,
 html.mat-winter div.selectListFrame {
   background: var(--mw-surface-inset) !important;
@@ -1745,7 +1745,7 @@ html.mat-winter div.selectListFrame {
   transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 html.mat-winter input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *):focus,
-html.mat-winter textarea:not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *):focus,
+html.mat-winter textarea:not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *):not(.mq-textarea textarea):focus,
 html.mat-winter select:focus {
   border-color: var(--mw-border-focus) !important;
   box-shadow: 0 0 0 3px var(--mw-tint-bg) !important;
@@ -1834,23 +1834,45 @@ html.mat-winter span[id^="close-btn-"]:hover {
   border-color: var(--mw-border-hover) !important;
 }
 
+/* Поле ввода MathQuill: СТРОГО ОДНА чистая рамка (без вложенных рамок одна в другой!) */
 html.mat-winter .matheditor-wrapper-answer {
-  border-color: var(--mw-border) !important;
-  border-radius: 12px !important;
+  border: 1.5px solid var(--mw-border-hover) !important;
+  border-radius: 10px !important;
   background: var(--mw-mq-bg) !important;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
-html.mat-winter .mq-editable-field,
-html.mat-winter .mq-math-mode .mq-editable-field {
-  background: var(--mw-mq-bg) !important;
-  border: 1px solid var(--mw-border-hover) !important;
-  border-radius: 12px !important;
-  color: var(--mw-text-strong) !important;
-}
-html.mat-winter .mq-editable-field.mq-focused,
-html.mat-winter .mq-math-mode .mq-editable-field.mq-focused,
 html.mat-winter .matheditor-wrapper-answer:focus-within {
   border-color: var(--mw-border-focus) !important;
   box-shadow: 0 0 0 3px var(--mw-tint-bg) !important;
+}
+html.mat-winter .matheditor-wrapper-answer .mq-editable-field,
+html.mat-winter .matheditor-wrapper-answer .mq-editable-field.mq-focused,
+html.mat-winter .mq-editable-field .mq-editable-field,
+html.mat-winter .mq-editable-field .mq-editable-field.mq-focused {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  outline: none !important;
+  color: var(--mw-text-strong) !important;
+}
+html.mat-winter .mq-editable-field:not(.matheditor-wrapper-answer .mq-editable-field):not(.mq-editable-field .mq-editable-field) {
+  background: var(--mw-mq-bg) !important;
+  border: 1.5px solid var(--mw-border-hover) !important;
+  border-radius: 10px !important;
+  color: var(--mw-text-strong) !important;
+}
+html.mat-winter .mq-editable-field.mq-focused:not(.matheditor-wrapper-answer .mq-editable-field):not(.mq-editable-field .mq-editable-field) {
+  border-color: var(--mw-border-focus) !important;
+  box-shadow: 0 0 0 3px var(--mw-tint-bg) !important;
+}
+html.mat-winter .mq-textarea textarea,
+html.mat-winter .mq-textarea textarea:focus {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  outline: none !important;
+  border-radius: 0 !important;
 }
 html.mat-winter .mq-math-mode .mq-overline,
 html.mat-winter .mq-math-mode .mq-underline,
@@ -1860,8 +1882,11 @@ html.mat-winter .mq-math-mode .mq-sqrt-stem {
   border-color: currentColor !important;
 }
 html.mat-winter .mq-editable-field .mq-cursor { border-left: 1.5px solid var(--mw-text-strong) !important; }
-html.mat-winter .mq-editable-field span.mq-hasCursor { box-shadow: 0 0 0 2px var(--mw-border-focus) !important; }
-html.mat-winter .mq-math-mode .mq-empty:not(.mq-root-block) {
+html.mat-winter .mq-editable-field span.mq-hasCursor { box-shadow: none !important; outline: none !important; }
+html.mat-winter .mq-math-mode .mq-fraction .mq-empty,
+html.mat-winter .mq-math-mode .mq-supsub .mq-empty,
+html.mat-winter .mq-math-mode .mq-sqrt .mq-empty,
+html.mat-winter .mq-math-mode .mq-nthroot .mq-empty {
   background: var(--mw-mq-empty-bg) !important;
   outline: 1px dashed var(--mw-mq-empty-bd) !important;
   border-radius: 3px;
