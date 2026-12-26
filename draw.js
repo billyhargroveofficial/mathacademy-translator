@@ -849,39 +849,65 @@
   const EDITABLE_CHILD_SEL =
     '.mq-editable-field, .mq-textarea, input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([data-mat-gem] *):not([data-mat-calc] *):not([data-mat-cheat] *), textarea:not([data-mat-gem] *):not([data-mat-calc] *), [contenteditable="true"]:not([data-mat-gem] *), [contenteditable=""]:not([data-mat-gem] *)';
 
+  function isEditableVisible(el) {
+    if (!el || !el.isConnected) return false;
+    if (typeof el.checkVisibility === 'function') {
+      if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+    }
+    const cs = getComputedStyle(el);
+    if (
+      cs.display === 'none' ||
+      cs.visibility === 'hidden' ||
+      cs.visibility === 'collapse' ||
+      cs.pointerEvents === 'none' ||
+      parseFloat(cs.opacity) <= 0.01
+    ) {
+      return false;
+    }
+    return true;
+  }
+
   function isInsideAnswerInputBox(el, clientX, clientY) {
     // 1. Поднимаемся до 4 уровней от элемента под курсором: если это компактная рамка/квадратик вокруг поля ответа MathAcademy —
     // сразу переключаем карандаш на курсор по всей площади квадратика, а не только в узкой полоске текста внутри.
     let node = el;
     for (let depth = 0; depth < 4 && node && node !== document.body && node !== document.documentElement; depth++) {
-      if (node.matches?.(EDITABLE_CHILD_SEL)) return true;
-      if (node.querySelector) {
+      if (node.matches?.(EDITABLE_CHILD_SEL) && isEditableVisible(node)) return true;
+      if (node.querySelectorAll) {
         const r = node.getBoundingClientRect();
         if (r.width > 0 && r.height > 0 && r.width <= 680 && r.height <= 200) {
-          if (node.querySelector(EDITABLE_CHILD_SEL)) return true;
+          const inner = node.querySelectorAll(EDITABLE_CHILD_SEL);
+          for (let j = 0; j < inner.length; j++) {
+            if (isEditableVisible(inner[j])) return true;
+          }
         }
       }
       node = node.parentElement;
     }
 
     // 2. Мягкий буфер 12px вокруг видимых полей ввода / MathQuill (и их ближайшей рамки), чтобы край квадратика тоже был курсором.
+    // Обязательно проверяем isEditableVisible: скрытые через visibility:hidden модалки (например #flagContentDialog с textarea#i404 внизу страницы)
+    // имеют ненулевой getBoundingClientRect и не должны создавать мёртвую зону для рисования!
     const fields = document.querySelectorAll(EDITABLE_CHILD_SEL);
     for (let i = 0; i < fields.length; i++) {
       const f = fields[i];
       const r = f.getBoundingClientRect();
       if (r.width <= 0 && r.height <= 0) continue;
-      if (clientX >= r.left - 14 && clientX <= r.right + 14 && clientY >= r.top - 12 && clientY <= r.bottom + 12) {
-        return true;
-      }
-      const p = f.parentElement;
-      if (p && p !== document.body && p !== document.documentElement) {
-        const pr = p.getBoundingClientRect();
-        if (pr.width > 0 && pr.height > 0 && pr.width <= 680 && pr.height <= 180) {
-          if (clientX >= pr.left - 10 && clientX <= pr.right + 10 && clientY >= pr.top - 10 && clientY <= pr.bottom + 10) {
-            return true;
+      let hit =
+        clientX >= r.left - 14 && clientX <= r.right + 14 &&
+        clientY >= r.top - 12 && clientY <= r.bottom + 12;
+      if (!hit) {
+        const p = f.parentElement;
+        if (p && p !== document.body && p !== document.documentElement) {
+          const pr = p.getBoundingClientRect();
+          if (pr.width > 0 && pr.height > 0 && pr.width <= 680 && pr.height <= 180) {
+            hit =
+              clientX >= pr.left - 10 && clientX <= pr.right + 10 &&
+              clientY >= pr.top - 10 && clientY <= pr.bottom + 10;
           }
         }
       }
+      if (hit && isEditableVisible(f)) return true;
     }
     return false;
   }
