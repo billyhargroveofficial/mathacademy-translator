@@ -121,8 +121,24 @@
     return out;
   }
 
-  const endsWithPunct = (n) =>
-    /[,.;:]$/.test((n.querySelector?.('title')?.textContent ?? n.textContent ?? '').trim());
+  const PUNCT_HEX = new Set(['2C', '2E', '3B', '3A']); // , . ; :
+  const endsWithPunct = (n) => {
+    const txt = (n.querySelector?.('title')?.textContent ?? n.textContent ?? '').trim();
+    if (/[,.;:]$/.test(txt)) return true;
+    // MathJax v3 SVG: последний глиф <path data-c="2C"> / <use data-c="2E">
+    const dc = n.querySelectorAll?.('[data-c]');
+    if (dc && dc.length) {
+      const last = (dc[dc.length - 1].getAttribute('data-c') || '').toUpperCase();
+      if (PUNCT_HEX.has(last)) return true;
+    }
+    // MathJax v2 SVG: последний <use xlink:href="#E1-MJMAIN-2C">
+    const uses = n.querySelectorAll?.('use');
+    if (uses && uses.length) {
+      const href = uses[uses.length - 1].getAttribute('href') || uses[uses.length - 1].getAttribute('xlink:href') || '';
+      if (/-(2C|2E|3B|3A)$/i.test(href)) return true;
+    }
+    return false;
+  };
 
   // repair: если модель потеряла метки верхнего уровня (чаще всего выключные формулы после «we find that»),
   // вставляем их обратно после ближайшего предыдущего узла — лучше, чем оставить абзац на английском.
@@ -135,8 +151,13 @@
     const make = (src, target) => {
       for (const n of Array.from(src.childNodes)) {
         if (n.nodeType === 3) {
-          target.append(afterPunct ? n.data.replace(/^(\s*)[,.;:]/, '$1') : n.data);
-          afterPunct = false;
+          if (afterPunct) {
+            const stripped = n.data.replace(/^(\s*)[,.;:]+/, '$1');
+            target.append(stripped);
+            if (stripped.trim()) afterPunct = false;
+          } else {
+            target.append(n.data);
+          }
           continue;
         }
         if (n.nodeType !== 1) continue;
