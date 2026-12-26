@@ -140,6 +140,16 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
         return arr
     }
 
+    fun cacheGet(sources: List<String>): JSONArray {
+        val lang = prefs.targetLang
+        val prefix = "t:deepseek:$lang:"
+        val keys = sources.map { prefix + sha1(it) }
+        val cached = cache.getBatch(keys)
+        val arr = JSONArray()
+        for (k in keys) arr.put(cached[k] ?: JSONObject.NULL)
+        return arr
+    }
+
     fun invalidate(sources: List<String>) {
         val prefix = "t:deepseek:${prefs.targetLang}:"
         cache.removeBatch(sources.map { prefix + sha1(it) })

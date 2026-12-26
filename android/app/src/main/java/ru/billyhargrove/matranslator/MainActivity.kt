@@ -10,14 +10,19 @@ import android.content.IntentFilter
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.Base64
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -30,12 +35,14 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import java.io.ByteArrayOutputStream
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -68,12 +75,29 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnReload: TextView
     private lateinit var btnHome: TextView
     private lateinit var tvTitle: TextView
+    private lateinit var btnGemini: TextView
     private lateinit var btnScale: TextView
     private lateinit var btnTranslate: TextView
     private lateinit var btnDark: TextView
     private lateinit var btnFullscreen: TextView
     private lateinit var btnExitFullscreen: TextView
     private lateinit var btnSettings: TextView
+    private lateinit var canvasContainer: FrameLayout
+    private lateinit var geminiPanel: LinearLayout
+    private lateinit var geminiHeader: LinearLayout
+    private lateinit var geminiDivider: View
+    private lateinit var tvGemTitle: TextView
+    private lateinit var sbGemZoom: SeekBar
+    private lateinit var tvGemZoom: TextView
+    private lateinit var btnGemShot: TextView
+    private lateinit var btnGemWide: TextView
+    private lateinit var btnGemReload: TextView
+    private lateinit var btnGemClose: TextView
+    private lateinit var geminiWebView: WebView
+    private lateinit var geminiProgress: ProgressBar
+    private var geminiLoaded = false
+    private var geminiWide = false
+    private var geminiShotBusy = false
     private var scalePopup: PopupWindow? = null
     private var lastWebViewWidthPx = 0
 
@@ -131,12 +155,26 @@ class MainActivity : AppCompatActivity() {
         btnReload = findViewById(R.id.btnReload)
         btnHome = findViewById(R.id.btnHome)
         tvTitle = findViewById(R.id.tvTitle)
+        btnGemini = findViewById(R.id.btnGemini)
         btnScale = findViewById(R.id.btnScale)
         btnTranslate = findViewById(R.id.btnTranslate)
         btnDark = findViewById(R.id.btnDark)
         btnFullscreen = findViewById(R.id.btnFullscreen)
         btnExitFullscreen = findViewById(R.id.btnExitFullscreen)
         btnSettings = findViewById(R.id.btnSettings)
+        canvasContainer = findViewById(R.id.canvasContainer)
+        geminiPanel = findViewById(R.id.geminiPanel)
+        geminiHeader = findViewById(R.id.geminiHeader)
+        geminiDivider = findViewById(R.id.geminiDivider)
+        tvGemTitle = findViewById(R.id.tvGemTitle)
+        sbGemZoom = findViewById(R.id.sbGemZoom)
+        tvGemZoom = findViewById(R.id.tvGemZoom)
+        btnGemShot = findViewById(R.id.btnGemShot)
+        btnGemWide = findViewById(R.id.btnGemWide)
+        btnGemReload = findViewById(R.id.btnGemReload)
+        btnGemClose = findViewById(R.id.btnGemClose)
+        geminiWebView = findViewById(R.id.geminiWebView)
+        geminiProgress = findViewById(R.id.geminiProgress)
 
         // Pre-inline KaTeX Computer Modern WOFF2 fonts once on background thread
         executor.execute { ensureKatexCssInlined() }
@@ -158,6 +196,7 @@ class MainActivity : AppCompatActivity() {
         inkOverlay.setFrontBufferEnabled(prefs.frontBufferInk)
 
         setupWebView()
+        setupGeminiPortal()
         setupToolbar()
         applyChromeTheme(prefs.darkMode)
         applyImmersiveMode(prefs.immersiveMode)
@@ -177,6 +216,10 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    geminiPanel.visibility == View.VISIBLE -> {
+                        if (geminiWebView.canGoBack()) geminiWebView.goBack()
+                        else toggleGeminiPanel(false)
+                    }
                     prefs.immersiveMode -> {
                         prefs.immersiveMode = false
                         applyImmersiveMode(false)
@@ -363,14 +406,23 @@ class MainActivity : AppCompatActivity() {
         try {
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
             val darkCss = readAsset("mat/dark.css")
+            val winterCss = readAsset("mat/winter.css")
+            val contentCss = readAsset("mat/content.css")
             val darkJs = readAsset("mat/dark.js")
             val bridgeJs = readAsset("bridge.js")
             val dpW = webViewDpWidth()
             val initScale = prefs.pageScale
+            val themeName = prefs.currentThemeName()
+            val darkVal = if (prefs.darkMode) "1" else "0"
             val script = buildString {
                 append(bridgeJs)
                 append("\n")
                 append(injectStyleJs("mat-dark-css", darkCss))
+                append("\n")
+                append(injectStyleJs("mat-winter-css", winterCss))
+                append("\n")
+                append(injectStyleJs("mat-content-css", contentCss))
+                append("\ntry { localStorage.setItem('mat-theme', '$themeName'); localStorage.setItem('mat-dark', '$darkVal'); } catch(e) {}\n")
                 append("\nif (!window.__matDark) {\n")
                 append(darkJs)
                 append("\n}\n")
@@ -388,6 +440,372 @@ class MainActivity : AppCompatActivity() {
             )
         } catch (_: Throwable) {
         }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+    private fun setupGeminiPortal() {
+        val ws = geminiWebView.settings
+        ws.javaScriptEnabled = true
+        ws.domStorageEnabled = true
+        ws.databaseEnabled = true
+        ws.loadWithOverviewMode = true
+        ws.useWideViewPort = true
+        ws.setSupportZoom(false)
+        ws.builtInZoomControls = false
+        ws.displayZoomControls = false
+        ws.setSupportMultipleWindows(false)
+        ws.javaScriptCanOpenWindowsAutomatically = true
+        ws.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        ws.textZoom = prefs.geminiZoom
+        // Чистый Chrome UA без "; wv", чтобы Google OAuth разрешал вход
+        ws.userAgentString = ws.userAgentString
+            .replace("; wv", "")
+            .replace(Regex("""Version/\d+\.\d+\s*"""), "")
+
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+        cm.setAcceptThirdPartyCookies(geminiWebView, true)
+
+        geminiWebView.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                if (newProgress in 1..99) {
+                    geminiProgress.visibility = View.VISIBLE
+                    geminiProgress.progress = newProgress
+                } else {
+                    geminiProgress.visibility = View.GONE
+                }
+            }
+        }
+        geminiWebView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val uri = request?.url ?: return false
+                val scheme = uri.scheme?.lowercase() ?: return false
+                if (scheme != "http" && scheme != "https") return true
+                val host = uri.host?.lowercase() ?: return false
+                val allowed = listOf(
+                    "gemini.google.com", "accounts.google.com", "google.com",
+                    "gstatic.com", "googleusercontent.com", "ogs.google.com", "myaccount.google.com"
+                ).any { host == it || host.endsWith(".$it") }
+                if (allowed) return false
+                try { startActivity(Intent(Intent.ACTION_VIEW, uri)) } catch (_: Exception) {}
+                return true
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                CookieManager.getInstance().flush()
+                applyGeminiZoom(prefs.geminiZoom)
+            }
+        }
+
+        // Крутилка масштаба текста в окне Gemini (60%..115%, шаг 5%, дефолт 85%)
+        sbGemZoom.max = 11
+        sbGemZoom.progress = ((prefs.geminiZoom - 60) / 5).coerceIn(0, 11)
+        tvGemZoom.text = "${prefs.geminiZoom}%"
+        sbGemZoom.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) applyGeminiZoom(60 + progress * 5)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        tvGemZoom.setOnClickListener {
+            applyGeminiZoom(if (prefs.geminiZoom == 100) 85 else 100)
+        }
+
+        btnGemShot.setOnClickListener { captureTaskIntoGemini() }
+        btnGemReload.setOnClickListener {
+            geminiLoaded = true
+            geminiWebView.loadUrl(GEMINI_URL)
+        }
+        btnGemClose.setOnClickListener { toggleGeminiPanel(false) }
+        btnGemWide.setOnClickListener {
+            geminiWide = !geminiWide
+            updateGeminiPanelSize()
+        }
+
+        // Перетаскивание окна Gemini за заголовок
+        var downRawX = 0f
+        var downRawY = 0f
+        var startTx = 0f
+        var startTy = 0f
+        geminiHeader.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = ev.rawX
+                    downRawY = ev.rawY
+                    startTx = geminiPanel.translationX
+                    startTy = geminiPanel.translationY
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = ev.rawX - downRawX
+                    val dy = ev.rawY - downRawY
+                    val cw = canvasContainer.width.toFloat().coerceAtLeast(1f)
+                    val ch = canvasContainer.height.toFloat().coerceAtLeast(1f)
+                    val pw = geminiPanel.width.toFloat()
+                    val ph = geminiPanel.height.toFloat()
+                    val minTx = -(cw - pw - geminiPanel.left) + (geminiPanel.left - cw + pw)
+                    val nextTx = (startTx + dx).coerceIn(-(geminiPanel.left - 12f), cw - geminiPanel.right - 12f)
+                    val nextTy = (startTy + dy).coerceIn(-(geminiPanel.top - 12f), ch - geminiPanel.bottom - 12f)
+                    geminiPanel.translationX = nextTx
+                    geminiPanel.translationY = nextTy
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun updateGeminiPanelSize() {
+        val d = resources.displayMetrics.density
+        val cw = canvasContainer.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val ch = canvasContainer.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        val targetW = ((if (geminiWide) 560 else 420) * d).toInt().coerceAtMost((cw * 0.92f).toInt())
+        val targetH = ((if (geminiWide) 680 else 560) * d).toInt().coerceAtMost((ch * 0.88f).toInt())
+        val lp = geminiPanel.layoutParams
+        lp.width = targetW
+        lp.height = targetH
+        geminiPanel.layoutParams = lp
+    }
+
+    private fun applyGeminiZoom(pct: Int) {
+        val clamped = pct.coerceIn(60, 115)
+        prefs.geminiZoom = clamped
+        tvGemZoom.text = "$clamped%"
+        val p = ((clamped - 60) / 5).coerceIn(0, 11)
+        if (sbGemZoom.progress != p) sbGemZoom.progress = p
+        geminiWebView.settings.textZoom = clamped
+        val z = clamped / 100.0
+        geminiWebView.evaluateJavascript(
+            """
+            (function(){
+              var s = document.getElementById('mat-gem-android-zoom');
+              if (!s) {
+                s = document.createElement('style');
+                s.id = 'mat-gem-android-zoom';
+                (document.head || document.documentElement).appendChild(s);
+              }
+              s.textContent = 'html { zoom: ' + $z + ' !important; } .cdk-overlay-container { zoom: ' + (1 / $z) + ' !important; }';
+            })();
+            """.trimIndent(),
+            null
+        )
+    }
+
+    private fun toggleGeminiPanel(show: Boolean = geminiPanel.visibility != View.VISIBLE) {
+        if (show) {
+            if (!geminiLoaded) {
+                geminiLoaded = true
+                geminiWebView.loadUrl(GEMINI_URL)
+            }
+            updateGeminiPanelSize()
+            geminiPanel.visibility = View.VISIBLE
+            geminiPanel.bringToFront()
+        } else {
+            geminiPanel.visibility = View.GONE
+        }
+        updateGeminiToggleStyle()
+    }
+
+    private fun updateGeminiToggleStyle() {
+        val open = geminiPanel.visibility == View.VISIBLE
+        val dark = prefs.darkMode
+        val winter = prefs.winterMode
+        val activeBg = when {
+            winter && dark -> Color.parseColor("#7DD3FC")
+            winter && !dark -> Color.parseColor("#1E56A0")
+            dark -> Color.parseColor("#3B82F6")
+            else -> Color.parseColor("#2563EB")
+        }
+        val activeFg = if (winter && dark) Color.parseColor("#061320") else Color.WHITE
+        val idleBg = when {
+            winter && dark -> Color.parseColor("#132236")
+            winter && !dark -> Color.parseColor("#DCEAF7")
+            dark -> Color.parseColor("#2B2D35")
+            else -> Color.parseColor("#E5E7EB")
+        }
+        val idleFg = when {
+            winter && dark -> Color.parseColor("#7DD3FC")
+            winter && !dark -> Color.parseColor("#1E56A0")
+            dark -> Color.parseColor("#E5E7EB")
+            else -> Color.parseColor("#111827")
+        }
+        btnGemini.backgroundTintList = ColorStateList.valueOf(if (open) activeBg else idleBg)
+        btnGemini.setTextColor(if (open) activeFg else idleFg)
+    }
+
+    private fun captureTaskIntoGemini() {
+        if (geminiShotBusy) return
+        geminiShotBusy = true
+        btnGemShot.alpha = 0.45f
+
+        val findCropJs = """
+            (function(){
+              var vw = window.innerWidth || 1, vh = window.innerHeight || 1;
+              var vis = function(el){
+                var r = el.getBoundingClientRect();
+                if (r.width < 80 || r.height < 40) return false;
+                var cs = getComputedStyle(el);
+                if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return false;
+                return r.bottom > 40 && r.top < vh - 20;
+              };
+              var pick = function(sel){
+                var arr = Array.prototype.slice.call(document.querySelectorAll(sel)).filter(vis);
+                return arr.length ? arr[arr.length - 1] : null;
+              };
+              var target = pick('#stepsFrame div.step') || pick('div.step') || pick('div.questionWidget') || pick('div.question') || document.querySelector('#stepsFrame') || document.querySelector('#content');
+              var left = 0, top = 0, right = vw, bottom = vh;
+              if (target) {
+                var tr = target.getBoundingClientRect();
+                left = tr.left; top = Math.max(0, tr.top); right = tr.right; bottom = Math.min(vh, tr.bottom);
+                var strokes = document.querySelectorAll('#mat-draw-pen-layer path, #mat-draw-hl-layer path');
+                for (var i = 0; i < strokes.length; i++) {
+                  var sr = strokes[i].getBoundingClientRect();
+                  if ((sr.width <= 0 && sr.height <= 0) || sr.bottom < 0 || sr.top > vh) continue;
+                  if (sr.bottom >= top - 160 && sr.top <= bottom + 220) {
+                    if (sr.left < left) left = sr.left;
+                    if (sr.right > right) right = sr.right;
+                    if (sr.top < top) top = sr.top;
+                    if (sr.bottom > bottom) bottom = sr.bottom;
+                  }
+                }
+                left = Math.max(0, left - 20);
+                top = Math.max(0, top - 20);
+                right = Math.min(vw, right + 20);
+                bottom = Math.min(vh, bottom + 20);
+              }
+              ['#mat-draw-ui', '#mat-calc-ui', '#mat-cheat-ui', '#mat-badge'].forEach(function(s){
+                var el = document.querySelector(s);
+                if (el) { el.dataset.matPrevVis = el.style.visibility || ''; el.style.visibility = 'hidden'; }
+              });
+              return JSON.stringify({ x: left / vw, y: top / vh, w: Math.max(0.1, (right - left) / vw), h: Math.max(0.1, (bottom - top) / vh) });
+            })();
+        """.trimIndent()
+
+        val restoreUiJs = """
+            ['#mat-draw-ui', '#mat-calc-ui', '#mat-cheat-ui', '#mat-badge'].forEach(function(s){
+              var el = document.querySelector(s);
+              if (el && 'matPrevVis' in el.dataset) { el.style.visibility = el.dataset.matPrevVis; delete el.dataset.matPrevVis; }
+            });
+        """.trimIndent()
+
+        val wasGemVisible = geminiPanel.visibility == View.VISIBLE
+        geminiPanel.visibility = View.INVISIBLE
+
+        webView.evaluateJavascript(findCropJs) { rawCrop ->
+            var nx = 0f; var ny = 0f; var nw = 1f; var nh = 1f
+            try {
+                if (rawCrop != null && rawCrop != "null") {
+                    val j = JSONObject(JSONTokenerUnquote.unquote(rawCrop))
+                    nx = j.optDouble("x", 0.0).toFloat().coerceIn(0f, 0.9f)
+                    ny = j.optDouble("y", 0.0).toFloat().coerceIn(0f, 0.9f)
+                    nw = j.optDouble("w", 1.0).toFloat().coerceIn(0.1f, 1f - nx)
+                    nh = j.optDouble("h", 1.0).toFloat().coerceIn(0.1f, 1f - ny)
+                }
+            } catch (_: Exception) {}
+
+            // Ждём 1 кадр, чтобы скрытые виджеты и панель Gemini пропали с экрана
+            webView.postDelayed({
+                if (isDestroyed) return@postDelayed
+                val loc = IntArray(2)
+                inkHost.getLocationInWindow(loc)
+                val fullW = inkHost.width.coerceAtLeast(1)
+                val fullH = inkHost.height.coerceAtLeast(1)
+                val cx = (nx * fullW).toInt().coerceIn(0, fullW - 1)
+                val cy = (ny * fullH).toInt().coerceIn(0, fullH - 1)
+                val cw = (nw * fullW).toInt().coerceIn(1, fullW - cx)
+                val ch = (nh * fullH).toInt().coerceIn(1, fullH - cy)
+
+                val srcRect = Rect(loc[0] + cx, loc[1] + cy, loc[0] + cx + cw, loc[1] + cy + ch)
+                val bmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
+                try {
+                    PixelCopy.request(window, srcRect, bmp, { copyResult ->
+                        webView.evaluateJavascript(restoreUiJs, null)
+                        geminiPanel.visibility = if (wasGemVisible) View.VISIBLE else View.GONE
+                        if (copyResult != PixelCopy.SUCCESS) {
+                            bmp.recycle()
+                            finishGemShot(false)
+                            return@request
+                        }
+                        executor.execute {
+                            try {
+                                val maxSide = 1800
+                                val scale = minOf(1f, maxSide.toFloat() / maxOf(bmp.width, bmp.height).coerceAtLeast(1))
+                                val outBmp = if (scale < 0.999f) {
+                                    Bitmap.createScaledBitmap(
+                                        bmp,
+                                        (bmp.width * scale).toInt().coerceAtLeast(1),
+                                        (bmp.height * scale).toInt().coerceAtLeast(1),
+                                        true
+                                    )
+                                } else bmp
+                                val baos = ByteArrayOutputStream()
+                                outBmp.compress(Bitmap.CompressFormat.PNG, 100, baos)
+                                if (outBmp !== bmp) outBmp.recycle()
+                                bmp.recycle()
+                                val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                                runOnUiThread {
+                                    if (!isDestroyed) attachBase64PngToGemini(b64)
+                                }
+                            } catch (_: Throwable) {
+                                try { bmp.recycle() } catch (_: Throwable) {}
+                                runOnUiThread { if (!isDestroyed) finishGemShot(false) }
+                            }
+                        }
+                    }, Handler(Looper.getMainLooper()))
+                } catch (_: Throwable) {
+                    webView.evaluateJavascript(restoreUiJs, null)
+                    geminiPanel.visibility = if (wasGemVisible) View.VISIBLE else View.GONE
+                    try { bmp.recycle() } catch (_: Throwable) {}
+                    finishGemShot(false)
+                }
+            }, 60L)
+        }
+    }
+
+    private fun attachBase64PngToGemini(b64: String) {
+        val quoted = JSONObject.quote(b64)
+        val js = """
+            (function(){
+              try {
+                var bin = atob($quoted);
+                var u8 = new Uint8Array(bin.length);
+                for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+                var file = new File([new Blob([u8], { type: 'image/png' })], 'mathacademy-task.png', { type: 'image/png' });
+                var dt = new DataTransfer();
+                dt.items.add(file);
+                var ed = document.querySelector('rich-textarea .ql-editor[contenteditable="true"]')
+                  || document.querySelector('div.ql-editor[contenteditable="true"]')
+                  || document.querySelector('[role="textbox"][contenteditable="true"]')
+                  || document.querySelector('[contenteditable="true"]');
+                if (ed) {
+                  ed.focus();
+                  ed.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }));
+                  return 'paste';
+                }
+                var inp = document.querySelector('input[type="file"]');
+                if (inp) {
+                  inp.files = dt.files;
+                  inp.dispatchEvent(new Event('change', { bubbles: true }));
+                  return 'input';
+                }
+                return 'none';
+              } catch (e) { return 'err:' + e; }
+            })();
+        """.trimIndent()
+        geminiWebView.evaluateJavascript(js) { res ->
+            val ok = res != null && (res.contains("paste") || res.contains("input"))
+            finishGemShot(ok)
+        }
+    }
+
+    private fun finishGemShot(ok: Boolean) {
+        geminiShotBusy = false
+        btnGemShot.alpha = 1f
+        btnGemShot.text = if (ok) "✓" else "!"
+        btnGemShot.postDelayed({
+            if (!isDestroyed) btnGemShot.text = "📷"
+        }, 1200L)
     }
 
     private fun setupToolbar() {
@@ -415,6 +833,9 @@ class MainActivity : AppCompatActivity() {
                     .setNeutralButton("Настройки") { _, _ -> showSettingsDialog() }
                     .show()
             }
+        }
+        btnGemini.setOnClickListener {
+            toggleGeminiPanel()
         }
         btnScale.setOnClickListener {
             showScalePopup()
@@ -470,15 +891,48 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyChromeTheme(dark: Boolean) {
-        val bg = if (dark) Color.parseColor("#1A1A1A") else Color.parseColor("#F3F4F6")
-        val fg = if (dark) Color.parseColor("#E5E7EB") else Color.parseColor("#111827")
-        val muted = if (dark) Color.parseColor("#9CA3AF") else Color.parseColor("#4B5563")
-        val div = if (dark) Color.parseColor("#2B2B2B") else Color.parseColor("#E5E7EB")
+        val winter = prefs.winterMode
+        val bg = when {
+            winter && dark -> Color.parseColor("#070B12")
+            winter && !dark -> Color.parseColor("#EEF4FA")
+            dark -> Color.parseColor("#1A1A1A")
+            else -> Color.parseColor("#F3F4F6")
+        }
+        val fg = when {
+            winter && dark -> Color.parseColor("#EAF3FC")
+            winter && !dark -> Color.parseColor("#102136")
+            dark -> Color.parseColor("#E5E7EB")
+            else -> Color.parseColor("#111827")
+        }
+        val muted = when {
+            winter && dark -> Color.parseColor("#9BB4CE")
+            winter && !dark -> Color.parseColor("#3F5874")
+            dark -> Color.parseColor("#9CA3AF")
+            else -> Color.parseColor("#4B5563")
+        }
+        val div = when {
+            winter && dark -> Color.parseColor("#1B2B40")
+            winter && !dark -> Color.parseColor("#D3E2F0")
+            dark -> Color.parseColor("#2B2B2B")
+            else -> Color.parseColor("#E5E7EB")
+        }
+        val accent = when {
+            winter && dark -> Color.parseColor("#7DD3FC")
+            winter && !dark -> Color.parseColor("#1E56A0")
+            dark -> Color.parseColor("#FBBF24")
+            else -> Color.parseColor("#374151")
+        }
+        val pillBg = when {
+            winter && dark -> Color.parseColor("#132236")
+            winter && !dark -> Color.parseColor("#DCEAF7")
+            dark -> Color.parseColor("#2B2D35")
+            else -> Color.parseColor("#E5E7EB")
+        }
 
         rootLayout.setBackgroundColor(bg)
         topBar.setBackgroundColor(bg)
         divider.setBackgroundColor(div)
-        webView.setBackgroundColor(if (dark) Color.parseColor("#1A1A1A") else Color.WHITE)
+        webView.setBackgroundColor(bg)
 
         btnBack.setTextColor(fg)
         btnReload.setTextColor(fg)
@@ -486,13 +940,30 @@ class MainActivity : AppCompatActivity() {
         btnFullscreen.setTextColor(fg)
         btnSettings.setTextColor(fg)
         btnScale.setTextColor(fg)
-        btnScale.backgroundTintList = ColorStateList.valueOf(
-            if (dark) Color.parseColor("#2B2D35") else Color.parseColor("#E5E7EB")
-        )
+        btnScale.backgroundTintList = ColorStateList.valueOf(pillBg)
         tvTitle.setTextColor(if (lastError.isNotBlank()) Color.parseColor("#F87171") else muted)
 
         btnDark.text = if (dark) "☀" else "☾"
-        btnDark.setTextColor(if (dark) Color.parseColor("#FBBF24") else Color.parseColor("#374151"))
+        btnDark.setTextColor(accent)
+        updateGeminiToggleStyle()
+
+        // Стилизация рамки плавающего портала Gemini в унисон с темой
+        val d = resources.displayMetrics.density
+        val panelBg = GradientDrawable().apply {
+            setColor(if (dark) Color.parseColor("#0B121D") else Color.parseColor("#FAFDFE"))
+            cornerRadius = 18f * d
+            setStroke((1.2f * d).toInt().coerceAtLeast(1), if (dark) Color.parseColor("#273E5A") else Color.parseColor("#C5D9EC"))
+        }
+        geminiPanel.background = panelBg
+        geminiDivider.setBackgroundColor(div)
+        tvGemTitle.setTextColor(accent)
+        tvGemZoom.setTextColor(muted)
+        btnGemShot.setTextColor(accent)
+        btnGemWide.setTextColor(fg)
+        btnGemReload.setTextColor(fg)
+        btnGemClose.setTextColor(fg)
+        sbGemZoom.thumbTintList = ColorStateList.valueOf(accent)
+        sbGemZoom.progressTintList = ColorStateList.valueOf(accent)
 
         window.statusBarColor = bg
         window.navigationBarColor = bg
@@ -567,14 +1038,21 @@ class MainActivity : AppCompatActivity() {
 
     private fun injectDark(view: WebView) {
         val darkCss = readAsset("mat/dark.css")
+        val winterCss = readAsset("mat/winter.css")
+        val contentCss = readAsset("mat/content.css")
         val darkJs = readAsset("mat/dark.js")
         val darkVal = if (prefs.darkMode) "1" else "0"
+        val themeName = prefs.currentThemeName()
         val script = buildString {
             append(injectStyleJs("mat-dark-css", darkCss))
-            append("\ntry { localStorage.setItem('mat-dark', '$darkVal'); } catch(e) {}\n")
+            append("\n")
+            append(injectStyleJs("mat-winter-css", winterCss))
+            append("\n")
+            append(injectStyleJs("mat-content-css", contentCss))
+            append("\ntry { localStorage.setItem('mat-theme', '$themeName'); localStorage.setItem('mat-dark', '$darkVal'); } catch(e) {}\n")
             append("if (!window.__matDark) {\n")
             append(darkJs)
-            append("\n} else if (window.__matDark.set) { window.__matDark.set(${prefs.darkMode}); }\n")
+            append("\n} else if (window.__matDark.setTheme) { window.__matDark.setTheme('$themeName'); }\n")
         }
         view.evaluateJavascript(script, null)
     }
@@ -759,7 +1237,7 @@ class MainActivity : AppCompatActivity() {
         // Chunk 3: KaTeX JS runtime
         view.evaluateJavascript("if (!window.katex) {\n${readAsset("mat/katex.min.js")}\n}", null)
 
-        // Chunk 4: Translator + colors
+        // Chunk 4: Translator + colors + Winter Glacier Frost engine (snow, animated forest, dynamic sync)
         val chunk4 = buildString {
             if (isArxiv) {
                 append("if (!window.MAT_ARXIV_CATS) {\n")
@@ -768,6 +1246,10 @@ class MainActivity : AppCompatActivity() {
             }
             append(readAsset("mat/colors.js"))
             append("\n")
+            if (isMathAcademy) {
+                append(readAsset("mat/winter.js"))
+                append("\n")
+            }
             append(readAsset("mat/content.js"))
             append("\n")
         }
@@ -828,6 +1310,7 @@ class MainActivity : AppCompatActivity() {
     private fun showSettingsDialog() {
         val view = LayoutInflater.from(this).inflate(R.layout.dialog_settings, null)
         val cbAuto = view.findViewById<CheckBox>(R.id.cbAutoTranslate)
+        val cbWinter = view.findViewById<CheckBox>(R.id.cbWinterTheme)
         val cbFrontBuffer = view.findViewById<CheckBox>(R.id.cbFrontBufferInk)
         val cbStylusOnly = view.findViewById<CheckBox>(R.id.cbStylusOnly)
         val tvPageScale = view.findViewById<TextView>(R.id.tvPageScaleLabel)
@@ -840,6 +1323,7 @@ class MainActivity : AppCompatActivity() {
         val btnClear = view.findViewById<Button>(R.id.btnClearCache)
 
         cbAuto.isChecked = prefs.autoTranslate
+        cbWinter.isChecked = prefs.winterMode
         cbFrontBuffer.isChecked = prefs.frontBufferInk
         cbStylusOnly.isChecked = prefs.stylusOnlyMode
 
@@ -898,10 +1382,22 @@ class MainActivity : AppCompatActivity() {
             .setView(view)
             .setPositiveButton("Сохранить") { _, _ ->
                 prefs.autoTranslate = cbAuto.isChecked
+                val winterChanged = prefs.winterMode != cbWinter.isChecked
+                prefs.winterMode = cbWinter.isChecked
                 prefs.frontBufferInk = cbFrontBuffer.isChecked
                 prefs.stylusOnlyMode = cbStylusOnly.isChecked
                 inkOverlay.setFrontBufferEnabled(prefs.frontBufferInk)
                 inkHost.stylusOnlyMode = prefs.stylusOnlyMode
+                if (winterChanged) {
+                    applyChromeTheme(prefs.darkMode)
+                    if (isSupportedUrl(webView.url)) {
+                        val tn = prefs.currentThemeName()
+                        webView.evaluateJavascript(
+                            "window.__matDark && window.__matDark.setTheme ? window.__matDark.setTheme('$tn') : null;",
+                            null
+                        )
+                    }
+                }
 
                 val newPageScale = 55 + sbPageScale.progress * 5
                 prefs.pageScale = newPageScale
@@ -1038,6 +1534,12 @@ class MainActivity : AppCompatActivity() {
                 val res = engine.translate(sources)
                 JSONObject().put("ok", true).put("t", res)
             }
+            "cacheGet" -> {
+                val arr = msg.optJSONArray("sources") ?: JSONArray()
+                val sources = List(arr.length()) { arr.optString(it) }
+                val res = engine.cacheGet(sources)
+                JSONObject().put("ok", true).put("t", res)
+            }
             "explain" -> {
                 val arr = msg.optJSONArray("ids") ?: JSONArray()
                 val ids = List(arr.length()) { arr.optString(it) }
@@ -1069,12 +1571,14 @@ class MainActivity : AppCompatActivity() {
         scalePopup = null
         unregisterPenReceiver()
         executor.shutdownNow()
+        geminiWebView.destroy()
         webView.destroy()
         super.onDestroy()
     }
 
     companion object {
         private const val HUAWEI_PEN_DOUBLE_TAP = "com.huawei.stylus.action.BUTTON_DOUBLE_PRESSED"
+        private const val GEMINI_URL = "https://gemini.google.com/app"
     }
 }
 

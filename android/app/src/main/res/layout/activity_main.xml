@@ -4,17 +4,17 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#1A1A1A">
+    android:background="#070B12">
 
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
-        android:layout_height="40dp"
+        android:layout_height="42dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="4dp"
         android:paddingEnd="8dp"
-        android:background="#1A1A1A">
+        android:background="#070B12">
 
         <TextView
             android:id="@+id/btnBack"
@@ -23,7 +23,7 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:gravity="center"
             android:text="←"
-            android:textColor="#E5E7EB"
+            android:textColor="#EAF3FC"
             android:textSize="18sp"
             android:contentDescription="Назад" />
 
@@ -34,7 +34,7 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:gravity="center"
             android:text="↻"
-            android:textColor="#E5E7EB"
+            android:textColor="#EAF3FC"
             android:textSize="18sp"
             android:contentDescription="Обновить" />
 
@@ -45,7 +45,7 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:gravity="center"
             android:text="⌂"
-            android:textColor="#E5E7EB"
+            android:textColor="#EAF3FC"
             android:textSize="18sp"
             android:contentDescription="MathAcademy" />
 
@@ -59,8 +59,24 @@
             android:paddingStart="6dp"
             android:paddingEnd="6dp"
             android:text="MathAcademy"
-            android:textColor="#9CA3AF"
+            android:textColor="#9BB4CE"
             android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/btnGemini"
+            android:layout_width="wrap_content"
+            android:layout_height="28dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/pill_bg"
+            android:backgroundTint="#132236"
+            android:gravity="center"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="✦ Gemini"
+            android:textColor="#7DD3FC"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:contentDescription="Портал Gemini" />
 
         <TextView
             android:id="@+id/btnScale"
@@ -68,13 +84,13 @@
             android:layout_height="28dp"
             android:layout_marginEnd="6dp"
             android:background="@drawable/pill_bg"
-            android:backgroundTint="#2B2D35"
+            android:backgroundTint="#132236"
             android:gravity="center"
             android:minWidth="46dp"
             android:paddingStart="9dp"
             android:paddingEnd="9dp"
             android:text="95%"
-            android:textColor="#E5E7EB"
+            android:textColor="#EAF3FC"
             android:textSize="12sp"
             android:textStyle="bold"
             android:contentDescription="Масштаб интерфейса" />
@@ -102,9 +118,9 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:gravity="center"
             android:text="☀"
-            android:textColor="#FBBF24"
+            android:textColor="#7DD3FC"
             android:textSize="17sp"
-            android:contentDescription="Тёмная тема" />
+            android:contentDescription="Тёмная/светлая тема" />
 
         <TextView
             android:id="@+id/btnFullscreen"
@@ -113,7 +129,7 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:gravity="center"
             android:text="⛶"
-            android:textColor="#E5E7EB"
+            android:textColor="#EAF3FC"
             android:textSize="16sp"
             android:contentDescription="Полноэкранный режим" />
 
@@ -124,7 +140,7 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:gravity="center"
             android:text="⚙"
-            android:textColor="#E5E7EB"
+            android:textColor="#EAF3FC"
             android:textSize="17sp"
             android:contentDescription="Настройки" />
     </LinearLayout>
@@ -133,7 +149,7 @@
         android:id="@+id/divider"
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:background="#2B2B2B" />
+        android:background="#1B2B40" />
 
     <FrameLayout
         android:id="@+id/canvasContainer"
@@ -167,7 +183,7 @@
             android:layout_gravity="top"
             android:max="100"
             android:progress="0"
-            android:progressTint="#3B82F6"
+            android:progressTint="#7DD3FC"
             android:visibility="gone" />
 
         <TextView
@@ -177,14 +193,140 @@
             android:layout_gravity="top|start"
             android:layout_marginStart="8dp"
             android:layout_marginTop="8dp"
-            android:alpha="0.45"
+            android:alpha="0.55"
             android:background="@drawable/pill_bg"
-            android:backgroundTint="#2B2D35"
+            android:backgroundTint="#132236"
             android:gravity="center"
             android:text="☰"
-            android:textColor="#E5E7EB"
+            android:textColor="#EAF3FC"
             android:textSize="14sp"
             android:visibility="gone"
             android:contentDescription="Показать верхнюю панель" />
+
+        <!-- Плавающий нативный портал Gemini (сворачивается без перезагрузки чата, перетаскивается, ресайзится, с масштабом и кнопкой скриншота задачи) -->
+        <LinearLayout
+            android:id="@+id/geminiPanel"
+            android:layout_width="420dp"
+            android:layout_height="560dp"
+            android:layout_gravity="bottom|end"
+            android:layout_marginEnd="62dp"
+            android:layout_marginBottom="16dp"
+            android:clipToOutline="true"
+            android:elevation="16dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/geminiHeader"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="10dp"
+                android:paddingEnd="6dp">
+
+                <TextView
+                    android:id="@+id/tvGemTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="✦ Gemini"
+                    android:textColor="#7DD3FC"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <SeekBar
+                    android:id="@+id/sbGemZoom"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:max="11"
+                    android:progress="5" />
+
+                <TextView
+                    android:id="@+id/tvGemZoom"
+                    android:layout_width="38dp"
+                    android:layout_height="28dp"
+                    android:gravity="center"
+                    android:text="85%"
+                    android:textColor="#9BB4CE"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnGemShot"
+                    android:layout_width="32dp"
+                    android:layout_height="30dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:gravity="center"
+                    android:text="📷"
+                    android:textColor="#7DD3FC"
+                    android:textSize="15sp"
+                    android:contentDescription="Скриншот задачи в чат Gemini" />
+
+                <TextView
+                    android:id="@+id/btnGemWide"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:gravity="center"
+                    android:text="⤢"
+                    android:textColor="#EAF3FC"
+                    android:textSize="14sp"
+                    android:contentDescription="Размер окна" />
+
+                <TextView
+                    android:id="@+id/btnGemReload"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:gravity="center"
+                    android:text="↻"
+                    android:textColor="#EAF3FC"
+                    android:textSize="15sp"
+                    android:contentDescription="Обновить Gemini" />
+
+                <TextView
+                    android:id="@+id/btnGemClose"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:gravity="center"
+                    android:text="✕"
+                    android:textColor="#EAF3FC"
+                    android:textSize="14sp"
+                    android:contentDescription="Свернуть Gemini" />
+            </LinearLayout>
+
+            <View
+                android:id="@+id/geminiDivider"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#1B2B40" />
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <WebView
+                    android:id="@+id/geminiWebView"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:focusable="true"
+                    android:focusableInTouchMode="true" />
+
+                <ProgressBar
+                    android:id="@+id/geminiProgress"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="2dp"
+                    android:layout_gravity="top"
+                    android:max="100"
+                    android:progress="0"
+                    android:progressTint="#7DD3FC"
+                    android:visibility="gone" />
+            </FrameLayout>
+        </LinearLayout>
     </FrameLayout>
 </LinearLayout>

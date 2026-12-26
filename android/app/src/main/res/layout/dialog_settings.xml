@@ -17,6 +17,12 @@
             android:text="Автоперевод при открытии страницы" />
 
         <CheckBox
+            android:id="@+id/cbWinterTheme"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Зимняя тема (Glacier Frost, снег и лес)" />
+
+        <CheckBox
             android:id="@+id/cbFrontBufferInk"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

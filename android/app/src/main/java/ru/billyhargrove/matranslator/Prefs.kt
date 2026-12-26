@@ -33,6 +33,21 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("darkMode", true)
         set(v) = sp.edit().putBoolean("darkMode", v).apply()
 
+    var winterMode: Boolean
+        get() = sp.getBoolean("winterMode", true)
+        set(v) = sp.edit().putBoolean("winterMode", v).apply()
+
+    var geminiZoom: Int
+        get() = sp.getInt("geminiZoom", 85).coerceIn(60, 115)
+        set(v) = sp.edit().putInt("geminiZoom", v.coerceIn(60, 115)).apply()
+
+    fun currentThemeName(): String = when {
+        winterMode && darkMode -> "winter-dark"
+        winterMode && !darkMode -> "winter-light"
+        darkMode -> "dark"
+        else -> "light"
+    }
+
     var textZoom: Int
         get() = sp.getInt("textZoom", 100).coerceIn(70, 160)
         set(v) = sp.edit().putInt("textZoom", v.coerceIn(70, 160)).apply()
