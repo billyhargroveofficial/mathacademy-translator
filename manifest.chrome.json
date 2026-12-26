@@ -18,6 +18,7 @@
     ]
   },
   "host_permissions": [
+    "<all_urls>",
     "*://mathacademy.com/*",
     "*://*.mathacademy.com/*",
     "*://arxiv.org/*",
@@ -73,6 +74,16 @@
         "draw.css"
       ],
       "run_at": "document_end"
+    },
+    {
+      "matches": [
+        "*://gemini.google.com/*"
+      ],
+      "js": [
+        "gemini-frame.js"
+      ],
+      "all_frames": true,
+      "run_at": "document_start"
     },
     {
       "matches": [

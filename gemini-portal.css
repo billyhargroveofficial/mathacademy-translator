@@ -1,5 +1,5 @@
 /* Плавающий портал Gemini прямо поверх MathAcademy (кнопка ✦ Gemini рядом с Calc слева снизу).
-   Сворачиваемый без перезагрузки чата, перетаскиваемый, с изменением размера и адаптацией под Dark/Light. */
+   Палитра Glacier Frost & Midnight Ice: морозное ночное небо + ледяной хрусталь #7dd3fc (Dark) / сапфир #1e56a0 (Light). */
 
 #mat-gem-ui {
   position: fixed;
@@ -24,31 +24,31 @@
   height: 34px;
   padding: 0 12px 0 10px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 236, 218, 0.16);
-  background: rgba(24, 20, 18, 0.86);
-  color: #f6efe9;
+  border: 1px solid rgba(205, 232, 254, 0.16);
+  background: rgba(12, 19, 31, 0.88);
+  color: #eaf3fc;
   font-family: inherit;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.01em;
   cursor: pointer;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 240, 224, 0.10);
+  box-shadow: 0 8px 24px rgba(0, 4, 12, 0.46), inset 0 1px 0 rgba(224, 242, 254, 0.14);
   backdrop-filter: blur(18px) saturate(145%);
   -webkit-backdrop-filter: blur(18px) saturate(145%);
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 #mat-gem-toggle:hover {
-  background: rgba(34, 28, 25, 0.94);
-  border-color: rgba(240, 168, 134, 0.42);
+  background: rgba(20, 32, 49, 0.95);
+  border-color: rgba(125, 211, 252, 0.46);
   transform: translateY(-1px) scale(1.03);
 }
 #mat-gem-toggle:active { transform: scale(0.96); }
 #mat-gem-toggle.active {
-  background: #f0a886;
-  border-color: #f0a886;
-  color: #1c120e;
-  box-shadow: 0 6px 20px rgba(240, 168, 134, 0.30);
+  background: #7dd3fc;
+  border-color: #7dd3fc;
+  color: #061320;
+  box-shadow: 0 6px 20px rgba(56, 189, 248, 0.32);
 }
 #mat-gem-toggle svg {
   width: 14px;
@@ -57,18 +57,18 @@
 }
 
 #mat-gem-ui[data-theme="light"] #mat-gem-toggle {
-  background: rgba(255, 252, 248, 0.90);
-  border-color: rgba(45, 34, 28, 0.15);
-  color: #211a16;
-  box-shadow: 0 8px 22px rgba(45, 34, 28, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  background: rgba(250, 253, 255, 0.90);
+  border-color: rgba(15, 38, 66, 0.15);
+  color: #102136;
+  box-shadow: 0 8px 22px rgba(15, 38, 66, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.94);
 }
 #mat-gem-ui[data-theme="light"] #mat-gem-toggle:hover {
   background: rgba(255, 255, 255, 0.98);
-  border-color: rgba(156, 74, 51, 0.40);
+  border-color: rgba(30, 86, 160, 0.42);
 }
 #mat-gem-ui[data-theme="light"] #mat-gem-toggle.active {
-  background: #9c4a33;
-  border-color: #9c4a33;
+  background: #1e56a0;
+  border-color: #1e56a0;
   color: #ffffff;
 }
 
@@ -79,7 +79,7 @@
   bottom: 58px;
   width: 440px;
   height: 620px;
-  min-width: 320px;
+  min-width: 340px;
   min-height: 360px;
   max-width: calc(100vw - 32px);
   max-height: calc(100vh - 76px);
@@ -88,10 +88,10 @@
   flex-direction: column;
   border-radius: 18px;
   overflow: hidden;
-  background: rgba(20, 17, 15, 0.94);
-  border: 1px solid rgba(255, 236, 218, 0.16);
-  color: #f6efe9;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 236, 218, 0.08), inset 0 1px 0 rgba(255, 240, 224, 0.12);
+  background: rgba(11, 18, 29, 0.95);
+  border: 1px solid rgba(205, 232, 254, 0.16);
+  color: #eaf3fc;
+  box-shadow: 0 24px 64px rgba(0, 4, 12, 0.70), 0 0 0 1px rgba(205, 232, 254, 0.08), inset 0 1px 0 rgba(224, 242, 254, 0.14);
   backdrop-filter: blur(22px) saturate(140%);
   -webkit-backdrop-filter: blur(22px) saturate(140%);
   box-sizing: border-box;
@@ -108,10 +108,10 @@
 }
 
 #mat-gem-ui[data-theme="light"] #mat-gem-panel {
-  background: rgba(255, 252, 248, 0.96);
-  border-color: rgba(45, 34, 28, 0.15);
-  color: #211a16;
-  box-shadow: 0 22px 58px rgba(45, 34, 28, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  background: rgba(250, 253, 255, 0.96);
+  border-color: rgba(15, 38, 66, 0.15);
+  color: #102136;
+  box-shadow: 0 22px 58px rgba(15, 38, 66, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.96);
 }
 
 #mat-gem-head {
@@ -120,14 +120,14 @@
   justify-content: space-between;
   gap: 8px;
   height: 38px;
-  padding: 0 10px 0 12px;
-  border-bottom: 1px solid rgba(255, 236, 218, 0.10);
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid rgba(205, 232, 254, 0.10);
   cursor: grab;
   flex: none;
 }
 #mat-gem-head:active { cursor: grabbing; }
 #mat-gem-ui[data-theme="light"] #mat-gem-head {
-  border-bottom-color: rgba(45, 34, 28, 0.10);
+  border-bottom-color: rgba(15, 38, 66, 0.10);
 }
 
 .mgem-title {
@@ -137,55 +137,187 @@
   font-size: 12.5px;
   font-weight: 600;
   letter-spacing: 0.01em;
+  flex: none;
 }
 .mgem-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #f0a886;
-  box-shadow: 0 0 8px rgba(240, 168, 134, 0.65);
+  background: #7dd3fc;
+  box-shadow: 0 0 8px rgba(125, 211, 252, 0.72);
 }
 #mat-gem-ui[data-theme="light"] .mgem-dot {
-  background: #9c4a33;
-  box-shadow: 0 0 6px rgba(156, 74, 51, 0.45);
+  background: #1e56a0;
+  box-shadow: 0 0 6px rgba(30, 86, 160, 0.42);
+}
+
+/* Крутилка масштаба текста внутри окна Gemini */
+.mgem-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: default;
+  margin-left: auto;
+  margin-right: 4px;
+  padding: 3px 6px 3px 8px;
+  border-radius: 999px;
+  background: rgba(205, 232, 254, 0.06);
+  border: 1px solid rgba(205, 232, 254, 0.10);
+  flex: 0 1 auto;
+  min-width: 0;
+}
+#mat-gem-ui[data-theme="light"] .mgem-zoom {
+  background: rgba(15, 38, 66, 0.05);
+  border-color: rgba(15, 38, 66, 0.10);
+}
+
+.mgem-zoom-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 64px;
+  min-width: 44px;
+  height: 3px;
+  margin: 0;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 999px !important;
+  outline: none !important;
+  box-shadow: none !important;
+  cursor: pointer;
+  background: linear-gradient(
+    90deg,
+    #7dd3fc 0%,
+    #7dd3fc var(--mgem-pct, 45%),
+    rgba(205, 232, 254, 0.22) var(--mgem-pct, 45%),
+    rgba(205, 232, 254, 0.22) 100%
+  ) !important;
+}
+#mat-gem-ui[data-theme="light"] .mgem-zoom-range {
+  background: linear-gradient(
+    90deg,
+    #1e56a0 0%,
+    #1e56a0 var(--mgem-pct, 45%),
+    rgba(15, 38, 66, 0.18) var(--mgem-pct, 45%),
+    rgba(15, 38, 66, 0.18) 100%
+  ) !important;
+}
+.mgem-zoom-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #f7fbff;
+  border: 1.5px solid #7dd3fc;
+  box-shadow: 0 1px 4px rgba(0, 4, 12, 0.45);
+  cursor: pointer;
+  transition: transform 0.14s ease;
+}
+.mgem-zoom-range:hover::-webkit-slider-thumb,
+.mgem-zoom-range:active::-webkit-slider-thumb {
+  transform: scale(1.22);
+}
+#mat-gem-ui[data-theme="light"] .mgem-zoom-range::-webkit-slider-thumb {
+  background: #ffffff;
+  border-color: #1e56a0;
+  box-shadow: 0 1px 3px rgba(15, 38, 66, 0.25);
+}
+
+.mgem-zoom-val {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  opacity: 0.80;
+  font: 600 10.5px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  min-width: 31px;
+  padding: 2px 2px;
+  border-radius: 6px;
+  cursor: pointer;
+  text-align: right;
+  transition: opacity 0.14s ease, color 0.14s ease;
+}
+.mgem-zoom-val:hover {
+  opacity: 1;
+  color: #7dd3fc;
+}
+#mat-gem-ui[data-theme="light"] .mgem-zoom-val:hover {
+  color: #1e56a0;
 }
 
 .mgem-actions {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  flex: none;
 }
 .mgem-btn {
   appearance: none;
   border: 1px solid transparent;
   background: transparent;
   color: inherit;
-  opacity: 0.72;
+  opacity: 0.76;
   height: 26px;
-  min-width: 26px;
-  padding: 0 6px;
+  min-width: 25px;
+  padding: 0 5px;
   border-radius: 8px;
   font: 600 11px/1 inherit;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: opacity 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+  transition: opacity 0.14s ease, background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.mgem-btn svg {
+  width: 14px;
+  height: 14px;
 }
 .mgem-btn:hover {
   opacity: 1;
-  background: rgba(255, 240, 224, 0.09);
-  border-color: rgba(255, 240, 224, 0.14);
+  background: rgba(205, 232, 254, 0.09);
+  border-color: rgba(205, 232, 254, 0.14);
 }
 #mat-gem-ui[data-theme="light"] .mgem-btn:hover {
-  background: rgba(45, 34, 28, 0.07);
-  border-color: rgba(45, 34, 28, 0.12);
+  background: rgba(15, 38, 66, 0.07);
+  border-color: rgba(15, 38, 66, 0.12);
+}
+
+/* Кнопка 📸 скриншота задачи */
+.mgem-shot {
+  opacity: 0.92;
+  color: #7dd3fc;
+}
+#mat-gem-ui[data-theme="light"] .mgem-shot {
+  color: #1e56a0;
+}
+.mgem-shot.is-busy {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.mgem-shot.is-ok {
+  opacity: 1;
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(125, 211, 252, 0.48);
+  color: #7dd3fc;
+}
+#mat-gem-ui[data-theme="light"] .mgem-shot.is-ok {
+  background: rgba(30, 86, 160, 0.12);
+  border-color: rgba(30, 86, 160, 0.35);
+  color: #1e56a0;
+}
+.mgem-shot.is-err {
+  opacity: 1;
+  background: rgba(248, 113, 113, 0.18);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #f87171;
 }
 
 #mat-gem-body {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
+  overflow: hidden;
   background: #131314;
 }
 #mat-gem-ui[data-theme="light"] #mat-gem-body {
@@ -229,10 +361,10 @@
   bottom: 4px;
   width: 7px;
   height: 7px;
-  border-right: 1.5px solid rgba(255, 240, 224, 0.35);
-  border-bottom: 1.5px solid rgba(255, 240, 224, 0.35);
+  border-right: 1.5px solid rgba(205, 232, 254, 0.35);
+  border-bottom: 1.5px solid rgba(205, 232, 254, 0.35);
   border-radius: 0 0 2px 0;
 }
 #mat-gem-ui[data-theme="light"] .mgem-resize-br::after {
-  border-color: rgba(45, 34, 28, 0.35);
+  border-color: rgba(15, 38, 66, 0.35);
 }

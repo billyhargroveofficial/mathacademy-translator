@@ -25,97 +25,97 @@ html.mat-winter {
   --mw-font-ui: "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
   --mw-font-mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
 
-  /* === ТЁМНАЯ ЗИМА (УЮТНЫЙ ЗИМНИЙ ОЧАГ + МОРОЗНОЕ СТЕКЛО: ТЁПЛЫЙ ОБСИДИАН, ЯНТАРЬ/ТЕРРАКОТА, ХВОЙНЫЙ ИЗУМРУД — 0% СИНЕВЫ) === */
+  /* === ТЁМНАЯ ЗИМА: GLACIER FROST & MIDNIGHT ICE (МОРОЗНОЕ НОЧНОЕ НЕБО + ХРУСТАЛЬНЫЙ ЛЁД) === */
   color-scheme: dark;
-  accent-color: #f0a886;
-  --mw-bg-deep: #0e0c0b;
+  accent-color: #7dd3fc;
+  --mw-bg-deep: #070b12;
   --mw-bg-grad:
-    radial-gradient(62% 48% at 14% -6%, rgba(240, 168, 134, 0.11) 0%, rgba(212, 132, 92, 0.03) 48%, transparent 74%),
-    radial-gradient(56% 44% at 88% 6%, rgba(255, 245, 236, 0.065) 0%, transparent 72%),
-    radial-gradient(52% 40% at 50% 104%, rgba(78, 186, 120, 0.055) 0%, transparent 72%),
-    linear-gradient(180deg, #0d0b0a 0%, #151210 52%, #0e0c0b 100%);
+    radial-gradient(64% 48% at 18% -6%, rgba(56, 189, 248, 0.13) 0%, rgba(125, 211, 252, 0.04) 48%, transparent 74%),
+    radial-gradient(54% 44% at 84% 8%, rgba(224, 242, 254, 0.09) 0%, transparent 70%),
+    radial-gradient(58% 40% at 50% 104%, rgba(30, 88, 150, 0.11) 0%, transparent 72%),
+    linear-gradient(180deg, #060a11 0%, #0d1624 52%, #070b12 100%);
 
-  --mw-nav-bg: rgba(18, 15, 13, 0.86);
-  --mw-surface: linear-gradient(225deg, rgba(36, 31, 28, 0.85) 0%, rgba(24, 21, 19, 0.84) 38%, rgba(21, 18, 17, 0.85) 74%, rgba(32, 27, 24, 0.86) 100%);
-  --mw-surface-elevated: rgba(34, 29, 26, 0.90);
-  --mw-surface-hover: linear-gradient(225deg, rgba(45, 38, 34, 0.92) 0%, rgba(32, 27, 24, 0.90) 50%, rgba(40, 33, 29, 0.92) 100%);
-  --mw-surface-recessed: rgba(18, 15, 14, 0.64);
-  --mw-surface-inset: rgba(12, 10, 9, 0.88);
-  --mw-menu-bg: rgba(22, 19, 17, 0.96);
+  --mw-nav-bg: rgba(9, 15, 25, 0.86);
+  --mw-surface: linear-gradient(225deg, rgba(24, 38, 58, 0.82) 0%, rgba(15, 24, 38, 0.84) 40%, rgba(12, 19, 31, 0.86) 76%, rgba(20, 32, 49, 0.84) 100%);
+  --mw-surface-elevated: rgba(21, 34, 52, 0.90);
+  --mw-surface-hover: linear-gradient(225deg, rgba(31, 49, 74, 0.90) 0%, rgba(20, 32, 49, 0.90) 50%, rgba(27, 43, 66, 0.92) 100%);
+  --mw-surface-recessed: rgba(10, 16, 26, 0.66);
+  --mw-surface-inset: rgba(7, 11, 18, 0.88);
+  --mw-menu-bg: rgba(12, 19, 31, 0.96);
 
-  --mw-border: rgba(255, 238, 224, 0.14);
-  --mw-border-soft: rgba(255, 238, 224, 0.08);
-  --mw-border-hover: rgba(240, 168, 134, 0.36);
-  --mw-border-focus: rgba(240, 168, 134, 0.68);
+  --mw-border: rgba(205, 232, 254, 0.15);
+  --mw-border-soft: rgba(205, 232, 254, 0.085);
+  --mw-border-hover: rgba(125, 211, 252, 0.42);
+  --mw-border-focus: rgba(125, 211, 252, 0.76);
 
-  --mw-text: #f3ece6;
-  --mw-text-strong: #fff9f5;
-  --mw-text-secondary: #b6a99f;
-  --mw-text-muted: #92847a;
+  --mw-text: #eaf3fc;
+  --mw-text-strong: #f7fbff;
+  --mw-text-secondary: #9bb4ce;
+  --mw-text-muted: #6f8aa6;
 
-  /* Тёплая зимняя терракотово-персиковая CTA-кнопка как на референсе Нарешки ML */
-  --mw-cta-bg: #f0a886;
-  --mw-cta-ink: #1c120e;
-  --mw-cta-shadow: 0 6px 22px rgba(240, 168, 134, 0.24), inset 0 1px 0 rgba(255, 245, 235, 0.55);
+  /* CTA — кристальный ледяной голубой */
+  --mw-cta-bg: #7dd3fc;
+  --mw-cta-ink: #061320;
+  --mw-cta-shadow: 0 6px 22px rgba(56, 189, 248, 0.28), inset 0 1px 0 rgba(240, 249, 255, 0.68);
 
-  /* Тёплый шампанско-янтарный градиент XP-бара и недельных столбиков */
-  --mw-bar-fill: linear-gradient(90deg, #c97c4b 0%, #e8a872 52%, #f9d7a9 100%);
-  --mw-bar-vert: linear-gradient(180deg, #fce2bd 0%, #e8a872 48%, #a85e36 100%);
-  --mw-bar-glow: 0 0 16px rgba(240, 168, 134, 0.34);
+  /* XP-бар и недельные столбики — ледяной хрусталь */
+  --mw-bar-fill: linear-gradient(90deg, #2563eb 0%, #38bdf8 52%, #bae6fd 100%);
+  --mw-bar-vert: linear-gradient(180deg, #e0f2fe 0%, #38bdf8 48%, #1d4ed8 100%);
+  --mw-bar-glow: 0 0 18px rgba(125, 211, 252, 0.36);
 
-  /* 6-ступенчатая зимняя хвойно-изумрудная шкала мастерства (живая, новогодняя, 0% синевы) */
-  --mw-m6: #7de2a5;
-  --mw-m5: #56c784;
-  --mw-m4: #3aa568;
-  --mw-m3: #2a8250;
-  --mw-m2: #1f5f3b;
-  --mw-m1: #18422b;
-  --mw-m0: rgba(255, 240, 224, 0.06);
+  /* 6-ступенчатая ледяная шкала мастерства */
+  --mw-m6: #bae6fd;
+  --mw-m5: #7dd3fc;
+  --mw-m4: #38bdf8;
+  --mw-m3: #0284c7;
+  --mw-m2: #0369a1;
+  --mw-m1: #0c4a6e;
+  --mw-m0: rgba(205, 232, 254, 0.06);
 
-  --mw-emerald: #52c97e;
-  --mw-emerald-soft: rgba(82, 201, 126, 0.48);
-  --mw-rose: #e86862;
-  --mw-tint-bg: rgba(240, 168, 134, 0.10);
-  --mw-hover-row: rgba(255, 236, 220, 0.07);
-  --mw-self-row: linear-gradient(90deg, rgba(240, 168, 134, 0.18), rgba(240, 168, 134, 0.05));
-  --mw-gridline: rgba(255, 238, 224, 0.09);
+  --mw-emerald: #5eead4;
+  --mw-emerald-soft: rgba(94, 234, 212, 0.44);
+  --mw-rose: #f87171;
+  --mw-tint-bg: rgba(125, 211, 252, 0.10);
+  --mw-hover-row: rgba(205, 232, 254, 0.07);
+  --mw-self-row: linear-gradient(90deg, rgba(56, 189, 248, 0.20), rgba(125, 211, 252, 0.04));
+  --mw-gridline: rgba(205, 232, 254, 0.085);
 
-  --mw-scroll-thumb: rgba(255, 236, 220, 0.24);
-  --mw-scroll-thumb-hover: rgba(240, 168, 134, 0.46);
-  --mw-mq-bg: rgba(12, 10, 9, 0.88);
-  --mw-mq-empty-bg: rgba(240, 168, 134, 0.18);
-  --mw-mq-empty-bd: rgba(240, 168, 134, 0.40);
-  --mw-mq-sel-bg: rgba(240, 168, 134, 0.30);
+  --mw-scroll-thumb: rgba(205, 232, 254, 0.22);
+  --mw-scroll-thumb-hover: rgba(125, 211, 252, 0.48);
+  --mw-mq-bg: rgba(8, 13, 22, 0.90);
+  --mw-mq-empty-bg: rgba(125, 211, 252, 0.16);
+  --mw-mq-empty-bd: rgba(125, 211, 252, 0.44);
+  --mw-mq-sel-bg: rgba(56, 189, 248, 0.28);
 
-  /* Текстуры углового инея + тёплая хрустальная кромка */
+  /* Текстуры углового инея + ледяная хрустальная кромка */
   --mw-frost-corner-tr: none;
   --mw-frost-corner-bl: none;
-  --mw-frost-shard: linear-gradient(90deg, transparent 4%, rgba(240, 168, 134, 0.34) 30%, rgba(255, 245, 235, 0.38) 50%, rgba(240, 168, 134, 0.30) 70%, transparent 96%);
+  --mw-frost-shard: linear-gradient(90deg, transparent 4%, rgba(125, 211, 252, 0.36) 30%, rgba(240, 249, 255, 0.50) 50%, rgba(56, 189, 248, 0.32) 70%, transparent 96%);
   --mw-frost-rim-ring:
-    radial-gradient(230px circle at 100% 0%, rgba(255, 248, 242, 0.48), rgba(255, 240, 228, 0.14) 45%, transparent 72%),
-    radial-gradient(175px circle at 0% 100%, rgba(240, 168, 134, 0.36), rgba(255, 240, 228, 0.09) 45%, transparent 70%),
-    linear-gradient(180deg, rgba(255, 244, 234, 0.24) 0%, rgba(255, 240, 228, 0.05) 36%, rgba(240, 168, 134, 0.10) 100%);
-  --mw-spot-border: rgba(246, 190, 158, 0.56);
+    radial-gradient(230px circle at 100% 0%, rgba(240, 249, 255, 0.54), rgba(186, 230, 253, 0.18) 45%, transparent 72%),
+    radial-gradient(175px circle at 0% 100%, rgba(125, 211, 252, 0.38), rgba(186, 230, 253, 0.10) 45%, transparent 70%),
+    linear-gradient(180deg, rgba(224, 242, 254, 0.28) 0%, rgba(205, 232, 254, 0.06) 36%, rgba(125, 211, 252, 0.12) 100%);
+  --mw-spot-border: rgba(147, 218, 254, 0.60);
 
-  --mw-shadow-card: 0 12px 34px rgba(0, 0, 0, 0.54), 0 1px 2px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 244, 234, 0.13), inset 0 0 0 1px rgba(255, 240, 228, 0.04);
-  --mw-shadow-hover: 0 18px 42px rgba(0, 0, 0, 0.64), 0 0 0 1px rgba(240, 168, 134, 0.18), inset 0 1px 0 rgba(255, 244, 234, 0.18);
-  --mw-shadow-menu: 0 22px 54px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 238, 224, 0.14), inset 0 1px 0 rgba(255, 244, 234, 0.12);
+  --mw-shadow-card: 0 12px 34px rgba(0, 4, 12, 0.58), 0 1px 2px rgba(0, 4, 12, 0.46), inset 0 1px 0 rgba(224, 242, 254, 0.16), inset 0 0 0 1px rgba(205, 232, 254, 0.05);
+  --mw-shadow-hover: 0 18px 42px rgba(0, 4, 12, 0.68), 0 0 0 1px rgba(125, 211, 252, 0.24), inset 0 1px 0 rgba(224, 242, 254, 0.22);
+  --mw-shadow-menu: 0 22px 54px rgba(0, 4, 12, 0.82), 0 0 0 1px rgba(205, 232, 254, 0.15), inset 0 1px 0 rgba(224, 242, 254, 0.14);
 
-  --mw-widget-bg: rgba(22, 19, 17, 0.88);
-  --mw-widget-hover: rgba(34, 29, 25, 0.95);
+  --mw-widget-bg: rgba(12, 19, 31, 0.88);
+  --mw-widget-hover: rgba(20, 32, 49, 0.95);
 
   /* Переопределяем корневые переменные MathAcademy */
-  --white-color: #181412;
+  --white-color: #0e1624;
   --dark-blue-color: var(--mw-text-strong);
-  --light-blue-color: #f0a886;
-  --blue-color: #f0a886;
+  --light-blue-color: #7dd3fc;
+  --blue-color: #38bdf8;
   --dark-text-gray-color: var(--mw-text);
   --text-gray-color: var(--mw-text-secondary);
   --light-text-gray-color: var(--mw-text-muted);
   --border-gray-color: var(--mw-border);
   --hover-gray-color: var(--mw-hover-row);
   --blue-gray-color: var(--mw-tint-bg);
-  --green-gray-color: rgba(82, 201, 126, 0.14);
+  --green-gray-color: rgba(94, 234, 212, 0.14);
   --red-color: var(--mw-rose);
   --green-color: var(--mw-emerald);
   --dark-green-color: var(--mw-emerald);
@@ -124,87 +124,87 @@ html.mat-winter {
   min-height: 100%;
 }
 
-/* === СВЕТЛАЯ ЗИМА (УЮТНЫЙ СНЕЖНЫЙ КРЕМ + ТЕРРАКОТА + ХВОЯ + МОРОЗНЫЙ ИНЕЙ, 0% СИНЕВЫ) === */
+/* === СВЕТЛАЯ ЗИМА: СВЕЖИЙ МОРОЗНЫЙ СНЕГ + ЗИМНИЙ САПФИР / ЛЕДНИК === */
 html.mat-winter[data-mat-winter="light"] {
   color-scheme: light;
-  accent-color: #9c4a33;
-  --mw-bg-deep: #f3ede6;
+  accent-color: #1e56a0;
+  --mw-bg-deep: #eef4fa;
   --mw-bg-grad:
-    radial-gradient(66% 48% at 14% -5%, rgba(255, 236, 222, 0.92) 0%, rgba(255, 244, 236, 0.42) 52%, transparent 76%),
-    radial-gradient(56% 44% at 88% 6%, rgba(255, 255, 255, 0.92) 0%, transparent 72%),
-    radial-gradient(54% 40% at 50% 102%, rgba(232, 214, 198, 0.62) 0%, transparent 74%),
-    linear-gradient(180deg, #efe6dc 0%, #f6f0ea 50%, #ede3d8 100%);
+    radial-gradient(64% 46% at 16% -4%, rgba(255, 255, 255, 0.96) 0%, rgba(224, 242, 254, 0.62) 52%, transparent 76%),
+    radial-gradient(54% 42% at 86% 6%, rgba(214, 234, 252, 0.66) 0%, transparent 72%),
+    radial-gradient(54% 38% at 50% 102%, rgba(203, 222, 242, 0.56) 0%, transparent 74%),
+    linear-gradient(180deg, #e8f1fa 0%, #f6fafe 48%, #e9f1f9 100%);
 
-  --mw-nav-bg: rgba(255, 251, 247, 0.84);
-  --mw-surface: linear-gradient(225deg, rgba(244, 239, 234, 0.84) 0%, rgba(255, 253, 250, 0.90) 40%, rgba(254, 250, 246, 0.88) 76%, rgba(246, 239, 232, 0.84) 100%);
-  --mw-surface-elevated: rgba(255, 252, 248, 0.94);
-  --mw-surface-hover: linear-gradient(225deg, rgba(250, 245, 240, 0.94) 0%, rgba(255, 255, 255, 0.97) 50%, rgba(252, 246, 240, 0.94) 100%);
-  --mw-surface-recessed: rgba(246, 240, 234, 0.60);
-  --mw-surface-inset: rgba(238, 230, 222, 0.88);
-  --mw-menu-bg: rgba(255, 252, 248, 0.97);
+  --mw-nav-bg: rgba(248, 252, 255, 0.85);
+  --mw-surface: linear-gradient(225deg, rgba(235, 244, 252, 0.84) 0%, rgba(255, 255, 255, 0.93) 42%, rgba(248, 252, 255, 0.90) 76%, rgba(236, 245, 253, 0.85) 100%);
+  --mw-surface-elevated: rgba(255, 255, 255, 0.96);
+  --mw-surface-hover: linear-gradient(225deg, rgba(242, 248, 254, 0.95) 0%, rgba(255, 255, 255, 0.98) 50%, rgba(243, 249, 254, 0.95) 100%);
+  --mw-surface-recessed: rgba(234, 242, 250, 0.66);
+  --mw-surface-inset: rgba(226, 236, 246, 0.88);
+  --mw-menu-bg: rgba(250, 253, 255, 0.97);
 
-  --mw-border: rgba(66, 46, 36, 0.14);
-  --mw-border-soft: rgba(66, 46, 36, 0.09);
-  --mw-border-hover: rgba(156, 74, 51, 0.34);
-  --mw-border-focus: rgba(156, 74, 51, 0.68);
+  --mw-border: rgba(15, 38, 66, 0.13);
+  --mw-border-soft: rgba(15, 38, 66, 0.085);
+  --mw-border-hover: rgba(30, 86, 160, 0.36);
+  --mw-border-focus: rgba(30, 86, 160, 0.70);
 
-  --mw-text: #251d19;
-  --mw-text-strong: #140e0b;
-  --mw-text-secondary: #5a4c44;
-  --mw-text-muted: #6f6058;
+  --mw-text: #102136;
+  --mw-text-strong: #081322;
+  --mw-text-secondary: #3f5874;
+  --mw-text-muted: #587290;
 
-  /* Тёплая терракотовая кнопка как на светлом референсе Нарешки ML */
-  --mw-cta-bg: #9c4a33;
+  /* CTA — благородный зимний сапфир */
+  --mw-cta-bg: #1e56a0;
   --mw-cta-ink: #ffffff;
-  --mw-cta-shadow: 0 6px 18px rgba(156, 74, 51, 0.24), inset 0 1px 0 rgba(255, 232, 218, 0.25);
+  --mw-cta-shadow: 0 6px 18px rgba(30, 86, 160, 0.24), inset 0 1px 0 rgba(214, 236, 255, 0.32);
 
-  /* Медово-янтарный XP-бар и столбики */
-  --mw-bar-fill: linear-gradient(90deg, #9c4a33 0%, #c86d3b 58%, #e49c5d 100%);
-  --mw-bar-vert: linear-gradient(180deg, #9c4a33 0%, #c46838 55%, #e29e65 100%);
-  --mw-bar-glow: 0 2px 12px rgba(156, 74, 51, 0.24);
+  /* XP-бар — зимний сапфир -> ледяной голубой */
+  --mw-bar-fill: linear-gradient(90deg, #1d4ed8 0%, #3b82f6 56%, #7dd3fc 100%);
+  --mw-bar-vert: linear-gradient(180deg, #1d4ed8 0%, #3b82f6 54%, #7dd3fc 100%);
+  --mw-bar-glow: 0 2px 12px rgba(30, 86, 160, 0.24);
 
-  /* 6-ступенчатая хвойная шкала мастерства для светлой темы */
-  --mw-m6: #166a3c;
-  --mw-m5: #238650;
-  --mw-m4: #38a268;
-  --mw-m3: #5ec08a;
-  --mw-m2: #92d8b1;
-  --mw-m1: #c5ebd5;
-  --mw-m0: rgba(66, 46, 36, 0.06);
+  /* 6-ступенчатая ледяная шкала мастерства */
+  --mw-m6: #1e40af;
+  --mw-m5: #2563eb;
+  --mw-m4: #3b82f6;
+  --mw-m3: #60a5fa;
+  --mw-m2: #93c5fd;
+  --mw-m1: #dbeafe;
+  --mw-m0: rgba(15, 38, 66, 0.06);
 
-  --mw-emerald: #167940;
-  --mw-emerald-soft: rgba(22, 121, 64, 0.46);
-  --mw-rose: #c43b3b;
-  --mw-tint-bg: rgba(156, 74, 51, 0.075);
-  --mw-hover-row: rgba(156, 74, 51, 0.055);
-  --mw-self-row: linear-gradient(90deg, rgba(156, 74, 51, 0.12), rgba(156, 74, 51, 0.03));
-  --mw-gridline: rgba(66, 46, 36, 0.09);
+  --mw-emerald: #0f766e;
+  --mw-emerald-soft: rgba(15, 118, 110, 0.44);
+  --mw-rose: #c7384d;
+  --mw-tint-bg: rgba(30, 86, 160, 0.075);
+  --mw-hover-row: rgba(30, 86, 160, 0.055);
+  --mw-self-row: linear-gradient(90deg, rgba(30, 86, 160, 0.12), rgba(30, 86, 160, 0.03));
+  --mw-gridline: rgba(15, 38, 66, 0.085);
 
-  --mw-scroll-thumb: rgba(66, 46, 36, 0.24);
-  --mw-scroll-thumb-hover: rgba(156, 74, 51, 0.46);
-  --mw-mq-bg: rgba(255, 253, 250, 0.96);
-  --mw-mq-empty-bg: rgba(156, 74, 51, 0.11);
-  --mw-mq-empty-bd: rgba(156, 74, 51, 0.34);
-  --mw-mq-sel-bg: rgba(156, 74, 51, 0.20);
+  --mw-scroll-thumb: rgba(15, 38, 66, 0.22);
+  --mw-scroll-thumb-hover: rgba(30, 86, 160, 0.46);
+  --mw-mq-bg: rgba(255, 255, 255, 0.96);
+  --mw-mq-empty-bg: rgba(30, 86, 160, 0.10);
+  --mw-mq-empty-bd: rgba(30, 86, 160, 0.34);
+  --mw-mq-sel-bg: rgba(30, 86, 160, 0.18);
 
-  --mw-frost-shard: linear-gradient(90deg, transparent 4%, rgba(156, 74, 51, 0.22) 50%, transparent 96%);
+  --mw-frost-shard: linear-gradient(90deg, transparent 4%, rgba(30, 86, 160, 0.22) 32%, rgba(255, 255, 255, 0.88) 50%, rgba(56, 189, 248, 0.22) 68%, transparent 96%);
   --mw-frost-rim-ring:
-    radial-gradient(230px circle at 100% 0%, rgba(90, 78, 72, 0.32), rgba(120, 108, 102, 0.10) 46%, transparent 72%),
-    radial-gradient(175px circle at 0% 100%, rgba(156, 74, 51, 0.28), rgba(120, 108, 102, 0.08) 45%, transparent 70%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 252, 248, 0.28) 35%, rgba(66, 46, 36, 0.07) 100%);
-  --mw-spot-border: rgba(156, 74, 51, 0.42);
+    radial-gradient(230px circle at 100% 0%, rgba(255, 255, 255, 0.98), rgba(186, 222, 248, 0.28) 46%, transparent 72%),
+    radial-gradient(175px circle at 0% 100%, rgba(30, 86, 160, 0.26), rgba(148, 186, 224, 0.14) 45%, transparent 70%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(242, 249, 255, 0.36) 36%, rgba(15, 38, 66, 0.07) 100%);
+  --mw-spot-border: rgba(30, 86, 160, 0.42);
 
-  --mw-shadow-card: 0 10px 30px rgba(66, 46, 36, 0.075), 0 1px 2px rgba(66, 46, 36, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.96), inset 0 0 0 1px rgba(255, 255, 255, 0.55);
-  --mw-shadow-hover: 0 16px 36px rgba(66, 46, 36, 0.12), 0 0 0 1px rgba(156, 74, 51, 0.14), inset 0 1px 0 rgba(255, 255, 255, 1);
-  --mw-shadow-menu: 0 18px 46px rgba(66, 46, 36, 0.16), 0 0 0 1px rgba(66, 46, 36, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --mw-shadow-card: 0 10px 30px rgba(15, 38, 66, 0.08), 0 1px 2px rgba(15, 38, 66, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.98), inset 0 0 0 1px rgba(255, 255, 255, 0.65);
+  --mw-shadow-hover: 0 16px 36px rgba(15, 38, 66, 0.12), 0 0 0 1px rgba(30, 86, 160, 0.16), inset 0 1px 0 rgba(255, 255, 255, 1);
+  --mw-shadow-menu: 0 18px 46px rgba(15, 38, 66, 0.16), 0 0 0 1px rgba(15, 38, 66, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.96);
 
-  --mw-widget-bg: rgba(255, 252, 248, 0.90);
+  --mw-widget-bg: rgba(250, 253, 255, 0.90);
   --mw-widget-hover: rgba(255, 255, 255, 0.98);
 
-  --white-color: #fffdfa;
-  --light-blue-color: #9c4a33;
-  --blue-color: #9c4a33;
-  --green-gray-color: rgba(22, 121, 64, 0.10);
+  --white-color: #ffffff;
+  --light-blue-color: #1e56a0;
+  --blue-color: #2563eb;
+  --green-gray-color: rgba(15, 118, 110, 0.10);
 }
 
 /* ==========================================================================
@@ -239,9 +239,9 @@ html.mat-winter td,
 html.mat-winter th,
 html.mat-winter select,
 html.mat-winter option,
-html.mat-winter input:not([data-mat-calc] *):not([data-mat-cheat] *),
-html.mat-winter textarea:not([data-mat-calc] *):not([data-mat-cheat] *),
-html.mat-winter button:not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-draw] *) {
+html.mat-winter input:not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *),
+html.mat-winter textarea:not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *),
+html.mat-winter button:not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-draw] *):not([data-mat-gem] *) {
   font-family: var(--mw-font-ui) !important;
   color: var(--mw-text);
 }
@@ -309,7 +309,7 @@ html.mat-winter #wrap {
    ========================================================================== */
 
 /* Полноширинная подложка главной шапки (first-of-type, т.к. canvas bgCanvas стоит первым ребёнком body) */
-html.mat-winter body > div:first-of-type:not(#wrap):not([data-mat-draw]):not([data-mat-cheat]):not([data-mat-calc]):not(#mat-badge):not(#mat-winter-bg):not(#mat-winter-fg),
+html.mat-winter body > div:first-of-type:not(#wrap):not([data-mat-draw]):not([data-mat-cheat]):not([data-mat-calc]):not([data-mat-gem]):not(#mat-badge):not(#mat-winter-scene):not(#mat-winter-bg):not(#mat-winter-fg),
 html.mat-winter [data-mat-w="topbar-bg"] {
   z-index: 20 !important;
   background: var(--mw-nav-bg) !important;
@@ -319,7 +319,7 @@ html.mat-winter [data-mat-w="topbar-bg"] {
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16) !important;
   overflow: visible !important;
 }
-html.mat-winter body > div:first-of-type:not(#wrap):not([data-mat-draw]):not([data-mat-cheat]):not([data-mat-calc]):not(#mat-badge):not(#mat-winter-bg):not(#mat-winter-fg)::after,
+html.mat-winter body > div:first-of-type:not(#wrap):not([data-mat-draw]):not([data-mat-cheat]):not([data-mat-calc]):not([data-mat-gem]):not(#mat-badge):not(#mat-winter-scene):not(#mat-winter-bg):not(#mat-winter-fg)::after,
 html.mat-winter [data-mat-w="topbar-bg"]::after {
   content: "";
   position: absolute;
@@ -753,7 +753,7 @@ html.mat-winter div.unit::after {
   z-index: 4;
   background:
     radial-gradient(280px circle at var(--mx, -999px) var(--my, -999px), var(--mw-spot-border), transparent 64%),
-    linear-gradient(180deg, rgba(255, 244, 234, 0.14) 0%, transparent 40%);
+    linear-gradient(180deg, rgba(205, 232, 254, 0.16) 0%, transparent 40%);
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
@@ -993,10 +993,10 @@ html.mat-winter img[src*="green-checkmark.png"] {
   vertical-align: -3px;
 }
 html.mat-winter[data-mat-winter="dark"] img[src*="unlocked.png"] {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f0a886' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2.5' fill='%23f0a886' fill-opacity='0.14'/%3E%3Cpath d='M8 11V7.5a4 4 0 0 1 7.6-1.7'/%3E%3Ccircle cx='12' cy='16' r='1.3' fill='%23f0a886' stroke='none'/%3E%3C/svg%3E") !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237dd3fc' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2.5' fill='%237dd3fc' fill-opacity='0.14'/%3E%3Cpath d='M8 11V7.5a4 4 0 0 1 7.6-1.7'/%3E%3Ccircle cx='12' cy='16' r='1.3' fill='%237dd3fc' stroke='none'/%3E%3C/svg%3E") !important;
 }
 html.mat-winter[data-mat-winter="light"] img[src*="unlocked.png"] {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239c4a33' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2.5' fill='%239c4a33' fill-opacity='0.10'/%3E%3Cpath d='M8 11V7.5a4 4 0 0 1 7.6-1.7'/%3E%3Ccircle cx='12' cy='16' r='1.3' fill='%239c4a33' stroke='none'/%3E%3C/svg%3E") !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231e56a0' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2.5' fill='%231e56a0' fill-opacity='0.10'/%3E%3Cpath d='M8 11V7.5a4 4 0 0 1 7.6-1.7'/%3E%3Ccircle cx='12' cy='16' r='1.3' fill='%231e56a0' stroke='none'/%3E%3C/svg%3E") !important;
 }
 html.mat-winter[data-mat-winter="dark"] img[src*="locked.png"]:not([src*="unlocked.png"]) {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238c8c8c' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2.5' fill='%23ffffff' fill-opacity='0.05'/%3E%3Cpath d='M8 11V7.5a4 4 0 0 1 8 0V11'/%3E%3Ccircle cx='12' cy='16' r='1.3' fill='%238c8c8c' stroke='none'/%3E%3C/svg%3E") !important;
@@ -1709,9 +1709,9 @@ html.mat-winter div#i190 {
 html.mat-winter div#i190:hover { opacity: 0.90 !important; transform: translateY(-1px) scale(1.025); }
 html.mat-winter div#i190 * { color: #ffffff !important; }
 
-/* Поля ввода (строго исключаем калькулятор и XP-попап шпоры!) */
-html.mat-winter input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="range"]):not([data-mat-calc] *):not([data-mat-cheat] *),
-html.mat-winter textarea:not([data-mat-calc] *):not([data-mat-cheat] *),
+/* Поля ввода (строго исключаем калькулятор, Gemini-портал и XP-попап шпоры!) */
+html.mat-winter input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="range"]):not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *),
+html.mat-winter textarea:not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *),
 html.mat-winter select,
 html.mat-winter div.selectListFrame {
   background: var(--mw-surface-inset) !important;
@@ -1721,8 +1721,8 @@ html.mat-winter div.selectListFrame {
   outline: none !important;
   transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
-html.mat-winter input:not([type="checkbox"]):not([type="radio"]):not([data-mat-calc] *):not([data-mat-cheat] *):focus,
-html.mat-winter textarea:not([data-mat-calc] *):not([data-mat-cheat] *):focus,
+html.mat-winter input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *):focus,
+html.mat-winter textarea:not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *):focus,
 html.mat-winter select:focus {
   border-color: var(--mw-border-focus) !important;
   box-shadow: 0 0 0 3px var(--mw-tint-bg) !important;
@@ -2113,11 +2113,261 @@ html.mat-winter #mat-badge.mat-err {
 html.mat-winter #mat-badge .mat-prov { border-left-color: var(--mw-border) !important; }
 html.mat-winter #mat-badge > span:hover { background: var(--mw-hover-row) !important; }
 
+/* ==========================================================================
+   АНИМИРОВАННАЯ СЕВЕРНАЯ ЗИМНЯЯ SVG-СЦЕНА (120 ГЦ GPU-ONLY, 0% СИНЕВЫ)
+   ========================================================================== */
+
+#mat-winter-scene {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -2; /* Над градиентом html::before (-2 в предке), строго ПОД задней метелью #mat-winter-bg (-1) и #wrap */
+  overflow: hidden;
+  contain: strict;
+  pointer-events: none !important;
+  user-select: none;
+  opacity: 0.95;
+  transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1), transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+#mat-winter-scene * { pointer-events: none !important; }
+
+#mat-winter-scene .mws-stage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Заголовки шагов урока («Введение», «Пример», «Вопрос» и кнопка «?»): мгновенно контрастные с 0-й мс, без наведения! */
+html.mat-winter div.step .c884,
+html.mat-winter div.step .c886,
+html.mat-winter div.step .stepType,
+html.mat-winter div.step .c456,
+html.mat-winter div.step .stepHeader,
+html.mat-winter div.step .stepName,
+html.mat-winter div.tutorial > div:first-child,
+html.mat-winter div.tutorial > div:first-child * {
+  color: var(--mw-text-strong) !important;
+}
+html.mat-winter div.step .c456 {
+  color: var(--mw-text-secondary) !important;
+}
+html.mat-winter div.step .c456:hover {
+  color: var(--mw-text-strong) !important;
+}
+/* Попап помощи «?» (#i473 / #helpMenu-reportError): русский текст больше не вылезает за правую рамку */
+html.mat-winter #i473 {
+  width: auto !important;
+  min-width: 260px !important;
+  max-width: min(360px, 90vw) !important;
+  overflow: hidden !important;
+}
+html.mat-winter #i474,
+html.mat-winter #helpMenu-reportError,
+html.mat-winter .c457 {
+  width: auto !important;
+  white-space: normal !important;
+  box-sizing: border-box !important;
+  line-height: 1.35 !important;
+}
+
+/* Мягкий защитный градиент слева в зоне прозрачной шпаргалки #mat-cheat-panel (KaTeX без подложки) */
+#mat-winter-scene .mws-cheat-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(7, 11, 18, 0.54) 0%, rgba(7, 11, 18, 0.20) 20%, transparent 36%);
+}
+html.mat-winter[data-mat-winter="light"] #mat-winter-scene .mws-cheat-scrim {
+  background: linear-gradient(90deg, rgba(238, 244, 250, 0.80) 0%, rgba(238, 244, 250, 0.40) 20%, transparent 38%);
+}
+
+/* Ледяное северное сияние (HTML multi-stop gradients, 0% SVG <filter>, 120 Гц Compositor) */
+#mat-winter-scene .mws-aurora {
+  position: absolute;
+  top: -12%;
+  left: -14%;
+  width: 128%;
+  height: 52%;
+  will-change: transform, opacity;
+}
+#mat-winter-scene .mws-aurora-a {
+  background:
+    radial-gradient(48% 52% at 32% 38%, rgba(56, 189, 248, 0.20) 0%, rgba(56, 189, 248, 0.05) 48%, transparent 74%),
+    radial-gradient(44% 48% at 74% 32%, rgba(125, 211, 252, 0.18) 0%, rgba(147, 197, 253, 0.04) 50%, transparent 74%);
+  animation: mws-aurora-a 23s ease-in-out -4s infinite;
+}
+#mat-winter-scene .mws-aurora-b {
+  background:
+    radial-gradient(50% 42% at 62% 24%, rgba(224, 242, 254, 0.11) 0%, transparent 70%),
+    radial-gradient(38% 44% at 84% 26%, rgba(125, 211, 252, 0.14) 0%, transparent 70%);
+  animation: mws-aurora-b 31s ease-in-out -13s infinite;
+}
+html.mat-winter[data-mat-winter="light"] #mat-winter-scene .mws-aurora-a {
+  background: radial-gradient(52% 52% at 78% 22%, rgba(255, 255, 255, 0.78) 0%, rgba(214, 234, 252, 0.34) 52%, transparent 74%);
+  opacity: 0.78;
+}
+html.mat-winter[data-mat-winter="light"] #mat-winter-scene .mws-aurora-b { display: none; }
+
+@keyframes mws-aurora-a {
+  0%, 100% { opacity: 0.48; transform: translate3d(-2.4%, 0%, 0) scaleX(1.00); }
+  50%      { opacity: 0.88; transform: translate3d(2.6%, 1.6%, 0) scaleX(1.06); }
+}
+@keyframes mws-aurora-b {
+  0%, 100% { opacity: 0.68; transform: translate3d(2.2%, 0.8%, 0) scaleX(1.04); }
+  50%      { opacity: 0.30; transform: translate3d(-2.2%, -0.8%, 0) scaleX(0.98); }
+}
+
+/* Бесшовный дрейф морозной дымки / позёмки справа-налево (в такт gust < 0) */
+#mat-winter-scene .mws-mist {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 200%;
+  will-change: transform;
+}
+#mat-winter-scene .mws-mist-far {
+  height: 30vh;
+  opacity: 0.26;
+  background-size: 50% 100%;
+  background-repeat: repeat-x;
+  background-image:
+    radial-gradient(38% 68% at 22% 88%, rgba(205, 232, 254, 0.28) 0%, transparent 72%),
+    radial-gradient(44% 60% at 72% 92%, rgba(224, 242, 254, 0.22) 0%, transparent 74%);
+  animation: mws-mist-drift 48s linear infinite;
+}
+#mat-winter-scene .mws-mist-near {
+  height: 17vh;
+  opacity: 0.30;
+  background-size: 50% 100%;
+  background-repeat: repeat-x;
+  background-image:
+    radial-gradient(34% 72% at 18% 96%, rgba(232, 246, 255, 0.34) 0%, transparent 70%),
+    radial-gradient(40% 62% at 66% 94%, rgba(125, 211, 252, 0.18) 0%, transparent 72%);
+  animation: mws-mist-drift 23s linear -7s infinite;
+}
+html.mat-winter[data-mat-winter="light"] #mat-winter-scene .mws-mist-far {
+  opacity: 0.44;
+  background-image:
+    radial-gradient(38% 68% at 22% 88%, rgba(255, 255, 255, 0.85) 0%, transparent 72%),
+    radial-gradient(44% 60% at 72% 92%, rgba(236, 246, 255, 0.74) 0%, transparent 74%);
+}
+html.mat-winter[data-mat-winter="light"] #mat-winter-scene .mws-mist-near {
+  opacity: 0.48;
+  background-image:
+    radial-gradient(34% 72% at 18% 96%, rgba(255, 255, 255, 0.90) 0%, transparent 70%),
+    radial-gradient(40% 62% at 66% 94%, rgba(224, 240, 254, 0.72) 0%, transparent 72%);
+}
+@keyframes mws-mist-drift {
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(-50%, 0, 0); }
+}
+
+/* Асимметричное покачивание елей влево (в такт порывам ветра gust < 0 в winter.js) */
+#mat-winter-scene .mws-mid-sway {
+  transform-box: view-box;
+  transform-origin: 960px 1080px;
+  will-change: transform;
+}
+#mat-winter-scene .mws-mid-a { animation: mws-sway-mid-a 8.3s cubic-bezier(0.37, 0, 0.63, 1) -1.2s infinite; }
+#mat-winter-scene .mws-mid-b { animation: mws-sway-mid-b 11.1s cubic-bezier(0.37, 0, 0.63, 1) -5.4s infinite; }
+
+@keyframes mws-sway-mid-a {
+  0%, 100% { transform: skewX(-0.30deg); }
+  28%      { transform: skewX(-1.10deg); }
+  56%      { transform: skewX(-0.08deg); }
+  78%      { transform: skewX(-0.82deg); }
+  92%      { transform: skewX(0.16deg);  }
+}
+@keyframes mws-sway-mid-b {
+  0%, 100% { transform: skewX(-0.18deg); }
+  34%      { transform: skewX(-0.92deg); }
+  64%      { transform: skewX(0.14deg);  }
+  84%      { transform: skewX(-0.68deg); }
+}
+
+#mat-winter-scene .mws-tree-sway {
+  transform-box: view-box;
+  transform-origin: var(--mws-ox, 960px) var(--mws-oy, 1080px);
+  will-change: transform;
+}
+#mat-winter-scene .mws-sway-1 { animation: mws-sway-near-a 6.7s cubic-bezier(0.37, 0, 0.63, 1) -0.8s infinite; }
+#mat-winter-scene .mws-sway-2 { animation: mws-sway-near-b 7.9s cubic-bezier(0.37, 0, 0.63, 1) -3.1s infinite; }
+#mat-winter-scene .mws-sway-3 { animation: mws-sway-near-a 9.7s cubic-bezier(0.37, 0, 0.63, 1) -5.9s infinite; }
+#mat-winter-scene .mws-sway-4 { animation: mws-sway-near-b 10.7s cubic-bezier(0.37, 0, 0.63, 1) -2.2s infinite; }
+
+@keyframes mws-sway-near-a {
+  0%, 100% { transform: rotate(-0.45deg); }
+  26%      { transform: rotate(-2.10deg); }
+  52%      { transform: rotate(-0.12deg); }
+  74%      { transform: rotate(-1.55deg); }
+  90%      { transform: rotate(0.30deg);  }
+}
+@keyframes mws-sway-near-b {
+  0%, 100% { transform: rotate(-0.30deg); }
+  32%      { transform: rotate(-1.50deg); }
+  64%      { transform: rotate(0.24deg);  }
+  84%      { transform: rotate(-1.05deg); }
+}
+
+/* Мерцание 4 фазовых групп кристальных звёзд (4 GPU-слоя на все звёзды) */
+#mat-winter-scene .mws-stars { will-change: opacity; }
+#mat-winter-scene .mws-stars-1 { animation: mws-twinkle-a 4.3s ease-in-out -0.6s infinite; }
+#mat-winter-scene .mws-stars-2 { animation: mws-twinkle-b 5.9s ease-in-out -2.3s infinite; }
+#mat-winter-scene .mws-stars-3 { animation: mws-twinkle-a 7.3s ease-in-out -4.1s infinite; }
+#mat-winter-scene .mws-stars-4 { animation: mws-twinkle-b 9.1s ease-in-out -1.5s infinite; }
+
+@keyframes mws-twinkle-a {
+  0%, 100% { opacity: 0.34; }
+  45%      { opacity: 0.90; }
+  72%      { opacity: 0.48; }
+}
+@keyframes mws-twinkle-b {
+  0%, 100% { opacity: 0.82; }
+  38%      { opacity: 0.26; }
+  68%      { opacity: 0.66; }
+}
+
+/* Режимы по маршрутам: /progress спокойнее, /tasks (фокус) — тихий морозный силуэт без отвлечения */
+html.mat-winter[data-mat-w-scene="progress"] #mat-winter-scene { opacity: 0.78; }
+html.mat-winter[data-mat-w-scene="progress"] #mat-winter-scene .mws-aurora { opacity: 0.42; }
+
+html.mat-winter.mat-winter-focus #mat-winter-scene { opacity: 0.34; }
+html.mat-winter.mat-winter-focus #mat-winter-scene .mws-aurora,
+html.mat-winter.mat-winter-focus #mat-winter-scene .mws-mist-near,
+html.mat-winter.mat-winter-focus #mat-winter-scene .mws-stars {
+  opacity: 0;
+  animation-play-state: paused !important;
+}
+html.mat-winter.mat-winter-focus #mat-winter-scene .mws-tree-sway,
+html.mat-winter.mat-winter-focus #mat-winter-scene .mws-mid-sway,
+html.mat-winter.mat-winter-focus #mat-winter-scene .mws-mist-far {
+  animation-play-state: paused !important;
+}
+
+/* Узкие окна: чуть приглушаем боковые кулисы */
+@media (max-width: 1180px) {
+  #mat-winter-scene { opacity: 0.58; }
+}
+
+/* Пауза при скрытой вкладке */
+html.mat-winter-paused #mat-winter-scene * {
+  animation-play-state: paused !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html.mat-winter *,
   html.mat-winter *::before,
   html.mat-winter *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+  #mat-winter-scene,
+  #mat-winter-scene * {
+    animation: none !important;
+    transition: none !important;
+    will-change: auto !important;
+    transform: none !important;
   }
 }

@@ -10,7 +10,7 @@
     'mjx-container', '.mjpage', '.MathJax', '.MathJax_Preview', '.katex', 'svg', 'math', 'img', 'canvas',
     'script', 'style', 'code', 'pre', 'textarea', 'input', 'select', 'iframe',
     '.mq-editable-field', '.mq-math-mode', '[contenteditable=""]', '[contenteditable="true"]',
-    '.ace_editor', '.notranslate', '#mat-badge', '#mat-winter-bg', '#mat-winter-fg',
+    '.ace_editor', '.notranslate', '#mat-badge', '#mat-winter-scene', '#mat-winter-bg', '#mat-winter-fg',
     '#mat-cheat-ui', '#mat-calc-ui', '#mat-gem-ui', '[data-mat-cheat]', '[data-mat-draw]', '[data-mat-calc]', '[data-mat-gem]',
     // шапка сайта, меню курсов и диалоги целей — не учебный текст
     '#topBarContainer', '[class^="coursesMenu"]', '[class^="xpGoalsDialog"]',
@@ -21,7 +21,7 @@
       '.mat-art-head', '#infobox', '#mat-nav', '#mat-nav-btn',
     ] : []),
   ].join(',');
-  const IGNORE_MUT = '#mat-badge, [data-mat-draw], [data-mat-cheat], [data-mat-calc], [data-mat-gem], #mat-calc-ui, #mat-gem-ui, #mat-winter-bg, #mat-winter-fg';
+  const IGNORE_MUT = '#mat-badge, [data-mat-draw], [data-mat-cheat], [data-mat-calc], [data-mat-gem], #mat-calc-ui, #mat-gem-ui, #mat-winter-scene, #mat-winter-bg, #mat-winter-fg';
   const BATCH_UNITS = 12, BATCH_CHARS = 1800, VIEW_UNITS = 3, VIEW_CHARS = 500, CONCURRENCY = 8;
 
   const done = new WeakMap();   // unit -> {src, tr, nodes, orig, origKids, text}

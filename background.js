@@ -144,7 +144,13 @@ async function explain(ids, cacheOnly = false) {
   return out;
 }
 
-function handle(msg) {
+function handle(msg, sender) {
+  if (msg?.type === 'captureTab') {
+    const winId = sender?.tab?.windowId;
+    if (winId == null) return Promise.resolve({ ok: false, error: 'Нет окна вкладки' });
+    return api.tabs.captureVisibleTab(winId, { format: 'png' })
+      .then((dataUrl) => ({ ok: true, dataUrl }), (e) => ({ ok: false, error: String(e.message || e) }));
+  }
   if (msg?.type === 'explain') {
     return explain(msg.ids, !!msg.cacheOnly).then((t) => ({ ok: true, t }), (e) => ({ ok: false, error: String(e.message || e) }));
   }
@@ -172,7 +178,7 @@ function handle(msg) {
 
 // Chrome не принимает Promise из обработчика, поэтому отвечаем через sendResponse.
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  const r = handle(msg);
+  const r = handle(msg, sender);
   if (r && typeof r.then === 'function') { r.then(sendResponse, (e) => sendResponse({ ok: false, error: String(e) })); return true; }
 });
 

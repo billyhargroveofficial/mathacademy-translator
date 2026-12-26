@@ -847,7 +847,7 @@
   ].join(',');
 
   const EDITABLE_CHILD_SEL =
-    '.mq-editable-field, .mq-textarea, input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), textarea, [contenteditable="true"], [contenteditable=""]';
+    '.mq-editable-field, .mq-textarea, input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([data-mat-gem] *):not([data-mat-calc] *):not([data-mat-cheat] *), textarea:not([data-mat-gem] *):not([data-mat-calc] *), [contenteditable="true"]:not([data-mat-gem] *), [contenteditable=""]:not([data-mat-gem] *)';
 
   function isInsideAnswerInputBox(el, clientX, clientY) {
     // 1. Поднимаемся до 4 уровней от элемента под курсором: если это компактная рамка/квадратик вокруг поля ответа MathAcademy —

@@ -12,7 +12,7 @@
   const root = document.documentElement;
   const SEL = '[style*="color"]';
   const MATH_SEL = 'mjx-container, .MathJax, .katex, .mq-math-mode, .mq-editable-field, math';
-  const UI_SKIP = '#mat-badge, [data-mat-draw], [data-mat-cheat], [data-mat-calc]';
+  const UI_SKIP = '#mat-badge, [data-mat-draw], [data-mat-cheat], [data-mat-calc], [data-mat-gem], #mat-winter-scene';
   const touched = new Set();
 
   const mode = () =>
