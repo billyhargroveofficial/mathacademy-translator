@@ -161,7 +161,7 @@ html.mat-winter[data-mat-winter="light"] {
   /* XP-бар — зимний сапфир -> ледяной голубой */
   --mw-bar-fill: linear-gradient(90deg, #1d4ed8 0%, #3b82f6 56%, #7dd3fc 100%);
   --mw-bar-vert: linear-gradient(180deg, #1d4ed8 0%, #3b82f6 54%, #7dd3fc 100%);
-  --mw-bar-glow: 0 2px 12px rgba(30, 86, 160, 0.24);
+  --mw-bar-glow: none;
 
   /* 6-ступенчатая ледяная шкала мастерства */
   --mw-m6: #1e40af;
@@ -848,11 +848,11 @@ html.mat-winter #overallXPFrame > div:last-child {
 
 html.mat-winter #dailyGoalProgressBarFrame {
   background: var(--mw-surface-inset) !important;
-  border: 1px solid var(--mw-border) !important;
+  border: 1px solid var(--mw-border-soft) !important;
   border-radius: 9999px !important;
   overflow: hidden !important;
   padding: 2px !important;
-  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.25) !important;
+  box-shadow: none !important;
 }
 html.mat-winter #dailyGoalProgressBarFrame > div {
   background: var(--mw-bar-fill) !important;
