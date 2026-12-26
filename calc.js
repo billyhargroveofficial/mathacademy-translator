@@ -625,13 +625,23 @@
     { lbl: '=', act: 'enter', cls: 'eq' },
   ];
 
+  let savedCaret = null;
+  function isAndroidApp() { return !!window.__matAndroidInk; }
+  function focusInputDesktop() {
+    if (!isAndroidApp()) input.focus();
+  }
+
   function insertText(str) {
-    const start = input.selectionStart ?? input.value.length;
-    const end = input.selectionEnd ?? input.value.length;
+    const useCaret = document.activeElement === input || savedCaret === null;
+    const start = useCaret ? (input.selectionStart ?? input.value.length) : Math.min(savedCaret, input.value.length);
+    const end = useCaret ? (input.selectionEnd ?? input.value.length) : start;
     input.value = input.value.slice(0, start) + str + input.value.slice(end);
     const caret = start + str.length;
-    input.focus();
-    try { input.setSelectionRange(caret, caret); } catch {}
+    savedCaret = caret;
+    if (!isAndroidApp() || document.activeElement === input) {
+      input.focus();
+      try { input.setSelectionRange(caret, caret); } catch {}
+    }
     evaluateAndRender();
   }
 
@@ -642,25 +652,33 @@
     b.textContent = k.lbl;
     b.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
-      e.preventDefault(); // Не теряем фокус с input
+      e.preventDefault(); // Не теряем фокус с input (и не вызываем лишнюю системную клавиатуру)
     });
     b.addEventListener('click', (e) => {
       e.stopPropagation();
       if (k.act === 'clear') {
         input.value = '';
-        input.focus();
+        savedCaret = 0;
+        focusInputDesktop();
         evaluateAndRender();
       } else if (k.act === 'back') {
-        const s = input.selectionStart ?? input.value.length;
-        const en = input.selectionEnd ?? input.value.length;
+        const useCaret = document.activeElement === input || savedCaret === null;
+        const s = useCaret ? (input.selectionStart ?? input.value.length) : Math.min(savedCaret, input.value.length);
+        const en = useCaret ? (input.selectionEnd ?? input.value.length) : s;
         if (s !== en) {
           input.value = input.value.slice(0, s) + input.value.slice(en);
-          try { input.setSelectionRange(s, s); } catch {}
+          savedCaret = s;
+          if (!isAndroidApp() || document.activeElement === input) {
+            try { input.setSelectionRange(s, s); } catch {}
+          }
         } else if (s > 0) {
           input.value = input.value.slice(0, s - 1) + input.value.slice(s);
-          try { input.setSelectionRange(s - 1, s - 1); } catch {}
+          savedCaret = s - 1;
+          if (!isAndroidApp() || document.activeElement === input) {
+            try { input.setSelectionRange(s - 1, s - 1); } catch {}
+          }
         }
-        input.focus();
+        focusInputDesktop();
         evaluateAndRender();
       } else if (k.act === 'enter') {
         commitCurrent();
@@ -673,7 +691,9 @@
 
   const hint = document.createElement('div');
   hint.className = 'mcalc-hint';
-  hint.innerHTML = '<span>Enter — в историю · клик по ответу — копия</span><span>Alt+⇧K</span>';
+  hint.innerHTML = isAndroidApp()
+    ? '<span>= — в историю · тап по ответу — копия</span><span>стилус / палец</span>'
+    : '<span>Enter — в историю · клик по ответу — копия</span><span>Alt+⇧K</span>';
 
   panel.append(head, histEl, display, pad, hint);
   ui.append(panel, toggleBtn);
@@ -697,7 +717,8 @@
       ex.title = 'Вставить выражение';
       ex.addEventListener('click', () => {
         input.value = item.expr;
-        input.focus();
+        savedCaret = input.value.length;
+        focusInputDesktop();
         evaluateAndRender();
       });
       const rs = document.createElement('span');
@@ -764,15 +785,29 @@
     try { localStorage.setItem(HIST_KEY, JSON.stringify(history)); } catch {}
     renderHistory();
     input.value = currentResultText;
-    try { input.setSelectionRange(input.value.length, input.value.length); } catch {}
+    savedCaret = input.value.length;
+    if (!isAndroidApp() || document.activeElement === input) {
+      try { input.setSelectionRange(input.value.length, input.value.length); } catch {}
+    }
     evaluateAndRender();
   }
 
   async function copyValue(el, text) {
     if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
+    let copied = false;
+    if (window.MatNative && typeof window.MatNative.copyToClipboard === 'function') {
+      try {
+        window.MatNative.copyToClipboard(text);
+        copied = true;
+      } catch {}
+    }
+    if (!copied) {
+      try {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      } catch {}
+    }
+    if (!copied) {
       const ta = document.createElement('textarea');
       ta.value = text;
       ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none;';
@@ -795,7 +830,13 @@
     if (currentExactText) copyValue(exactEl, currentExactText);
   });
 
-  input.addEventListener('input', evaluateAndRender);
+  input.addEventListener('input', () => {
+    savedCaret = input.selectionStart ?? input.value.length;
+    evaluateAndRender();
+  });
+  input.addEventListener('blur', () => {
+    savedCaret = input.selectionStart ?? input.value.length;
+  });
   input.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.key === 'Enter') {
@@ -878,7 +919,7 @@
     btnAngle.classList.toggle('active', angleMode === 'DEG');
     try { localStorage.setItem(ANGLE_KEY, angleMode); } catch {}
     evaluateAndRender();
-    input.focus();
+    focusInputDesktop();
   });
   btnPad.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -887,7 +928,7 @@
     panel.classList.toggle('mcalc-compact', !showPad);
     try { localStorage.setItem(PAD_KEY, showPad ? '1' : '0'); } catch {}
     applyPos();
-    input.focus();
+    focusInputDesktop();
   });
 
   addEventListener('keydown', (e) => {
@@ -898,6 +939,7 @@
   }, true);
 
   addEventListener('resize', applyPos, { passive: true });
+  window.visualViewport?.addEventListener('resize', applyPos, { passive: true });
 
   function syncTheme() {
     ui.dataset.theme = isDarkTheme() ? 'dark' : 'light';

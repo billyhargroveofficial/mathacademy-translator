@@ -69,6 +69,9 @@
   let hoverPassThrough = false;
   let lastHoverX = -1;
   let lastHoverY = -1;
+  let hoverRaf = 0;
+  let hoverResetTimer = 0;
+  let cachedSvgRect = null;
 
   let liveRaf = 0;
   let metricsRaf = 0;
@@ -765,8 +768,13 @@
   }
 
   // --- Ввод пером / мышью с живым утолщением от скорости ---
+  function refreshSvgRect() {
+    cachedSvgRect = svgEl.getBoundingClientRect();
+    return cachedSvgRect;
+  }
+
   function docPoint(e) {
-    const r = svgEl.getBoundingClientRect();
+    const r = cachedSvgRect || refreshSvgRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
 
@@ -780,7 +788,7 @@
     return baseWidth * 0.5 * speedMul * pressMul;
   }
 
-  function appendStrokeSample(stroke, e) {
+  function appendStrokeSample(stroke, e, forceFinal = false) {
     const pt = docPoint(e);
     const now = e.timeStamp || performance.now();
     const dt = Math.max(1.5, now - lastRawTime);
@@ -794,9 +802,9 @@
     const pts = stroke.points;
     const prev = pts[pts.length - 1];
     const dist = Math.hypot(pt.x - prev.x, pt.y - prev.y);
-    if (dist < 1.3) return;
+    if (dist < (forceFinal ? 0.35 : 1.1)) return;
 
-    const alpha = 0.70;
+    const alpha = forceFinal ? 1.0 : 0.72;
     const r = computeRadius(stroke.width, smoothVel, e);
     pts.push({
       x: prev.x + (pt.x - prev.x) * alpha,
@@ -810,6 +818,11 @@
     const s = activeStroke;
     activeStroke = null;
     activePointerId = null;
+    cachedSvgRect = null;
+    if (liveRaf) {
+      cancelAnimationFrame(liveRaf);
+      liveRaf = 0;
+    }
     livePath.removeAttribute('d');
 
     const maxR = s.points.reduce((m, p) => Math.max(m, p.r), s.width);
@@ -890,12 +903,11 @@
       if (isInsideAnswerInputBox(el, clientX, clientY)) return true;
 
       const cur = getComputedStyle(el).cursor;
-      if (cur === 'pointer' || cur === 'text') {
+      if (cur === 'pointer') {
         const r = el.getBoundingClientRect();
         const area = r.width * r.height;
         const vpArea = (document.documentElement.clientWidth || 1200) * (document.documentElement.clientHeight || 800);
-        if (cur === 'pointer' && area < vpArea * 0.7) return true;
-        if (cur === 'text' && r.width <= 680 && r.height <= 200) return true;
+        if (area < vpArea * 0.7) return true;
       }
       return false;
     }
@@ -909,43 +921,54 @@
   }
 
   function updateHoverPassThrough(clientX, clientY) {
-    if (!visible || tool === 'cursor' || activePointerId !== null || dragBar) {
+    if (!visible || tool === 'cursor' || activePointerId !== null || activeStroke || isErasing || dragBar) {
       setHoverPassThrough(false);
       return;
     }
     setHoverPassThrough(isInteractiveUnderPoint(clientX, clientY));
   }
 
-  document.addEventListener('pointermove', (e) => {
-    lastHoverX = e.clientX;
-    lastHoverY = e.clientY;
-    if (!visible || tool === 'cursor' || activePointerId !== null || dragBar) return;
-    if (e.buttons !== 0) return;
-    updateHoverPassThrough(e.clientX, e.clientY);
-  }, { passive: true, capture: true });
+  function scheduleHoverCheck() {
+    if (hoverRaf) return;
+    hoverRaf = requestAnimationFrame(() => {
+      hoverRaf = 0;
+      if (lastHoverX >= 0) updateHoverPassThrough(lastHoverX, lastHoverY);
+    });
+  }
 
-  document.addEventListener('pointerup', (e) => {
-    if (!visible || tool === 'cursor' || activePointerId !== null) return;
-    lastHoverX = e.clientX;
-    lastHoverY = e.clientY;
-    setTimeout(() => updateHoverPassThrough(lastHoverX, lastHoverY), 60);
-  }, { passive: true, capture: true });
+  function scheduleDelayedHoverCheck(delayMs) {
+    clearTimeout(hoverResetTimer);
+    hoverResetTimer = setTimeout(() => {
+      hoverResetTimer = 0;
+      if (activePointerId === null && !activeStroke && !isErasing && lastHoverX >= 0) {
+        updateHoverPassThrough(lastHoverX, lastHoverY);
+      }
+    }, delayMs);
+  }
 
-  document.addEventListener('click', () => {
-    if (!visible || tool === 'cursor' || activePointerId !== null) return;
-    setTimeout(() => updateHoverPassThrough(lastHoverX, lastHoverY), 100);
-  }, { passive: true, capture: true });
-
-  hitLayer.addEventListener('pointerdown', (e) => {
-    if (!visible || tool === 'cursor') return;
-    if (e.button !== 0) return;
-    if (isInteractiveUnderPoint(e.clientX, e.clientY)) {
-      setHoverPassThrough(true);
-      return;
+  function beginDrawPointer(e) {
+    // Если предыдущий быстрый штрих не успел получить pointerup (например, новый pointerId у пера),
+    // обязательно сохраняем его вместо перезаписи!
+    if (activeStroke) finishActiveStroke();
+    if (isErasing) {
+      isErasing = false;
+      lastErasePt = null;
+      if (eraseChanged && eraseSnapshot) {
+        pushUndo(eraseSnapshot);
+        saveStrokes();
+      }
+      eraseSnapshot = null;
+      eraseChanged = false;
     }
+
+    clearTimeout(hoverResetTimer);
+    hoverResetTimer = 0;
+    setHoverPassThrough(false);
+
     e.preventDefault();
     activePointerId = e.pointerId;
     try { hitLayer.setPointerCapture(e.pointerId); } catch {}
+    refreshSvgRect();
 
     const pt = docPoint(e);
     if (tool === 'eraser') {
@@ -974,9 +997,9 @@
       el: null,
     };
     scheduleRenderLive();
-  });
+  }
 
-  hitLayer.addEventListener('pointermove', (e) => {
+  function handleActivePointerMove(e) {
     if (activePointerId !== e.pointerId) return;
     e.preventDefault();
 
@@ -995,47 +1018,137 @@
     if (!activeStroke) return;
     for (const ce of list) appendStrokeSample(activeStroke, ce);
     scheduleRenderLive();
-  });
+  }
 
   function endPointer(e) {
     if (activePointerId !== e.pointerId) return;
-    try { hitLayer.releasePointerCapture(e.pointerId); } catch {}
+    const pid = e.pointerId;
     if (isErasing) {
+      const pt = docPoint(e);
+      eraseAlong(lastErasePt || pt, pt);
       isErasing = false;
       lastErasePt = null;
+      cachedSvgRect = null;
+      activePointerId = null;
       if (eraseChanged && eraseSnapshot) {
         pushUndo(eraseSnapshot);
         saveStrokes();
       }
       eraseSnapshot = null;
-      activePointerId = null;
+      eraseChanged = false;
+      try { hitLayer.releasePointerCapture(pid); } catch {}
       return;
     }
+    if (activeStroke) {
+      // Не теряем финальную точку короткого/быстрого штриха, если pointerup пришёл сразу после pointerdown!
+      const evs = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
+      for (const ce of evs) appendStrokeSample(activeStroke, ce);
+      appendStrokeSample(activeStroke, e, true);
+    }
     finishActiveStroke();
+    try { hitLayer.releasePointerCapture(pid); } catch {}
   }
 
-  function cancelPointer(e) {
+  function handleLostOrCancel(e) {
     if (activePointerId !== e.pointerId) return;
-    try { hitLayer.releasePointerCapture(e.pointerId); } catch {}
-    activePointerId = null;
+    const pid = e.pointerId;
     if (isErasing) {
       isErasing = false;
       lastErasePt = null;
+      cachedSvgRect = null;
+      activePointerId = null;
       if (eraseChanged && eraseSnapshot) {
-        strokes = eraseSnapshot;
-        rebuildAllSVG();
+        pushUndo(eraseSnapshot);
+        saveStrokes();
       }
       eraseSnapshot = null;
       eraseChanged = false;
+      try { hitLayer.releasePointerCapture(pid); } catch {}
       return;
     }
-    activeStroke = null;
-    livePath.removeAttribute('d');
+    // Критично для быстрого письма в Chrome (перо/трекпад/мышь):
+    // lostpointercapture и pointercancel при быстром штрихе НЕ должны стирать уже нарисованный штрих!
+    // Отменяем только случайный 1-точечный тач-скролл пальцем; перо, мышь и любой штрих >= 2 точек всегда коммитим.
+    if (activeStroke) {
+      const isTouchCancel = e.type === 'pointercancel' && e.pointerType === 'touch' && activeStroke.points.length < 2;
+      if (isTouchCancel) {
+        activeStroke = null;
+        activePointerId = null;
+        cachedSvgRect = null;
+        if (liveRaf) {
+          cancelAnimationFrame(liveRaf);
+          liveRaf = 0;
+        }
+        livePath.removeAttribute('d');
+      } else {
+        finishActiveStroke();
+      }
+    } else {
+      activePointerId = null;
+      cachedSvgRect = null;
+    }
+    try { hitLayer.releasePointerCapture(pid); } catch {}
   }
 
-  hitLayer.addEventListener('pointerup', endPointer);
-  hitLayer.addEventListener('pointercancel', cancelPointer);
-  hitLayer.addEventListener('lostpointercapture', cancelPointer);
+  // Глобальный capture-перехват: гарантирует, что при быстром переносе пера из зоны кнопки/поля ответа
+  // (когда hitLayer ещё был в mat-draw-passthrough без промежуточного pointermove) штрих ВСЁ РАВНО начнётся!
+  window.addEventListener('pointerdown', (e) => {
+    if (isAndroidNativeInk() || !visible || tool === 'cursor' || dragBar) return;
+    if (e.button !== 0) return;
+    if (e.target && (e.target === uiLayer || uiLayer.contains(e.target))) return;
+    if (e.target === hitLayer) return; // обработает hitLayer.pointerdown ниже
+    if (isInteractiveUnderPoint(e.clientX, e.clientY)) {
+      setHoverPassThrough(true);
+      return;
+    }
+    beginDrawPointer(e);
+  }, { capture: true });
+
+  hitLayer.addEventListener('pointerdown', (e) => {
+    if (isAndroidNativeInk() || !visible || tool === 'cursor') return;
+    if (e.button !== 0) return;
+    if (isInteractiveUnderPoint(e.clientX, e.clientY)) {
+      setHoverPassThrough(true);
+      return;
+    }
+    beginDrawPointer(e);
+  });
+
+  // Слушаем move/up/cancel на window в capture-фазе, чтобы штрих не рвался даже при срыве pointerCapture!
+  window.addEventListener('pointermove', (e) => {
+    lastHoverX = e.clientX;
+    lastHoverY = e.clientY;
+    if (activePointerId !== null) {
+      handleActivePointerMove(e);
+      return;
+    }
+    if (isAndroidNativeInk() || !visible || tool === 'cursor' || dragBar) return;
+    if (e.buttons !== 0) return;
+    scheduleHoverCheck();
+  }, { capture: true });
+
+  window.addEventListener('pointerup', (e) => {
+    if (activePointerId !== null && activePointerId === e.pointerId) {
+      endPointer(e);
+      lastHoverX = e.clientX;
+      lastHoverY = e.clientY;
+      scheduleDelayedHoverCheck(60);
+      return;
+    }
+    if (isAndroidNativeInk() || !visible || tool === 'cursor' || activePointerId !== null) return;
+    lastHoverX = e.clientX;
+    lastHoverY = e.clientY;
+    scheduleDelayedHoverCheck(60);
+  }, { capture: true });
+
+  window.addEventListener('pointercancel', handleLostOrCancel, { capture: true });
+  hitLayer.addEventListener('lostpointercapture', handleLostOrCancel);
+  hitLayer.addEventListener('dragstart', (e) => e.preventDefault());
+
+  document.addEventListener('click', () => {
+    if (isAndroidNativeInk() || !visible || tool === 'cursor' || activePointerId !== null) return;
+    scheduleDelayedHoverCheck(100);
+  }, { passive: true, capture: true });
 
   // --- Горячие клавиши (EN и RU через e.code) ---
   function isTypingTarget(el) {
@@ -1082,9 +1195,10 @@
 
   // При обычном скролле в светлой теме / с Dark Reader не трогаем вообще ничего (0 px джиттера)!
   addEventListener('scroll', () => {
+    cachedSvgRect = null;
     if (hasMatDarkFilter()) syncDarkFixedFallback();
     if (!isAndroidNativeInk() && visible && tool !== 'cursor' && activePointerId === null && lastHoverX >= 0) {
-      updateHoverPassThrough(lastHoverX, lastHoverY);
+      scheduleHoverCheck();
     }
     scheduleMetricsPush();
   }, { passive: true });

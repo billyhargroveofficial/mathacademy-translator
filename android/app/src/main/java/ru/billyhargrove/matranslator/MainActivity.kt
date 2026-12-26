@@ -2,6 +2,8 @@ package ru.billyhargrove.matranslator
 
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -1013,6 +1015,18 @@ class MainActivity : AppCompatActivity() {
         fun onXpChanged(count: Int, goal: Int) {
             prefs.xpCount = count
             if (goal > 0) prefs.xpGoal = goal
+        }
+
+        @JavascriptInterface
+        fun copyToClipboard(text: String) {
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                try {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("MathAcademy Calc", text))
+                } catch (_: Throwable) {
+                }
+            }
         }
     }
 
