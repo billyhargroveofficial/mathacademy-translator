@@ -896,6 +896,8 @@
       if (el === uiLayer || uiLayer.contains(el)) return false;
       if (el.closest?.('#mat-calc-panel, #mat-calc-toggle')) return true;
       if (el.closest?.('#mat-calc-ui')) continue;
+      if (el.closest?.('#mat-gem-panel, #mat-gem-toggle')) return true;
+      if (el.closest?.('#mat-gem-ui')) continue;
       if (el.closest?.('#mat-cheat-head, #mat-cheat-pill, .mc-sec-head, #mat-xp-box')) return true;
       if (el.closest?.('#mat-cheat-ui')) continue;
 
@@ -1351,6 +1353,8 @@
       if (el.closest?.('#mat-draw-bar')) return true;
       if (el.closest?.('#mat-calc-panel, #mat-calc-toggle')) return true;
       if (el.closest?.('#mat-calc-ui')) continue;
+      if (el.closest?.('#mat-gem-panel, #mat-gem-toggle')) return true;
+      if (el.closest?.('#mat-gem-ui')) continue;
       if (el.closest?.('#mat-cheat-head, #mat-cheat-pill, .mc-sec-head, #mat-xp-box')) return true;
       if (el.closest?.('#mat-cheat-ui')) continue;
       if (el.closest(INTERACTIVE_SEL)) return true;

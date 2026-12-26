@@ -225,3 +225,103 @@ html.mat-article .ltx_tabular, html.mat-article .ltx_table { display: block; max
 /* Прокрутку при вставке перевода держит content.js (keepScroll); родная привязка Chrome/Firefox
    сработала бы второй раз поверх неё. */
 html, body { overflow-anchor: none; }
+
+/* Анимированные скелетоны-шиммеры на время перевода абзацев (0 прыжков высоты, плавное проявление) */
+@keyframes mat-skel-shimmer {
+  0% { background-position: 160% 0; }
+  100% { background-position: -140% 0; }
+}
+@keyframes mat-tr-fadein {
+  0% { opacity: 0.18; }
+  100% { opacity: 1; }
+}
+
+html body .mat-tr-loading {
+  --mat-skel-base: rgba(120, 120, 120, 0.16);
+  --mat-skel-shine: rgba(255, 255, 255, 0.55);
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  text-decoration-color: transparent !important;
+  user-select: none !important;
+}
+html body .mat-tr-loading.mat-tr-rel {
+  position: relative !important;
+}
+html body .mat-tr-loading * {
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  text-decoration-color: transparent !important;
+}
+html body .mat-tr-loading img,
+html body .mat-tr-loading svg,
+html body .mat-tr-loading mjx-container,
+html body .mat-tr-loading .MathJax,
+html body .mat-tr-loading .katex {
+  opacity: 0.12 !important;
+  transition: opacity 180ms ease;
+}
+
+/* Палитры под все темы (0% синевы) */
+html.mat-winter[data-mat-winter="dark"] body .mat-tr-loading,
+html.mat-feed-dark body .mat-tr-loading {
+  --mat-skel-base: rgba(255, 255, 255, 0.085);
+  --mat-skel-shine: rgba(255, 255, 255, 0.24);
+}
+html.mat-winter[data-mat-winter="light"] body .mat-tr-loading {
+  --mat-skel-base: rgba(18, 18, 18, 0.085);
+  --mat-skel-shine: rgba(255, 255, 255, 0.80);
+}
+html.mat-dark:not(.mat-winter) body .mat-tr-loading {
+  --mat-skel-base: rgba(0, 0, 0, 0.11);
+  --mat-skel-shine: rgba(255, 255, 255, 0.62);
+}
+
+/* Многострочные морозные полоски: шиммер маскируется строго внутри полосок, промежутки чистые */
+html body .mat-tr-loading::after {
+  content: "" !important;
+  position: absolute !important;
+  inset: var(--mat-pt, 2px) var(--mat-pr, 0px) var(--mat-pb, 2px) var(--mat-pl, 0px) !important;
+  border-radius: 6px !important;
+  pointer-events: none !important;
+  z-index: 2 !important;
+  background-color: var(--mat-skel-base) !important;
+  background-image: linear-gradient(90deg, transparent 0%, var(--mat-skel-shine) 45%, transparent 90%) !important;
+  background-size: 210% 100% !important;
+  background-repeat: no-repeat !important;
+  -webkit-mask-image: repeating-linear-gradient(
+    to bottom,
+    #000 0,
+    #000 var(--mat-bar, 0.64em),
+    transparent var(--mat-bar, 0.64em),
+    transparent var(--mat-lh, 1.45em)
+  );
+  mask-image: repeating-linear-gradient(
+    to bottom,
+    #000 0,
+    #000 var(--mat-bar, 0.64em),
+    transparent var(--mat-bar, 0.64em),
+    transparent var(--mat-lh, 1.45em)
+  );
+  animation: mat-skel-shimmer 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite !important;
+}
+
+/* Однострочный блок: одна аккуратная pill-полоска */
+html body .mat-tr-loading.mat-tr-1line::after {
+  -webkit-mask-image: none;
+  mask-image: none;
+  top: calc(var(--mat-pt, 0px) + 0.18em) !important;
+  bottom: calc(var(--mat-pb, 0px) + 0.18em) !important;
+  border-radius: 6px !important;
+}
+
+/* Плавное проявление (120 Гц compositor-only, без белой вспышки в классической dark) */
+.mat-tr-reveal {
+  animation: mat-tr-fadein 240ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html body .mat-tr-loading::after,
+  .mat-tr-reveal {
+    animation: none !important;
+  }
+}

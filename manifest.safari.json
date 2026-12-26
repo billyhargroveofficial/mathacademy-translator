@@ -30,7 +30,8 @@
       ],
       "css": [
         "dark.css",
-        "winter.css"
+        "winter.css",
+        "content.css"
       ],
       "run_at": "document_start"
     },
@@ -51,13 +52,12 @@
         "draw.js"
       ],
       "css": [
-        "content.css",
         "katex/katex.min.css",
         "cheat.css",
         "calc.css",
         "draw.css"
       ],
-      "run_at": "document_idle"
+      "run_at": "document_end"
     },
     {
       "matches": [

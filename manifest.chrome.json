@@ -5,13 +5,26 @@
   "description": "Переводит уроки MathAcademy и статьи arXiv через DeepSeek и включает тёмную тему.",
   "permissions": [
     "storage",
-    "unlimitedStorage"
+    "unlimitedStorage",
+    "declarativeNetRequest"
   ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "gemini_portal",
+        "enabled": true,
+        "path": "dnr_gemini.json"
+      }
+    ]
+  },
   "host_permissions": [
     "*://mathacademy.com/*",
     "*://*.mathacademy.com/*",
     "*://arxiv.org/*",
     "*://*.arxiv.org/*",
+    "*://gemini.google.com/*",
+    "*://accounts.google.com/*",
+    "*://ogs.google.com/*",
     "https://api.deepseek.com/*"
   ],
   "background": {
@@ -30,7 +43,8 @@
       ],
       "css": [
         "dark.css",
-        "winter.css"
+        "winter.css",
+        "content.css"
       ],
       "run_at": "document_start"
     },
@@ -48,16 +62,17 @@
         "content.js",
         "cheat.js",
         "calc.js",
+        "gemini-portal.js",
         "draw.js"
       ],
       "css": [
-        "content.css",
         "katex/katex.min.css",
         "cheat.css",
         "calc.css",
+        "gemini-portal.css",
         "draw.css"
       ],
-      "run_at": "document_idle"
+      "run_at": "document_end"
     },
     {
       "matches": [

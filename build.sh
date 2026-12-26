@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 FILES="katex katex.min.js arxiv-cats.js katex.LICENSE background.js colors.js content.js content.css cheat.js cheat.css calc.js calc.css draw.js draw.css options.html options.js README.md"
 # Не удаляем саму папку dist/chrome через rm -rf, чтобы Chrome Shared не терял распакованное расширение при сборке под iOS/Safari.
 mkdir -p dist/chrome
-cp -R $FILES sw.js dark.js dark.css winter.js winter.css popup.html popup.js icons dist/chrome/ && cp manifest.chrome.json dist/chrome/manifest.json
+cp -R $FILES sw.js dark.js dark.css winter.js winter.css gemini-portal.js gemini-portal.css dnr_gemini.json popup.html popup.js icons dist/chrome/ && cp manifest.chrome.json dist/chrome/manifest.json
 if [ -f config.local.js ]; then cp config.local.js dist/chrome/config.local.js; else cp config.local.example.js dist/chrome/config.local.js; fi
 if [ -f config.local.js ]; then
   rm -f mathacademy-translator.xpi && zip -qr mathacademy-translator.xpi manifest.json $FILES config.local.js

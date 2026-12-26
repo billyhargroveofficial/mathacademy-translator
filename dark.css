@@ -9,13 +9,13 @@ html.mat-dark:not(.mat-winter) body {
   background: #1a1a1a !important;
   min-height: 100%;
 }
-html.mat-dark:not(.mat-winter) body > :not(#wrap):not([data-mat-draw]):not([data-mat-cheat]):not([data-mat-calc]):not(#mat-badge):not(#mat-winter-bg):not(#mat-winter-fg),
+html.mat-dark:not(.mat-winter) body > :not(#wrap):not([data-mat-draw]):not([data-mat-cheat]):not([data-mat-calc]):not([data-mat-gem]):not(#mat-badge):not(#mat-winter-bg):not(#mat-winter-fg),
 html.mat-dark:not(.mat-winter) body > #wrap > * {
   filter: invert(0.9) hue-rotate(180deg);
 }
-html.mat-dark:not(.mat-winter) img:not([src*="/graphics/"]),
+html.mat-dark:not(.mat-winter) img:not([src*="/graphics/"]):not([data-mat-gem] img),
 html.mat-dark:not(.mat-winter) video,
-html.mat-dark:not(.mat-winter) iframe {
+html.mat-dark:not(.mat-winter) iframe:not([data-mat-gem] iframe) {
   filter: invert(1) hue-rotate(180deg);
 }
 /* Графики чуть приглушаем, чтобы белые линии не слепили. */

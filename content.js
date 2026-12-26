@@ -4,41 +4,69 @@
   window.__matLoaded = true;
   const api = globalThis.browser ?? globalThis.chrome;
 
+  const LAZY = /(^|\.)arxiv\.org$/.test(location.hostname);
   // Всё, что переводить нельзя: формулы MathJax/KaTeX, редакторы ответа, код, картинки.
   const ATOMIC = [
-    'mjx-container', '.mjpage', '.MathJax', '.katex', 'svg', 'math', 'img', 'canvas',
+    'mjx-container', '.mjpage', '.MathJax', '.MathJax_Preview', '.katex', 'svg', 'math', 'img', 'canvas',
     'script', 'style', 'code', 'pre', 'textarea', 'input', 'select', 'iframe',
     '.mq-editable-field', '.mq-math-mode', '[contenteditable=""]', '[contenteditable="true"]',
-    '.ace_editor', '.notranslate', '#mat-badge', '#mat-winter-bg', '#mat-cheat-ui', '#mat-calc-ui', '[data-mat-cheat]', '[data-mat-draw]', '[data-mat-calc]', '[data-mat-winter]',
+    '.ace_editor', '.notranslate', '#mat-badge', '#mat-winter-bg', '#mat-winter-fg',
+    '#mat-cheat-ui', '#mat-calc-ui', '#mat-gem-ui', '[data-mat-cheat]', '[data-mat-draw]', '[data-mat-calc]', '[data-mat-gem]',
     // шапка сайта, меню курсов и диалоги целей — не учебный текст
     '#topBarContainer', '[class^="coursesMenu"]', '[class^="xpGoalsDialog"]',
-    // arXiv: шапка и подвал сайта, авторы, список литературы, служебные блоки страницы аннотации
-    '.ds-site-header', '.ds-site-footer', '.arxiv-html-header', '.ltx_page_navbar', '.ltx_authors',
-    '.ltx_bibliography', '.authors', '.dateline', '.extra-services', '.submission-history', '.metatable',
-    '#abs-outer .header', '.modal', '.list-authors', '.mat-why', '.mat-why-btn', '.mat-ava', '.mat-art-head', '#infobox', '#mat-nav', '#mat-nav-btn',
+    ...(LAZY ? [
+      '.ds-site-header', '.ds-site-footer', '.arxiv-html-header', '.ltx_page_navbar', '.ltx_authors',
+      '.ltx_bibliography', '.authors', '.dateline', '.extra-services', '.submission-history', '.metatable',
+      '#abs-outer .header', '.modal', '.list-authors', '.mat-why', '.mat-why-btn', '.mat-ava',
+      '.mat-art-head', '#infobox', '#mat-nav', '#mat-nav-btn',
+    ] : []),
   ].join(',');
-  // Статьи arXiv бывают на десятки страниц: переводим только то, что рядом с экраном, и догоняем при прокрутке.
-  const LAZY = /(^|\.)arxiv\.org$/.test(location.hostname);
-  const BATCH_UNITS = 12, BATCH_CHARS = 1800, CONCURRENCY = 8;
+  const IGNORE_MUT = '#mat-badge, [data-mat-draw], [data-mat-cheat], [data-mat-calc], [data-mat-gem], #mat-calc-ui, #mat-gem-ui, #mat-winter-bg, #mat-winter-fg';
+  const BATCH_UNITS = 12, BATCH_CHARS = 1800, VIEW_UNITS = 3, VIEW_CHARS = 500, CONCURRENCY = 8;
 
   const done = new WeakMap();   // unit -> {src, tr, nodes, orig, origKids, text}
   const pending = new WeakSet();
+  const loadTimers = new WeakMap();
   let fails = new WeakMap();  // unit -> сколько раз модель потеряла формулы
   let netFails = new WeakMap();  // unit -> сколько раз запрос перевода упал (сеть, таймаут, API)
   const all = new Set();
+  let targetLang = (() => { try { return localStorage.getItem('mat-lang') || 'русский'; } catch { return 'русский'; } })();
+  let enabled = (() => { try { return localStorage.getItem('mat-auto') !== '0'; } catch { return true; } })();
   let trCache = new Map();    // src -> перевод, чтобы мгновенно вернуть его, если страница перерисовала текст
-  let enabled = true, generation = 0, inFlight = 0, errors = 0, lastError = '', mutating = false;
+  let generation = 0, inFlight = 0, errors = 0, lastError = '', mutating = false;
+
+  const SESS_KEY = () => `mat-hot:${targetLang}`;
+  function loadSessionCache() {
+    try {
+      const arr = JSON.parse(sessionStorage.getItem(SESS_KEY()) || '[]');
+      if (Array.isArray(arr)) trCache = new Map(arr);
+    } catch {}
+  }
+  let sessTimer = 0;
+  function saveSessionCache() {
+    clearTimeout(sessTimer);
+    sessTimer = setTimeout(() => {
+      try {
+        sessionStorage.setItem(SESS_KEY(), JSON.stringify(Array.from(trCache.entries()).slice(-260)));
+      } catch {}
+    }, 350);
+  }
+  loadSessionCache();
 
   const isBlock = (el) => {
     const d = getComputedStyle(el).display;
-    return d !== 'inline' && d !== 'contents' && d !== 'none' || el.tagName === 'TD' || el.tagName === 'LI';
+    return (d !== 'inline' && d !== 'contents' && d !== 'none') || el.tagName === 'TD' || el.tagName === 'LI';
   };
+  const isHiddenSelf = (el) => getComputedStyle(el).display === 'none';
   const hasWords = (s) => /[A-Za-z]{2,}/.test(s);
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const RAW_TEX = /\\\(|\\\[|\$(?!\d[\d,.]*(?:\s|[.,;:!?)]|$))[^$\n]+\$/;
 
   function blockOf(node) {
     for (let el = node.parentElement; el && el !== document.body; el = el.parentElement) {
-      if (isBlock(el)) return el;
+      const d = getComputedStyle(el).display;
+      if (d === 'none') return null; // не выпрыгиваем вверх на контейнер-родитель
+      if ((d !== 'inline' && d !== 'contents') || el.tagName === 'TD' || el.tagName === 'LI') return el;
     }
     return null;
   }
@@ -54,7 +82,7 @@
         if (n.nodeType !== 1) continue;
         const i = nodes.push(n) - 1;
         if (parent === unit) top.add(i);
-        if (n.matches(ATOMIC) || isBlock(n) || !hasWords(n.textContent)) s += `<x i="${i}"></x>`;
+        if (n.matches(ATOMIC) || isHiddenSelf(n) || isBlock(n) || !hasWords(n.textContent)) s += `<x i="${i}"></x>`;
         else s += `<g${i}>${walk(n)}</g${i}>`;
       }
       return s;
@@ -64,7 +92,7 @@
     return { src, nodes };
   }
 
-  function collect(root) {
+  function collect(root, { includeRawTex = false } = {}) {
     const units = new Set();
     const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode: (t) => (hasWords(t.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
@@ -77,21 +105,18 @@
       if (LAZY && !near(u)) continue;
       const d = done.get(u);
       if (d && u.textContent === d.text) continue;   // уже переведено нами
-      // Не перестраиваем блок, внутри которого сейчас активно поле ввода / MathQuill
       if (document.activeElement && u.contains(document.activeElement)) continue;
       if ((fails.get(u) || 0) >= 3 || (netFails.get(u) || 0) >= 4) continue;
       units.add(u);
     }
     const out = [];
     for (const u of units) {
-      // Сырой TeX до отрисовки MathJax не трогаем — дождёмся следующей мутации.
-      // Math Academy пишет формулы и через одиночные $…$ (в квизах MathJax рисует их позже, чем в уроках).
-      // Пробелы внутри бывают («$ \\left| … \\right| = $»); ложное срабатывание на «$5 и $10» не страшно —
-      // такой абзац просто останется на английском.
-      if (/\\\(|\\\[|\$[^$]+\$/.test(u.textContent)) continue;
       const { src, nodes } = serialize(u);
-      if (!hasWords(src.replace(/<[^>]+>/g, ''))) continue;
-      out.push({ u, src, nodes });
+      const plain = src.replace(/<[^>]+>/g, '');
+      if (!hasWords(plain)) continue;
+      const rawTex = RAW_TEX.test(plain);
+      if (rawTex && !includeRawTex) continue;
+      out.push({ u, src, nodes, rawTex });
     }
     return out;
   }
@@ -144,12 +169,77 @@
     return { frag, complete: used.size === nodes.length };
   }
 
+  const SKIP_SKEL = [
+    'table', 'tbody', 'thead', 'tfoot', 'tr', 'ul', 'ol', 'dl', 'form', 'nav', 'header', 'footer', 'main',
+    'button', 'a.button', '.button', '.continueButton', '.questionWidget-submitButton', '.questionWidget-skipButton',
+    '[data-mat-w="cta"]', '[data-mat-w-spot="1"]', '[role="button"]', '[id^="stepButton-"]',
+    '#header', '#exitButton', '#progressBar', '#progressBarPreviousButton', '#progressBarNextButton',
+    '.sidebarFrame', '[id^="task-"]', 'div.step', 'div.question', 'div.questionWidget', 'div.unit',
+  ].join(',');
+  const INNER_BLOCK_OR_CTRL = 'p, div, table, ul, ol, form, input, textarea, select, button, .continueButton, .button, .mq-editable-field';
+
+  let mo = null;
+  function withMutating(fn) {
+    const was = mutating;
+    mutating = true;
+    try { return fn(); }
+    finally {
+      if (!was) {
+        mo?.takeRecords();
+        mutating = false;
+      }
+    }
+  }
+
+  function clearLoading(u) {
+    if (!u || !u.classList) return;
+    const tid = loadTimers.get(u);
+    if (tid) { clearTimeout(tid); loadTimers.delete(u); }
+    u.classList.remove('mat-tr-loading', 'mat-tr-rel', 'mat-tr-1line');
+    u.style.removeProperty('--mat-lh');
+    u.style.removeProperty('--mat-bar');
+    u.style.removeProperty('--mat-pt');
+    u.style.removeProperty('--mat-pr');
+    u.style.removeProperty('--mat-pb');
+    u.style.removeProperty('--mat-pl');
+  }
+
+  function markLoading(u, ttlMs = 12000) {
+    if (!u || !u.classList || u.classList.contains('mat-tr-loading')) return;
+    if (u === document.body || u.id === 'wrap' || u.id === 'content' || u.id === 'stepsFrame') return;
+    if (u.matches(SKIP_SKEL)) return;
+    if (u.querySelector(INNER_BLOCK_OR_CTRL)) return;
+    const r = u.getBoundingClientRect();
+    if (r.width < 24 || r.height < 10 || r.height > 520) return;
+
+    const cs = getComputedStyle(u);
+    const fs = parseFloat(cs.fontSize) || 16;
+    const lh = parseFloat(cs.lineHeight) || fs * 1.45;
+    const pt = parseFloat(cs.paddingTop) || 0;
+    const pb = parseFloat(cs.paddingBottom) || 0;
+    const contentH = Math.max(0, r.height - pt - pb);
+
+    if (cs.position === 'static') u.classList.add('mat-tr-rel');
+    u.style.setProperty('--mat-lh', `${lh.toFixed(1)}px`);
+    u.style.setProperty('--mat-bar', `${Math.max(8, Math.round(fs * 0.64))}px`);
+    u.style.setProperty('--mat-pt', `${Math.max(2, Math.round(pt))}px`);
+    u.style.setProperty('--mat-pr', `${Math.round(parseFloat(cs.paddingRight) || 0)}px`);
+    u.style.setProperty('--mat-pb', `${Math.max(2, Math.round(pb))}px`);
+    u.style.setProperty('--mat-pl', `${Math.round(parseFloat(cs.paddingLeft) || 0)}px`);
+    u.classList.toggle('mat-tr-1line', contentH <= lh * 1.55);
+    u.classList.add('mat-tr-loading');
+
+    const prev = loadTimers.get(u);
+    if (prev) clearTimeout(prev);
+    loadTimers.set(u, setTimeout(() => withMutating(() => clearLoading(u)), ttlMs));
+  }
+
   function apply(item, tr) {
     const { u, src, nodes } = item;
+    clearLoading(u);
+    if (!u.isConnected || serialize(u).src !== src) return false;
     const orig = Array.from(u.childNodes);
     const origKids = nodes.map((n) => Array.from(n.childNodes));
-    // Проверяем на копиях, что все формулы на месте; иначе оставляем оригинал.
-    // Со второй неудачи разрешаем вернуть потерянные формулы на место сами.
     const repair = (fails.get(u) || 0) >= 1;
     const clones = nodes.map((n) => n.cloneNode(false)); clones.top = nodes.top;
     const probe = build(tr, clones, repair);
@@ -158,13 +248,15 @@
       api.runtime.sendMessage({ type: 'invalidate', sources: [src] });
       return false;
     }
-    const was = mutating;
-    mutating = true;
     const { frag } = build(tr, nodes, repair);
-    u.replaceChildren(frag);
-    mutating = was;
+    withMutating(() => {
+      u.replaceChildren(frag);
+      u.classList.add('mat-tr-reveal');
+    });
+    setTimeout(() => withMutating(() => u.classList.remove('mat-tr-reveal')), 280);
     done.set(u, { src, tr, nodes, orig, origKids, text: u.textContent, repair });
     trCache.set(src, tr);
+    saveSessionCache();
     all.add(u);
     return true;
   }
@@ -210,90 +302,193 @@
     return r.bottom > -200 && r.top < innerHeight + 400 && r.width > 0;
   };
 
+  async function sha1Hex(s) {
+    const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(s));
+    return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function lookupPersistentCache(items) {
+    if (!items.length) return [];
+    try {
+      if (globalThis.crypto?.subtle && api.storage?.local) {
+        const prefix = `t:deepseek:${targetLang}:`;
+        const keys = await Promise.all(items.map((it) => sha1Hex(it.src).then((h) => prefix + h)));
+        const cached = await api.storage.local.get(keys);
+        return keys.map((k) => cached[k] ?? null);
+      }
+      const res = await api.runtime.sendMessage({ type: 'cacheGet', sources: items.map((it) => it.src) });
+      return res?.ok ? res.t : [];
+    } catch { return []; }
+  }
+
   async function runBatch(batch) {
     const gen = generation;
     inFlight++; render();
     try {
-      // Safari может усыпить фоновый скрипт посреди запроса, и ответ не придёт никогда; без таймаута
-      // такие запросы навсегда занимают слоты, и новые задания перестают переводиться.
       const res = await Promise.race([
         api.runtime.sendMessage({ type: 'translate', sources: batch.map((b) => b.src) }),
-        new Promise((_, rej) => setTimeout(() => rej(new Error('перевод не ответил за 90 с')), 90000)),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('перевод не ответил за 35 с')), 35000)),
       ]);
-      if (gen !== generation) return;   // ответ от прежнего провайдера
+      if (gen !== generation) return;
       if (!res?.ok) throw new Error(res?.error || 'нет ответа от расширения');
-      mutating = true;
-      keepScroll(() => batch.forEach((b, i) => { if (res.t[i] && enabled && b.u.isConnected) apply(b, res.t[i]); }));
-      mutating = false;
+      let missed = false;
+      withMutating(() => {
+        keepScroll(() => batch.forEach((b, i) => {
+          if (res.t[i] && enabled && b.u.isConnected) {
+            if (!apply(b, res.t[i])) missed = true;
+          } else if (!res.t[i] && b.u.isConnected) {
+            netFails.set(b.u, (netFails.get(b.u) || 0) + 1);
+            missed = true;
+          }
+        }));
+      });
       errors = 0; lastError = '';
+      if (missed && enabled) schedule(250);
     } catch (e) {
       errors++; lastError = String(e.message || e); console.warn('[MA translator]', e);
       batch.forEach((b) => netFails.set(b.u, (netFails.get(b.u) || 0) + 1));
-      if (gen === generation) setTimeout(() => schedule(0), 3000);   // повтор
+      if (gen === generation && enabled) setTimeout(() => schedule(0), 2500);
     } finally {
-      batch.forEach((b) => pending.delete(b.u));
+      withMutating(() => batch.forEach((b) => { pending.delete(b.u); clearLoading(b.u); }));
       inFlight--; render();
-      if (gen !== generation) schedule();
+      if (gen !== generation && enabled) schedule(0);
     }
   }
 
   let queue = [];
   function pump() {
+    if (!enabled) return;
     while (inFlight < CONCURRENCY && queue.length) {
       const batch = [];
       let chars = 0;
-      while (queue.length && batch.length < BATCH_UNITS && chars + queue[0].src.length <= BATCH_CHARS || (queue.length && !batch.length)) {
-        const it = queue.shift(); batch.push(it); chars += it.src.length;
+      const firstInView = inView(queue[0].u);
+      const maxUnits = firstInView ? VIEW_UNITS : BATCH_UNITS;
+      const maxChars = firstInView ? VIEW_CHARS : BATCH_CHARS;
+      while (queue.length) {
+        const it = queue[0];
+        if (!it.u.isConnected) { queue.shift(); pending.delete(it.u); clearLoading(it.u); continue; }
+        if (batch.length && (batch.length >= maxUnits || chars + it.src.length > maxChars)) break;
+        queue.shift();
+        batch.push(it);
+        chars += it.src.length;
       }
-      runBatch(batch).then(pump);
+      if (batch.length) runBatch(batch).then(pump);
     }
   }
 
-  function scan() {
-    if (!enabled) return;
+  async function scan() {
+    if (!enabled || !document.body) return;
     feedify();
     whyScan();
     const items = collect(document.body);
     if (!items.length) return;
-    items.forEach((it) => pending.add(it.u));
-    // Сначала то, что видно на экране, — чтобы перевод появлялся сразу.
-    items.sort((a, b) => inView(b.u) - inView(a.u));
-    queue.push(...items);
-    pump();
-  }
 
-  let timer = 0;
-  const schedule = (ms = 250) => { clearTimeout(timer); timer = setTimeout(scan, ms); };
-  // Страница может перезаписывать уже переведённый текст тем же исходником (таймер квиза — каждые 0,5 с).
-  // Такой текст переводим сразу из кэша в колбэке наблюдателя, до отрисовки, иначе он мигает.
-  function instant(recs) {
-    const roots = new Set();
-    for (const r of recs) {
-      if (r.type === 'attributes') continue;
-      const t = r.target.nodeType === 1 ? r.target : r.target.parentElement;
-      if (t && t.isConnected && !t.closest('#mat-badge, [data-mat-draw], [data-mat-cheat]') && t.textContent.length < 2000) roots.add(t);
-    }
-    mutating = true;
-    keepScroll(() => {
-      for (const root of roots) {
-        for (const it of collect(root)) {
-          const tr = trCache.get(it.src);
-          if (tr) apply(it, tr);
+    const missMem = [];
+    withMutating(() => {
+      for (const it of items) {
+        const cached = trCache.get(it.src);
+        if (cached) apply(it, cached);
+        else {
+          pending.add(it.u);
+          missMem.push(it);
         }
       }
     });
-    mutating = false;
-  }
-  new MutationObserver((recs) => {
-    if (mutating || !enabled) return;
-    if (trCache.size) instant(recs);
-    if (recs.some((r) => !r.target.closest?.('#mat-badge, [data-mat-draw], [data-mat-cheat]'))) schedule();
-  })
-    .observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['style', 'class'] });
+    if (!missMem.length) return;
 
-  // Подстраховка: если какая-то мутация прошла мимо (задание показали без изменения DOM, наблюдатель
-  // сработал во время нашей вставки), раз в 2,5 с досматриваем видимую страницу.
-  setInterval(() => { if (enabled && !inFlight && document.visibilityState === 'visible') scan(); }, 2500);
+    // Сначала достаём готовое из storage.local (~1–3 мс) — без шиммера и без очереди к DeepSeek
+    const hits = await lookupPersistentCache(missMem);
+    if (!enabled) {
+      withMutating(() => missMem.forEach((it) => { pending.delete(it.u); clearLoading(it.u); }));
+      return;
+    }
+
+    const todo = [];
+    withMutating(() => {
+      keepScroll(() => {
+        missMem.forEach((it, i) => {
+          if (hits[i] && it.u.isConnected) {
+            pending.delete(it.u);
+            apply(it, hits[i]);
+          } else if (it.u.isConnected) {
+            if (inView(it.u)) markLoading(it.u);
+            todo.push(it);
+          } else {
+            pending.delete(it.u);
+            clearLoading(it.u);
+          }
+        });
+      });
+    });
+    if (!todo.length) return;
+
+    queue.push(...todo);
+    queue.sort((a, b) => inView(b.u) - inView(a.u));
+    pump();
+  }
+
+  // Leading rAF + trailing debounce: движение мыши или серия мутаций MathJax не «голодают» перевод
+  let timer = 0, rafId = 0;
+  const schedule = (ms = 60) => {
+    if (!enabled) return;
+    if (!rafId && ms > 0) rafId = requestAnimationFrame(() => { rafId = 0; scan(); });
+    clearTimeout(timer);
+    timer = setTimeout(scan, ms);
+  };
+
+  function isRealMutation(r) {
+    const el = r.target.nodeType === 1 ? r.target : r.target.parentElement;
+    if (!el || el.closest(IGNORE_MUT)) return false;
+    if (r.type === 'attributes') {
+      if (r.attributeName === 'style') {
+        const strip = (v) => (v || '').replace(/--m[xy]:[^;]+;?/g, '').replace(/--mat-[a-z]+:[^;]+;?/g, '').trim();
+        return strip(r.oldValue) !== strip(el.getAttribute('style'));
+      }
+      if (r.attributeName === 'class') {
+        const strip = (v) => (v || '').replace(/\bmat-tr-(?:loading|rel|1line|reveal)\b/g, '').replace(/\s+/g, ' ').trim();
+        return strip(r.oldValue) !== strip(el.getAttribute('class'));
+      }
+    }
+    return true;
+  }
+
+  // До первого paint: мгновенно применяем trCache И сразу маскируем новые видимые блоки (даже с сырым TeX)
+  function instant(recs) {
+    const roots = new Set();
+    for (const r of recs) {
+      if (r.type === 'attributes' && !isRealMutation(r)) continue;
+      const t = r.target.nodeType === 1 ? r.target : r.target.parentElement;
+      if (t && t.isConnected && !t.closest(IGNORE_MUT) && t.textContent.length < 4000) roots.add(t);
+    }
+    if (!roots.size) return;
+    withMutating(() => {
+      keepScroll(() => {
+        for (const root of roots) {
+          for (const it of collect(root, { includeRawTex: true })) {
+            if (!it.rawTex) {
+              const tr = trCache.get(it.src);
+              if (tr) { apply(it, tr); continue; }
+            }
+            if (inView(it.u)) markLoading(it.u, it.rawTex ? 1800 : 12000);
+          }
+        }
+      });
+    });
+  }
+
+  mo = new MutationObserver((recs) => {
+    if (mutating || !enabled) return;
+    if (!recs.some(isRealMutation)) return;
+    instant(recs);
+    schedule();
+  });
+  mo.observe(document.body, {
+    childList: true, subtree: true, characterData: true,
+    attributes: true, attributeOldValue: true, attributeFilter: ['style', 'class', 'hidden'],
+  });
+
+  // Подстраховка: раз в 2,5 с досматриваем видимую страницу
+  setInterval(() => { if (enabled && inFlight < CONCURRENCY && document.visibilityState === 'visible') scan(); }, 2500);
   if (LAZY) addEventListener('scroll', () => { if (enabled) schedule(200); }, { passive: true });
 
   // Списки arXiv (/list/…, /catchup/…): под каждой статьёй короткое «чем это интересно» —
@@ -463,12 +658,22 @@
     }).finally(() => { whyBusy--; schedule(300); });
   }
 
+  function stopPending() {
+    queue.splice(0).forEach((it) => { pending.delete(it.u); clearLoading(it.u); });
+    document.querySelectorAll('.mat-tr-loading').forEach(clearLoading);
+  }
+
   function toggle() {
     enabled = !enabled;
-    mutating = true;
-    keepScroll(() => { for (const u of all) if (u.isConnected) (enabled ? showTranslation : showOriginal)(u); });
-    mutating = false;
-    if (enabled) scan();
+    withMutating(() => {
+      if (!enabled) stopPending();
+      keepScroll(() => { for (const u of all) if (u.isConnected) (enabled ? showTranslation : showOriginal)(u); });
+    });
+    if (enabled) {
+      fails = new WeakMap();
+      netFails = new WeakMap();
+      scan();
+    }
     render();
   }
 
@@ -522,9 +727,26 @@
 
   feedify();
   articlify();
+  render();
+  if (enabled) scan();
   api.runtime.sendMessage({ type: 'settings' }).then((s) => {
-    enabled = s?.autoTranslate !== false;
+    const nextEnabled = s?.autoTranslate !== false;
+    const nextLang = s?.targetLang || 'русский';
+    try {
+      localStorage.setItem('mat-auto', nextEnabled ? '1' : '0');
+      localStorage.setItem('mat-lang', nextLang);
+    } catch {}
+    if (nextLang !== targetLang) { targetLang = nextLang; loadSessionCache(); }
+    if (!nextEnabled && enabled) {
+      enabled = false;
+      withMutating(() => {
+        stopPending();
+        keepScroll(() => { for (const u of all) if (u.isConnected) showOriginal(u); });
+      });
+    } else if (nextEnabled && !enabled) {
+      enabled = true;
+      scan();
+    }
     render();
-    if (enabled) scan();
-  });
+  }).catch(() => {});
 })();

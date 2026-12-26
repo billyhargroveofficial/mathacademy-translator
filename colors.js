@@ -1,18 +1,24 @@
 'use strict';
 // Цветные формулы и текст (\color{blue}, \color{red}… → style="color: …") на тёмном фоне почти не видны.
 // В тёмной теме заменяем такие цвета на светлые с тем же оттенком:
-//   - Safari (наша тема, html.mat-dark — фильтр invert): элемент помечаем .mat-keep, CSS инвертирует его
-//     обратно, и поверх ставим светлый цвет — после двух инверсий он остаётся почти как задан;
+//   - Классическая тёмная (html.mat-dark без mat-winter — фильтр invert): помечаем .mat-keep;
+//   - Зимняя тёмная (html.mat-winter[data-mat-winter="dark"] — без invert): правим ТОЛЬКО формулы,
+//     не трогая UI-хром сайта (0% синевы в интерфейсе);
+//   - Зимняя светлая: не трогаем;
 //   - Chrome с Dark Reader: просто ставим светлый цвет.
 (() => {
   if (window.__matColors) return;
   window.__matColors = true;
   const root = document.documentElement;
   const SEL = '[style*="color"]';
+  const MATH_SEL = 'mjx-container, .MathJax, .katex, .mq-math-mode, .mq-editable-field, math';
+  const UI_SKIP = '#mat-badge, [data-mat-draw], [data-mat-cheat], [data-mat-calc]';
   const touched = new Set();
 
   const mode = () =>
-    root.classList.contains('mat-dark') ? 'filter'
+    root.classList.contains('mat-winter')
+      ? (root.getAttribute('data-mat-winter') === 'light' ? null : 'winter-dark')
+      : root.classList.contains('mat-dark') ? 'filter'
       : root.getAttribute('data-darkreader-scheme') === 'dark' || document.querySelector('meta[name="darkreader"]') ? 'dr'
       : null;
 
@@ -40,14 +46,14 @@
     if (!rgb) return null;
     let [h, s] = hsl(rgb);
     if (s < 0.2) return null;               // серые и чёрные оставляет сама тема
-    // Чистый синий светлеет в сиреневый — сдвигаем его к голубому.
     const blue = h > 200 && h < 260;
     if (blue) h = 215;
     return `hsl(${Math.round(h)} ${Math.round(Math.max(s, 0.75) * 100)}% ${blue ? 70 : 66}%)`;
   }
 
   function fix(el, m) {
-    if (el.closest('#mat-badge')) return;
+    if (el.closest(UI_SKIP)) return;
+    if (m === 'winter-dark' && !el.closest(MATH_SEL)) return;
     if (!el.dataset.matColor) {
       const c = el.style.getPropertyValue('color');
       if (!c) return;
@@ -76,7 +82,7 @@
   }
   let t = 0;
   const later = () => { clearTimeout(t); t = setTimeout(run, 120); };
-  new MutationObserver(later).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'data-darkreader-scheme'] });
+  new MutationObserver(later).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'data-mat-winter', 'data-darkreader-scheme'] });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run, { once: true });
   else run();
 })();

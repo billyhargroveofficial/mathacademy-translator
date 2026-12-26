@@ -48,7 +48,7 @@ function parseJsonObject(text) {
 async function callDeepSeek(s, payload, system = SYSTEM(s.targetLang)) {
   const r = await fetch('https://api.deepseek.com/chat/completions', {
     method: 'POST',
-    signal: AbortSignal.timeout(80000),
+    signal: AbortSignal.timeout(30000),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.deepseekKey}` },
     body: JSON.stringify({
       model: s.deepseekModel,
@@ -150,6 +150,15 @@ function handle(msg) {
   }
   if (msg?.type === 'translate') {
     return translate(msg.sources).then((t) => ({ ok: true, t }), (e) => ({ ok: false, error: String(e.message || e) }));
+  }
+  if (msg?.type === 'cacheGet') {
+    return (async () => {
+      const s = await getSettings();
+      const prefix = `t:deepseek:${s.targetLang}:`;
+      const keys = await Promise.all(msg.sources.map((src) => sha1(src).then((h) => prefix + h)));
+      const cached = await api.storage.local.get(keys);
+      return { ok: true, t: keys.map((k) => cached[k] ?? null) };
+    })().catch((e) => ({ ok: false, error: String(e.message || e) }));
   }
   if (msg?.type === 'settings') return getSettings();
   if (msg?.type === 'invalidate') {
