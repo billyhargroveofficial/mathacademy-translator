@@ -799,12 +799,15 @@
     }
     for (const c of document.querySelectorAll('div.questionWidget-choiceLetterCircle')) {
       const bg = parseRgb(c.style.backgroundColor);
-      if (c.classList.contains('selected') || (bg && isBlueTint(bg[0], bg[1], bg[2]))) {
-        c.setAttribute('data-mat-w-choice', 'selected');
-      } else if (bg && bg[1] > bg[0] + 25 && bg[1] > bg[2] + 20) {
+      const isFilled = !!(bg && bg[3] > 0.2 && (bg[0] + bg[1] + bg[2]) < 680);
+      const colRaw = (c.style.color || '').toLowerCase();
+      const whiteInk = colRaw === 'white' || colRaw === '#fff' || colRaw === '#ffffff' || colRaw === 'rgb(255, 255, 255)';
+      if (bg && bg[1] > bg[0] + 25 && bg[1] > bg[2] + 20) {
         c.setAttribute('data-mat-w-choice', 'correct');
       } else if (bg && bg[0] > bg[1] + 40 && bg[0] > bg[2] + 40) {
         c.setAttribute('data-mat-w-choice', 'incorrect');
+      } else if (c.classList.contains('selected') || isFilled || whiteInk) {
+        c.setAttribute('data-mat-w-choice', 'selected');
       } else {
         c.removeAttribute('data-mat-w-choice');
       }

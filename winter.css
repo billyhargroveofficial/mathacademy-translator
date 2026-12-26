@@ -1327,20 +1327,33 @@ html.mat-winter div.questionWidget-choiceLetterCircle:hover {
   border-color: var(--mw-text-strong) !important;
 }
 html.mat-winter div.questionWidget-choiceLetterCircle[data-mat-w-choice="selected"],
-html.mat-winter div.questionWidget-choiceLetterCircle.selected {
+html.mat-winter div.questionWidget-choiceLetterCircle.selected,
+html.mat-winter div.questionWidget-choiceLetterCircle[style*="background"]:not([style*="background: none"]):not([style*="transparent"]):not([data-mat-w-choice="correct"]):not([data-mat-w-choice="incorrect"]) {
   background: var(--mw-cta-bg) !important;
   color: var(--mw-cta-ink) !important;
   border-color: var(--mw-cta-bg) !important;
+  box-shadow: 0 0 0 3px var(--mw-tint-bg), var(--mw-cta-shadow) !important;
+  transform: scale(1.06);
+}
+html.mat-winter table.questionWidget-choicesTable tr:has(div.questionWidget-choiceLetterCircle[data-mat-w-choice="selected"]) td.questionWidget-choiceText,
+html.mat-winter table.questionWidget-choicesTable tr:has(div.questionWidget-choiceLetterCircle[style*="background"]:not([style*="background: none"]):not([style*="transparent"])) td.questionWidget-choiceText {
+  color: var(--mw-text-strong) !important;
+  font-weight: 600;
 }
 html.mat-winter div.questionWidget-choiceLetterCircle[data-mat-w-choice="correct"] {
   background: var(--mw-emerald) !important;
-  color: #ffffff !important;
+  color: #061912 !important;
   border-color: var(--mw-emerald) !important;
+  box-shadow: 0 0 0 3px rgba(94, 234, 212, 0.22) !important;
+}
+html.mat-winter[data-mat-winter="light"] div.questionWidget-choiceLetterCircle[data-mat-w-choice="correct"] {
+  color: #ffffff !important;
 }
 html.mat-winter div.questionWidget-choiceLetterCircle[data-mat-w-choice="incorrect"] {
   background: var(--mw-rose) !important;
   color: #ffffff !important;
   border-color: var(--mw-rose) !important;
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.24) !important;
 }
 
 html.mat-winter div.questionWidget-result { color: var(--mw-text-strong) !important; }
