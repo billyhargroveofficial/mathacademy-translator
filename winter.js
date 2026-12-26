@@ -402,17 +402,11 @@
     g.translate(cx, cy);
     g.lineCap = 'round';
     if (mode === 'light') {
-      g.save();
-      g.translate(0, 0.7);
-      g.strokeStyle = 'rgba(72, 72, 72, 0.34)';
-      g.lineWidth = Math.max(1.25, size * 0.21);
-      traceCrystal();
-      g.restore();
-      g.strokeStyle = 'rgba(255, 255, 255, 0.98)';
-      g.lineWidth = Math.max(0.75, size * 0.13);
+      g.strokeStyle = 'rgba(116, 168, 220, 0.68)';
+      g.lineWidth = Math.max(0.85, size * 0.145);
       traceCrystal();
     } else {
-      g.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+      g.strokeStyle = 'rgba(235, 246, 255, 0.96)';
       g.lineWidth = Math.max(0.75, size * 0.135);
       traceCrystal();
     }
@@ -436,25 +430,23 @@
     const gr = g.createRadialGradient(cx, cy, 0, cx, cy, radius + pad * 0.6);
     if (mode === 'light') {
       if (isBokeh) {
-        gr.addColorStop(0, 'rgba(255, 255, 255, 0.84)');
-        gr.addColorStop(0.45, 'rgba(248, 248, 248, 0.36)');
-        gr.addColorStop(0.78, 'rgba(175, 175, 175, 0.13)');
-        gr.addColorStop(1, 'rgba(175, 175, 175, 0)');
+        gr.addColorStop(0, 'rgba(142, 188, 232, 0.44)');
+        gr.addColorStop(0.50, 'rgba(162, 202, 240, 0.18)');
+        gr.addColorStop(1, 'rgba(162, 202, 240, 0)');
       } else {
-        gr.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
-        gr.addColorStop(0.42, 'rgba(232, 232, 232, 0.66)');
-        gr.addColorStop(0.76, 'rgba(145, 145, 145, 0.24)');
-        gr.addColorStop(1, 'rgba(145, 145, 145, 0)');
+        gr.addColorStop(0, 'rgba(128, 178, 226, 0.72)');
+        gr.addColorStop(softness, 'rgba(154, 198, 238, 0.34)');
+        gr.addColorStop(1, 'rgba(154, 198, 238, 0)');
       }
     } else {
       if (isBokeh) {
-        gr.addColorStop(0, 'rgba(255, 255, 255, 0.88)');
-        gr.addColorStop(0.28, 'rgba(246, 246, 246, 0.42)');
-        gr.addColorStop(0.65, 'rgba(230, 230, 230, 0.10)');
+        gr.addColorStop(0, 'rgba(236, 247, 255, 0.88)');
+        gr.addColorStop(0.28, 'rgba(218, 238, 255, 0.42)');
+        gr.addColorStop(0.65, 'rgba(196, 226, 252, 0.10)');
         gr.addColorStop(1, 'rgba(255, 255, 255, 0)');
       } else {
-        gr.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
-        gr.addColorStop(softness, 'rgba(242, 242, 242, 0.44)');
+        gr.addColorStop(0, 'rgba(240, 249, 255, 0.96)');
+        gr.addColorStop(softness, 'rgba(214, 236, 254, 0.44)');
         gr.addColorStop(1, 'rgba(255, 255, 255, 0)');
       }
     }
