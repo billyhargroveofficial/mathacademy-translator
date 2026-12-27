@@ -78,8 +78,8 @@
     document.head.append(m);
     const t = readTheme();
     if (own) m.content = isDarkTheme(t) ? '#000000' : '#ffffff';
-    else if (t === 'winter-dark') m.content = '#070b12';
-    else if (t === 'winter-light') m.content = '#eef4fa';
+    else if (t === 'winter-dark') m.content = '#000000';
+    else if (t === 'winter-light') m.content = '#fcfcfc';
     else if (t === 'dark') m.content = '#1a1a1a';
     else m.content = '#ffffff';
   }
