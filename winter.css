@@ -1816,6 +1816,32 @@ html.mat-winter[data-mat-winter="dark"] :is(.c582, .mjpage, mjx-container, .Math
 }
 html.mat-winter[data-mat-winter="dark"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg rect:is([fill="lightgray"], [fill="lightgrey"], [fill="silver"], [fill="#d3d3d3"], [fill="#e0e0e0"], [fill="#eeeeee"], [fill="#f0f0f0"], [fill="white"], [fill="#fff"], [fill="#ffffff"]) {
   fill: #2c2c2e !important;
+  rx: 120px;
+}
+/* Светлая тема: мягкие современные цвета формул вместо кислотных #ff0000/#0000ff и аккуратная подложка вместо грязного #d3d3d3 */
+html.mat-winter[data-mat-winter="light"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg [fill="red"] {
+  fill: #dc2626 !important;
+  stroke: #dc2626 !important;
+}
+html.mat-winter[data-mat-winter="light"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg [fill="blue"] {
+  fill: #2563eb !important;
+  stroke: #2563eb !important;
+}
+html.mat-winter[data-mat-winter="light"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg [fill="green"] {
+  fill: #16a34a !important;
+  stroke: #16a34a !important;
+}
+html.mat-winter[data-mat-winter="light"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg [fill="purple"] {
+  fill: #7c3aed !important;
+  stroke: #7c3aed !important;
+}
+html.mat-winter[data-mat-winter="light"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg [fill="orange"] {
+  fill: #d97706 !important;
+  stroke: #d97706 !important;
+}
+html.mat-winter[data-mat-winter="light"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg rect:is([fill="lightgray"], [fill="lightgrey"], [fill="silver"], [fill="#d3d3d3"], [fill="#e0e0e0"]) {
+  fill: #e8eaef !important;
+  rx: 120px;
 }
 
 html.mat-winter[data-mat-winter="dark"] img[src*="/graphics/"],
