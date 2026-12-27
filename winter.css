@@ -572,6 +572,7 @@ html.mat-winter #coursesMenu,
 html.mat-winter #userMenu,
 html.mat-winter #adminMenu,
 html.mat-winter #contentMenu,
+html.mat-winter #i473,
 html.mat-winter div.menu,
 html.mat-winter div.selectListOptions {
   background: var(--mw-menu-bg) !important;
@@ -581,12 +582,13 @@ html.mat-winter div.selectListOptions {
   border-radius: 18px !important;
   box-shadow: var(--mw-shadow-menu) !important;
   color: var(--mw-text) !important;
-  animation: mw-menu-pop 320ms var(--mw-spring-pop);
+  animation: mw-menu-pop 220ms var(--mw-spring-pop);
 }
 html.mat-winter #coursesMenu,
 html.mat-winter #userMenu,
 html.mat-winter #adminMenu,
 html.mat-winter #contentMenu,
+html.mat-winter #i473,
 html.mat-winter div.menu {
   overflow: hidden;
 }
@@ -1270,9 +1272,10 @@ html.mat-winter div#i884 {
   color: var(--mw-text) !important;
 }
 
-/* Тултипы (span.c998, поповер информации о задаче div.c938) и контекстное меню MathJax */
+/* Тултипы (span.c998, поповер информации о задаче div.c938, плавающая панель div.c396) и контекстное меню MathJax */
 html.mat-winter span.c998,
 html.mat-winter div.c938,
+html.mat-winter div.c396,
 html.mat-winter .tooltip,
 html.mat-winter [role="tooltip"] {
   z-index: 1200 !important;

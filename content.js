@@ -195,7 +195,7 @@
     'button', 'a.button', '.button', '.continueButton', '.questionWidget-submitButton', '.questionWidget-skipButton',
     '[data-mat-w="cta"]', '[data-mat-w-spot="1"]', '[role="button"]', '[id^="stepButton-"]',
     '#header', '#exitButton', '#progressBar', '#progressBarPreviousButton', '#progressBarNextButton',
-    '#i1122', '#i919',
+    '#i1122', '#i919', '#i473', '#i474', '#helpMenu-reportError',
     '.sidebarFrame', '[id^="task-"]', 'div.step', 'div.question', 'div.questionWidget', 'div.unit',
   ].join(',');
 
@@ -208,9 +208,18 @@
     if (b >= 2 && b <= 4) return few;
     return many;
   }
+  const FAST_UI_RU = {
+    'Does something look wrong?': 'Что-то выглядит неправильно?',
+    'Report a content error': 'Сообщить об ошибке в содержании',
+    'Report Content Error': 'Сообщить об ошибке в содержании',
+    'Flag Content': 'Пожаловаться на содержимое',
+    'Did you notice an error, or do you simply believe that something could be improved? Please explain below.': 'Вы заметили ошибку или просто считаете, что что-то можно улучшить? Пожалуйста, объясните ниже.',
+    'Cancel': 'Отмена',
+  };
   function localFastTranslate(src) {
-    if (targetLang !== 'ru') return null;
+    if (!/^(ru|рус)/i.test(targetLang)) return null;
     const s = src.trim();
+    if (FAST_UI_RU[s]) return FAST_UI_RU[s];
     let m = /^(<g0>)?(\d+)(<\/g0>)?\s+minutes?\s+remaining\.?$/i.exec(s);
     if (m) {
       const n = Number(m[2]);
