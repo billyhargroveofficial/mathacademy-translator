@@ -1270,15 +1270,16 @@ html.mat-winter div#i884 {
   color: var(--mw-text) !important;
 }
 
-/* Тултипы и контекстное меню MathJax */
+/* Тултипы (span.c998, поповер информации о задаче div.c938) и контекстное меню MathJax */
 html.mat-winter span.c998,
+html.mat-winter div.c938,
 html.mat-winter .tooltip,
 html.mat-winter [role="tooltip"] {
   z-index: 1200 !important;
   background: var(--mw-menu-bg) !important;
   color: var(--mw-text-strong) !important;
   border: 1px solid var(--mw-border-hover) !important;
-  border-radius: 10px !important;
+  border-radius: 12px !important;
   box-shadow: var(--mw-shadow-menu) !important;
   backdrop-filter: blur(18px) !important;
   -webkit-backdrop-filter: blur(18px) !important;
@@ -1286,6 +1287,16 @@ html.mat-winter [role="tooltip"] {
 html.mat-winter span.c998 *,
 html.mat-winter .tooltip *,
 html.mat-winter [role="tooltip"] * { color: inherit !important; }
+html.mat-winter div.c938 .c939 {
+  color: var(--mw-accent-hi) !important;
+  font-weight: 700 !important;
+}
+html.mat-winter div.c938 .c942 {
+  color: var(--mw-text) !important;
+}
+html.mat-winter div.c938 .c941 + .c941 {
+  border-top-color: var(--mw-border-soft) !important;
+}
 
 html.mat-winter .CtxtMenu_Menu,
 html.mat-winter .CtxtMenu_Info {
