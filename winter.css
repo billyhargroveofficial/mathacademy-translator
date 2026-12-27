@@ -2153,11 +2153,14 @@ html.mat-winter #mat-calc-panel .mcalc-display:focus-within {
   border-color: var(--mw-border-focus) !important;
   box-shadow: 0 0 0 2px var(--mw-tint-bg) !important;
 }
-html.mat-winter #mat-calc-input {
+html.mat-winter #mat-calc-input,
+html.mat-winter #mat-calc-input:focus,
+html.mat-winter #mat-calc-input:focus-visible {
   font-family: var(--mw-font-mono) !important;
   color: var(--mw-text-strong) !important;
   background: transparent !important;
   border: none !important;
+  outline: none !important;
   box-shadow: none !important;
 }
 html.mat-winter #mat-calc-exact {
@@ -2231,9 +2234,11 @@ html.mat-winter #mat-xp-input {
   color: var(--mw-text-strong) !important;
   border-radius: 7px !important;
 }
-html.mat-winter #mat-xp-input:focus {
+html.mat-winter #mat-xp-input:focus,
+html.mat-winter #mat-xp-input:focus-visible {
   border-color: var(--mw-border-focus) !important;
   box-shadow: 0 0 0 2px var(--mw-tint-bg) !important;
+  outline: none !important;
 }
 html.mat-winter .mc-xp-btn {
   background: var(--mw-tint-bg) !important;
