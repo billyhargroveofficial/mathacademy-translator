@@ -23,47 +23,47 @@ html.mat-winter {
   --mw-font-ui: "Inter Variable", "Inter", "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --mw-font-mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
 
-  /* === ТЁМНАЯ ТЕМА (СТАНДАРТНАЯ T3 CODE DARK: ЧИСТЫЙ #000000 + #111111, 0% ОТТЕНКА) === */
+  /* === ТЁМНАЯ ТЕМА (БЕСЦВЕТНЫЙ МОНОХРОМ T3 CODE DARK: ЧИСТЫЙ #000000 + #111111, 0% ОТТЕНКА) === */
   color-scheme: dark;
-  accent-color: oklch(57.1% 0.21 264);
+  accent-color: #f5f5f5;
   --mw-bg-deep: #000000;
   --mw-bg-grad: none;
 
   --mw-nav-bg: rgba(0, 0, 0, 0.90);
   --mw-surface: #111111;
-  --mw-surface-elevated: #171717;
-  --mw-surface-hover: #191919;
+  --mw-surface-elevated: #181818;
+  --mw-surface-hover: #1b1b1b;
   --mw-surface-recessed: #0a0a0a;
   --mw-surface-inset: #080808;
   --mw-menu-bg: #111111;
 
   --mw-border: rgba(255, 255, 255, 0.09);
   --mw-border-soft: rgba(255, 255, 255, 0.06);
-  --mw-border-hover: rgba(255, 255, 255, 0.18);
-  --mw-border-focus: rgba(255, 255, 255, 0.34);
+  --mw-border-hover: rgba(255, 255, 255, 0.20);
+  --mw-border-focus: rgba(255, 255, 255, 0.42);
 
   --mw-text: #e5e5e5;
   --mw-text-strong: #f5f5f5;
   --mw-text-secondary: #a3a3a3;
   --mw-text-muted: #737373;
 
-  /* CTA — стандартный T3 Code --primary (oklch 57.1% 0.21 264) */
-  --mw-cta-bg: oklch(57.1% 0.21 264);
-  --mw-cta-ink: #ffffff;
-  --mw-cta-shadow: 0 2px 10px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  /* CTA и выделения — чистый белый монохром (0% синевы) */
+  --mw-cta-bg: #f5f5f5;
+  --mw-cta-ink: #09090b;
+  --mw-cta-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
 
-  /* XP-бар и недельные столбики — чистый нейтральный / T3 primary */
-  --mw-bar-fill: linear-gradient(90deg, oklch(52% 0.20 264) 0%, oklch(60% 0.20 264) 100%);
-  --mw-bar-vert: linear-gradient(180deg, oklch(62% 0.20 264) 0%, oklch(50% 0.20 264) 100%);
+  /* XP-бар и недельные столбики — чистая платина */
+  --mw-bar-fill: linear-gradient(90deg, #b8b8b8 0%, #f5f5f5 100%);
+  --mw-bar-vert: linear-gradient(180deg, #f5f5f5 0%, #a3a3a3 100%);
   --mw-bar-glow: none;
 
-  /* 6-ступенчатая шкала мастерства (нейтральный + T3 primary) */
+  /* 6-ступенчатая монохромная шкала мастерства */
   --mw-m6: #f5f5f5;
   --mw-m5: #d4d4d4;
-  --mw-m4: oklch(57.1% 0.21 264);
-  --mw-m3: #525252;
-  --mw-m2: #3a3a3a;
-  --mw-m1: #242424;
+  --mw-m4: #a3a3a3;
+  --mw-m3: #737373;
+  --mw-m2: #4a4a4a;
+  --mw-m1: #2a2a2a;
   --mw-m0: rgba(255, 255, 255, 0.05);
 
   --mw-emerald: #4ade80;
@@ -115,10 +115,10 @@ html.mat-winter {
   min-height: 100%;
 }
 
-/* === СВЕТЛАЯ ТЕМА (СТАНДАРТНАЯ T3 CODE LIGHT: ЧИСТЫЙ #fcfcfc + #ffffff, 0% СИНЕВЫ) === */
+/* === СВЕТЛАЯ ТЕМА (БЕСЦВЕТНЫЙ МОНОХРОМ T3 CODE LIGHT: ЧИСТЫЙ #fcfcfc + #ffffff, 0% СИНЕВЫ) === */
 html.mat-winter[data-mat-winter="light"] {
   color-scheme: light;
-  accent-color: oklch(48.8% 0.217 264);
+  accent-color: #18181b;
   --mw-bg-deep: #fcfcfc;
   --mw-bg-grad: none;
 
@@ -140,20 +140,20 @@ html.mat-winter[data-mat-winter="light"] {
   --mw-text-secondary: #52525b;
   --mw-text-muted: #71717a;
 
-  /* CTA — стандартный T3 Code --primary (oklch 48.8% 0.217 264) */
-  --mw-cta-bg: oklch(48.8% 0.217 264);
+  /* CTA и выделения — чистый графитовый чёрный монохром */
+  --mw-cta-bg: #18181b;
   --mw-cta-ink: #ffffff;
   --mw-cta-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 
-  /* XP-бар — чистый T3 primary */
-  --mw-bar-fill: linear-gradient(90deg, oklch(48.8% 0.217 264) 0%, oklch(56% 0.20 264) 100%);
-  --mw-bar-vert: linear-gradient(180deg, oklch(56% 0.20 264) 0%, oklch(46% 0.21 264) 100%);
+  /* XP-бар — чистый графит */
+  --mw-bar-fill: linear-gradient(90deg, #3f3f46 0%, #18181b 100%);
+  --mw-bar-vert: linear-gradient(180deg, #18181b 0%, #52525b 100%);
   --mw-bar-glow: none;
 
-  /* 6-ступенчатая нейтрально-чистая шкала мастерства */
-  --mw-m6: #18181b;
-  --mw-m5: #3f3f46;
-  --mw-m4: oklch(48.8% 0.217 264);
+  /* 6-ступенчатая монохромная шкала мастерства */
+  --mw-m6: #09090b;
+  --mw-m5: #27272a;
+  --mw-m4: #52525b;
   --mw-m3: #71717a;
   --mw-m2: #a1a1aa;
   --mw-m1: #d4d4d8;
@@ -1770,6 +1770,38 @@ html.mat-winter select:focus {
 /* ==========================================================================
    МАТАН: MATHJAX, KATEX, MATHQUILL И ГРАФИКИ (0% СИНЕГО, ИДЕАЛЬНЫЙ КОНТРАСТ)
    ========================================================================== */
+
+/* Серверные MathJax SVG (.c582 svg, .mjpage svg, mjx-container svg): мгновенный контраст для
+   \color{black}, \color{blue}, \color{red}, \color{green} и \colorbox{lightgray} с 0-й мс в тёмной теме */
+html.mat-winter[data-mat-winter="dark"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg :is([fill="black"], [fill="#000"], [fill="#000000"], [fill="rgb(0, 0, 0)"], [fill="rgb(0,0,0)"]) {
+  fill: #f5f5f5 !important;
+}
+html.mat-winter[data-mat-winter="dark"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg :is([stroke="black"], [stroke="#000"], [stroke="#000000"], [stroke="rgb(0, 0, 0)"], [stroke="rgb(0,0,0)"]) {
+  stroke: #f5f5f5 !important;
+}
+html.mat-winter[data-mat-winter="dark"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg [fill="red"] {
+  fill: #ff7b72 !important;
+  stroke: #ff7b72 !important;
+}
+html.mat-winter[data-mat-winter="dark"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg [fill="blue"] {
+  fill: #79c0ff !important;
+  stroke: #79c0ff !important;
+}
+html.mat-winter[data-mat-winter="dark"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg [fill="green"] {
+  fill: #56d364 !important;
+  stroke: #56d364 !important;
+}
+html.mat-winter[data-mat-winter="dark"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg [fill="purple"] {
+  fill: #d2a8ff !important;
+  stroke: #d2a8ff !important;
+}
+html.mat-winter[data-mat-winter="dark"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg [fill="orange"] {
+  fill: #ffa657 !important;
+  stroke: #ffa657 !important;
+}
+html.mat-winter[data-mat-winter="dark"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg rect:is([fill="lightgray"], [fill="lightgrey"], [fill="silver"], [fill="#d3d3d3"], [fill="#e0e0e0"], [fill="#eeeeee"], [fill="#f0f0f0"], [fill="white"], [fill="#fff"], [fill="#ffffff"]) {
+  fill: #2c2c2e !important;
+}
 
 html.mat-winter[data-mat-winter="dark"] img[src*="/graphics/"],
 html.mat-winter[data-mat-winter="dark"] img.questionGraphic,
