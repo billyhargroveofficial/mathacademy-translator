@@ -130,8 +130,20 @@
     touchedSvg.clear();
   }
 
+  function stripMathSvgTitles() {
+    for (const title of document.querySelectorAll('.c582 svg title, .mjpage svg title, mjx-container svg title, .MathJax_SVG svg title, svg[aria-labelledby^="MathJax"] title')) {
+      const svg = title.closest('svg');
+      if (!svg || svg.closest(UI_SKIP)) continue;
+      if (!svg.hasAttribute('data-mat-tex') && title.textContent) {
+        svg.setAttribute('data-mat-tex', title.textContent);
+      }
+      title.remove();
+    }
+  }
+
   let current = null;
   function run() {
+    stripMathSvgTitles();
     const m = mode();
     if (m !== current) { restore(); current = m; }
     if (!m) return;

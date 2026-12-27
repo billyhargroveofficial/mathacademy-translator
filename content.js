@@ -123,7 +123,7 @@
 
   const PUNCT_HEX = new Set(['2C', '2E', '3B', '3A']); // , . ; :
   const endsWithPunct = (n) => {
-    const txt = (n.querySelector?.('title')?.textContent ?? n.textContent ?? '').trim();
+    const txt = (n.querySelector?.('title')?.textContent ?? n.querySelector?.('[data-mat-tex]')?.getAttribute('data-mat-tex') ?? n.textContent ?? '').trim();
     if (/[,.;:]$/.test(txt)) return true;
     // MathJax v3 SVG: последний глиф <path data-c="2C"> / <use data-c="2E">
     const dc = n.querySelectorAll?.('[data-c]');
