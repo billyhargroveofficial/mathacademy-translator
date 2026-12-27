@@ -138,10 +138,12 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #e5e5e5;
+  background: #38bdf8;
+  box-shadow: 0 0 6px rgba(56, 189, 248, 0.55);
 }
 #mat-gem-ui[data-theme="light"] .mgem-dot {
-  background: #18181b;
+  background: #2563eb;
+  box-shadow: none;
 }
 
 /* Крутилка масштаба текста внутри окна Gemini */
@@ -179,8 +181,8 @@
   cursor: pointer;
   background: linear-gradient(
     90deg,
-    #e5e5e5 0%,
-    #e5e5e5 var(--mgem-pct, 45%),
+    #38bdf8 0%,
+    #38bdf8 var(--mgem-pct, 45%),
     rgba(255, 255, 255, 0.18) var(--mgem-pct, 45%),
     rgba(255, 255, 255, 0.18) 100%
   ) !important;
@@ -188,8 +190,8 @@
 #mat-gem-ui[data-theme="light"] .mgem-zoom-range {
   background: linear-gradient(
     90deg,
-    #18181b 0%,
-    #18181b var(--mgem-pct, 45%),
+    #2563eb 0%,
+    #2563eb var(--mgem-pct, 45%),
     #d4d4d8 var(--mgem-pct, 45%),
     #d4d4d8 100%
   ) !important;
@@ -201,7 +203,7 @@
   height: 11px;
   border-radius: 50%;
   background: #ffffff;
-  border: 1.5px solid #a3a3a3;
+  border: 1.5px solid #38bdf8;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
   cursor: pointer;
   transition: transform 0.14s ease;
@@ -212,7 +214,7 @@
 }
 #mat-gem-ui[data-theme="light"] .mgem-zoom-range::-webkit-slider-thumb {
   background: #ffffff;
-  border-color: #18181b;
+  border-color: #2563eb;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
 }
 
