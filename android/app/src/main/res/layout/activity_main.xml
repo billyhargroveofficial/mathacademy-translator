@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#070B12">
+    android:background="#000000">
 
     <LinearLayout
         android:id="@+id/topBar"
@@ -14,7 +14,7 @@
         android:orientation="horizontal"
         android:paddingStart="4dp"
         android:paddingEnd="8dp"
-        android:background="#070B12">
+        android:background="#000000">
 
         <TextView
             android:id="@+id/btnBack"
@@ -23,7 +23,7 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:gravity="center"
             android:text="←"
-            android:textColor="#EAF3FC"
+            android:textColor="#F5F5F5"
             android:textSize="18sp"
             android:contentDescription="Назад" />
 
@@ -34,7 +34,7 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:gravity="center"
             android:text="↻"
-            android:textColor="#EAF3FC"
+            android:textColor="#F5F5F5"
             android:textSize="18sp"
             android:contentDescription="Обновить" />
 
@@ -45,7 +45,7 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:gravity="center"
             android:text="⌂"
-            android:textColor="#EAF3FC"
+            android:textColor="#F5F5F5"
             android:textSize="18sp"
             android:contentDescription="MathAcademy" />
 
@@ -59,7 +59,7 @@
             android:paddingStart="6dp"
             android:paddingEnd="6dp"
             android:text="MathAcademy"
-            android:textColor="#9BB4CE"
+            android:textColor="#A3A3A3"
             android:textSize="13sp" />
 
         <TextView
@@ -68,7 +68,7 @@
             android:layout_height="28dp"
             android:layout_marginEnd="6dp"
             android:background="@drawable/pill_bg"
-            android:backgroundTint="#132236"
+            android:backgroundTint="#181818"
             android:gravity="center"
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
@@ -84,13 +84,13 @@
             android:layout_height="28dp"
             android:layout_marginEnd="6dp"
             android:background="@drawable/pill_bg"
-            android:backgroundTint="#132236"
+            android:backgroundTint="#181818"
             android:gravity="center"
             android:minWidth="46dp"
             android:paddingStart="9dp"
             android:paddingEnd="9dp"
             android:text="95%"
-            android:textColor="#EAF3FC"
+            android:textColor="#F5F5F5"
             android:textSize="12sp"
             android:textStyle="bold"
             android:contentDescription="Масштаб интерфейса" />
@@ -129,7 +129,7 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:gravity="center"
             android:text="⛶"
-            android:textColor="#EAF3FC"
+            android:textColor="#F5F5F5"
             android:textSize="16sp"
             android:contentDescription="Полноэкранный режим" />
 
@@ -140,7 +140,7 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:gravity="center"
             android:text="⚙"
-            android:textColor="#EAF3FC"
+            android:textColor="#F5F5F5"
             android:textSize="17sp"
             android:contentDescription="Настройки" />
     </LinearLayout>
@@ -149,7 +149,7 @@
         android:id="@+id/divider"
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:background="#1B2B40" />
+        android:background="#1F1F1F" />
 
     <FrameLayout
         android:id="@+id/canvasContainer"
@@ -195,10 +195,10 @@
             android:layout_marginTop="8dp"
             android:alpha="0.55"
             android:background="@drawable/pill_bg"
-            android:backgroundTint="#132236"
+            android:backgroundTint="#181818"
             android:gravity="center"
             android:text="☰"
-            android:textColor="#EAF3FC"
+            android:textColor="#F5F5F5"
             android:textSize="14sp"
             android:visibility="gone"
             android:contentDescription="Показать верхнюю панель" />
@@ -249,7 +249,7 @@
                     android:layout_height="28dp"
                     android:gravity="center"
                     android:text="85%"
-                    android:textColor="#9BB4CE"
+                    android:textColor="#A3A3A3"
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
@@ -271,7 +271,7 @@
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:gravity="center"
                     android:text="⤢"
-                    android:textColor="#EAF3FC"
+                    android:textColor="#F5F5F5"
                     android:textSize="14sp"
                     android:contentDescription="Размер окна" />
 
@@ -282,7 +282,7 @@
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:gravity="center"
                     android:text="↻"
-                    android:textColor="#EAF3FC"
+                    android:textColor="#F5F5F5"
                     android:textSize="15sp"
                     android:contentDescription="Обновить Gemini" />
 
@@ -293,7 +293,7 @@
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:gravity="center"
                     android:text="✕"
-                    android:textColor="#EAF3FC"
+                    android:textColor="#F5F5F5"
                     android:textSize="14sp"
                     android:contentDescription="Свернуть Gemini" />
             </LinearLayout>
@@ -302,7 +302,7 @@
                 android:id="@+id/geminiDivider"
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:background="#1B2B40" />
+                android:background="#1F1F1F" />
 
             <FrameLayout
                 android:layout_width="match_parent"

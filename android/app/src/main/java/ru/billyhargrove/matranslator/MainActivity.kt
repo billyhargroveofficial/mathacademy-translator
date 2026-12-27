@@ -612,21 +612,21 @@ class MainActivity : AppCompatActivity() {
         val dark = prefs.darkMode
         val winter = prefs.winterMode
         val activeBg = when {
-            winter && dark -> Color.parseColor("#7DD3FC")
-            winter && !dark -> Color.parseColor("#1E56A0")
+            winter && dark -> Color.parseColor("#F5F5F5")
+            winter && !dark -> Color.parseColor("#18181B")
             dark -> Color.parseColor("#3B82F6")
             else -> Color.parseColor("#2563EB")
         }
-        val activeFg = if (winter && dark) Color.parseColor("#061320") else Color.WHITE
+        val activeFg = if (winter && dark) Color.parseColor("#09090B") else Color.WHITE
         val idleBg = when {
-            winter && dark -> Color.parseColor("#132236")
-            winter && !dark -> Color.parseColor("#DCEAF7")
+            winter && dark -> Color.parseColor("#181818")
+            winter && !dark -> Color.parseColor("#F4F4F5")
             dark -> Color.parseColor("#2B2D35")
             else -> Color.parseColor("#E5E7EB")
         }
         val idleFg = when {
-            winter && dark -> Color.parseColor("#7DD3FC")
-            winter && !dark -> Color.parseColor("#1E56A0")
+            winter && dark -> Color.parseColor("#F5F5F5")
+            winter && !dark -> Color.parseColor("#18181B")
             dark -> Color.parseColor("#E5E7EB")
             else -> Color.parseColor("#111827")
         }
@@ -893,38 +893,38 @@ class MainActivity : AppCompatActivity() {
     private fun applyChromeTheme(dark: Boolean) {
         val winter = prefs.winterMode
         val bg = when {
-            winter && dark -> Color.parseColor("#070B12")
-            winter && !dark -> Color.parseColor("#EEF4FA")
+            winter && dark -> Color.parseColor("#000000")
+            winter && !dark -> Color.parseColor("#FCFCFC")
             dark -> Color.parseColor("#1A1A1A")
             else -> Color.parseColor("#F3F4F6")
         }
         val fg = when {
-            winter && dark -> Color.parseColor("#EAF3FC")
-            winter && !dark -> Color.parseColor("#102136")
+            winter && dark -> Color.parseColor("#F5F5F5")
+            winter && !dark -> Color.parseColor("#18181B")
             dark -> Color.parseColor("#E5E7EB")
             else -> Color.parseColor("#111827")
         }
         val muted = when {
-            winter && dark -> Color.parseColor("#9BB4CE")
-            winter && !dark -> Color.parseColor("#3F5874")
+            winter && dark -> Color.parseColor("#A3A3A3")
+            winter && !dark -> Color.parseColor("#71717A")
             dark -> Color.parseColor("#9CA3AF")
             else -> Color.parseColor("#4B5563")
         }
         val div = when {
-            winter && dark -> Color.parseColor("#1B2B40")
-            winter && !dark -> Color.parseColor("#D3E2F0")
+            winter && dark -> Color.parseColor("#1F1F1F")
+            winter && !dark -> Color.parseColor("#E4E4E7")
             dark -> Color.parseColor("#2B2B2B")
             else -> Color.parseColor("#E5E7EB")
         }
         val accent = when {
-            winter && dark -> Color.parseColor("#7DD3FC")
-            winter && !dark -> Color.parseColor("#1E56A0")
+            winter && dark -> Color.parseColor("#38BDF8")
+            winter && !dark -> Color.parseColor("#2563EB")
             dark -> Color.parseColor("#FBBF24")
             else -> Color.parseColor("#374151")
         }
         val pillBg = when {
-            winter && dark -> Color.parseColor("#132236")
-            winter && !dark -> Color.parseColor("#DCEAF7")
+            winter && dark -> Color.parseColor("#181818")
+            winter && !dark -> Color.parseColor("#F4F4F5")
             dark -> Color.parseColor("#2B2D35")
             else -> Color.parseColor("#E5E7EB")
         }
@@ -950,9 +950,9 @@ class MainActivity : AppCompatActivity() {
         // Стилизация рамки плавающего портала Gemini в унисон с темой
         val d = resources.displayMetrics.density
         val panelBg = GradientDrawable().apply {
-            setColor(if (dark) Color.parseColor("#0B121D") else Color.parseColor("#FAFDFE"))
-            cornerRadius = 18f * d
-            setStroke((1.2f * d).toInt().coerceAtLeast(1), if (dark) Color.parseColor("#273E5A") else Color.parseColor("#C5D9EC"))
+            setColor(if (dark) Color.parseColor("#111111") else Color.parseColor("#FFFFFF"))
+            cornerRadius = 16f * d
+            setStroke((1.1f * d).toInt().coerceAtLeast(1), if (dark) Color.parseColor("#262626") else Color.parseColor("#E4E4E7"))
         }
         geminiPanel.background = panelBg
         geminiDivider.setBackgroundColor(div)
