@@ -1626,18 +1626,31 @@ html.mat-winter a.sequenceCourseMoreButton {
   border-color: var(--mw-border-soft) !important;
 }
 
+/* Обёртка полоски юнита — прозрачная строка без «двойной таблетки»; сама полоска — таблица внутри */
 html.mat-winter div.unitProgressBarFrame,
 html.mat-winter [data-mat-w="prog-bar"] {
-  background: var(--mw-surface-inset) !important;
-  border: 1px solid var(--mw-border) !important;
-  border-radius: 9999px !important;
-  overflow: hidden !important;
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.22);
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  overflow: visible !important;
 }
 html.mat-winter div.unitProgressBarFrame table,
 html.mat-winter [data-mat-w="prog-bar"] table {
-  border-collapse: collapse !important;
+  background: var(--mw-surface-inset) !important;
+  border: 1px solid var(--mw-border) !important;
+  border-collapse: separate !important;
   border-spacing: 0 !important;
+  border-radius: 9999px !important;
+  overflow: hidden !important;
+  height: 7px !important;
+  margin: 4px 0 16px 55px !important;
+}
+html.mat-winter div.unitProgressBarFrame td,
+html.mat-winter [data-mat-w="prog-bar"] td {
+  height: 5px !important;
+  padding: 0 !important;
+  border: none !important;
 }
 html.mat-winter [data-mat-w-m="6"] { background: var(--mw-m6) !important; box-shadow: 0 0 8px rgba(255, 255, 255, 0.22); }
 html.mat-winter [data-mat-w-m="5"] { background: var(--mw-m5) !important; }
