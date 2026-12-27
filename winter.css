@@ -336,9 +336,10 @@ html.mat-winter #wrap > div:first-child:not(#header):not(#stepsFrame):not(#conte
   z-index: 22 !important;
 }
 
-/* Шапка урока / задания (#header) — выше снега z:15 и выше скроллящихся карточек */
+/* Шапка урока / задания (#header с #progressBar) — выше снега z:15 и выше скроллящихся карточек.
+   На старте теста div#header внутри #content — это заголовок страницы («Тест 33»), ему фон шапки не нужен! */
 html.mat-winter #wrap > div#header,
-html.mat-winter div#header {
+html.mat-winter div#header:has(#progressBar) {
   z-index: 25 !important;
   background: var(--mw-nav-bg) !important;
   backdrop-filter: blur(20px) saturate(140%) !important;
@@ -347,7 +348,8 @@ html.mat-winter div#header {
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16) !important;
   overflow: visible !important;
 }
-html.mat-winter div#header::after {
+html.mat-winter #wrap > div#header::after,
+html.mat-winter div#header:has(#progressBar)::after {
   content: "";
   position: absolute;
   left: 0;
@@ -356,6 +358,33 @@ html.mat-winter div#header::after {
   height: 1px;
   background: var(--mw-frost-shard);
   pointer-events: none;
+}
+html.mat-winter #content div#header,
+html.mat-winter div#header:not(:has(#progressBar)) {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  border-bottom: 1px solid var(--mw-border) !important;
+  color: var(--mw-text-strong) !important;
+  padding-bottom: 12px !important;
+}
+html.mat-winter #content div#header::after,
+html.mat-winter div#header:not(:has(#progressBar))::after {
+  display: none !important;
+}
+html.mat-winter #content div#header *,
+html.mat-winter h1#i821,
+html.mat-winter div.c238,
+html.mat-winter div#i1239,
+html.mat-winter div.c755,
+html.mat-winter div.c768,
+html.mat-winter div.c753,
+html.mat-winter div.c752,
+html.mat-winter div.c759,
+html.mat-winter div.c757,
+html.mat-winter span.c764 {
+  color: var(--mw-text-strong) !important;
 }
 
 /* Векторные кнопки листания шагов урока (< и >) */
@@ -752,6 +781,7 @@ html.mat-winter[data-mat-winter="light"] [id^="task-"]:first-of-type:not(.taskCo
 html.mat-winter div.sidebarFrame::after,
 html.mat-winter [id^="task-"]:not(.taskCompleted)::after,
 html.mat-winter div.step::after,
+html.mat-winter div.question::after,
 html.mat-winter div.questionWidget::after,
 html.mat-winter div.unit::after {
   content: "";
@@ -774,6 +804,7 @@ html.mat-winter div.unit::after {
 html.mat-winter[data-mat-winter="light"] div.sidebarFrame::after,
 html.mat-winter[data-mat-winter="light"] [id^="task-"]:not(.taskCompleted)::after,
 html.mat-winter[data-mat-winter="light"] div.step::after,
+html.mat-winter[data-mat-winter="light"] div.question::after,
 html.mat-winter[data-mat-winter="light"] div.questionWidget::after,
 html.mat-winter[data-mat-winter="light"] div.unit::after {
   background:
@@ -1338,6 +1369,7 @@ html.mat-winter div.questionWidget-choiceLetterCircle:hover {
 }
 html.mat-winter div.questionWidget-choiceLetterCircle[data-mat-w-choice="selected"],
 html.mat-winter div.questionWidget-choiceLetterCircle.selected,
+html.mat-winter div.questionWidget-choiceLetterCircle.c760,
 html.mat-winter div.questionWidget-choiceLetterCircle[style*="background"]:not([style*="background: none"]):not([style*="transparent"]):not([data-mat-w-choice="correct"]):not([data-mat-w-choice="incorrect"]) {
   background: var(--mw-cta-bg) !important;
   color: var(--mw-cta-ink) !important;
@@ -2402,6 +2434,224 @@ html.mat-winter.mat-winter-focus #mat-winter-scene .mws-mist-far {
 /* Пауза при скрытой вкладке */
 html.mat-winter-paused #mat-winter-scene * {
   animation-play-state: paused !important;
+}
+
+/* ==========================================================================
+   СТРАНИЦА ТЕСТА / КВИЗА (/tasks/.../tests/... — #i903, #questions, #buttonBar)
+   ========================================================================== */
+
+html.mat-winter div#i903 {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+/* Белый контейнер #questions не должен торчать острыми углами и выбеливать стекло .question */
+html.mat-winter div#questions {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+html.mat-winter div.question {
+  padding: 28px 32px 26px !important;
+  text-align: left !important;
+  min-width: 720px;
+  box-sizing: border-box !important;
+}
+
+html.mat-winter div.questionNumber {
+  color: var(--mw-text-strong) !important;
+  margin-left: 0 !important;
+  margin-bottom: 24px !important;
+}
+
+html.mat-winter div.questionText {
+  color: var(--mw-text) !important;
+  margin-left: 0 !important;
+  margin-top: 18px !important;
+}
+
+html.mat-winter div.questionGraphicFrame {
+  margin-left: 0 !important;
+}
+
+/* Векторные кнопки листания вопросов теста (< и >: .c731/.c732 и .c733/.c734) */
+html.mat-winter div.c731,
+html.mat-winter div.c732,
+html.mat-winter div.c733,
+html.mat-winter div.c734 {
+  width: 36px !important;
+  height: 36px !important;
+  margin-top: 1px !important;
+  border-radius: 11px !important;
+  background-color: var(--mw-surface-elevated) !important;
+  border: 1px solid var(--mw-border) !important;
+  background-position: center center !important;
+  background-size: 16px 16px !important;
+  background-repeat: no-repeat !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+  transition: transform 260ms var(--mw-spring-hover), background-color 0.16s ease, border-color 0.16s ease, opacity 0.16s ease !important;
+}
+html.mat-winter[data-mat-winter="dark"] div.c731,
+html.mat-winter[data-mat-winter="dark"] div.c732 {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f5f5f5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 18l-6-6 6-6'/%3E%3C/svg%3E") !important;
+}
+html.mat-winter[data-mat-winter="dark"] div.c733,
+html.mat-winter[data-mat-winter="dark"] div.c734 {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f5f5f5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 18l6-6-6-6'/%3E%3C/svg%3E") !important;
+}
+html.mat-winter[data-mat-winter="light"] div.c731,
+html.mat-winter[data-mat-winter="light"] div.c732 {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23111111' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 18l-6-6 6-6'/%3E%3C/svg%3E") !important;
+}
+html.mat-winter[data-mat-winter="light"] div.c733,
+html.mat-winter[data-mat-winter="light"] div.c734 {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23111111' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 18l6-6-6-6'/%3E%3C/svg%3E") !important;
+}
+html.mat-winter div.c731:hover,
+html.mat-winter div.c733:hover {
+  background-color: var(--mw-surface-elevated) !important;
+  border-color: var(--mw-border-hover) !important;
+  border-radius: 11px !important;
+  transform: scale(1.06);
+}
+html.mat-winter div.c731:active,
+html.mat-winter div.c733:active {
+  transform: scale(0.94);
+}
+html.mat-winter div.c732,
+html.mat-winter div.c734 {
+  opacity: 0.30 !important;
+  cursor: default !important;
+  transform: none !important;
+}
+html.mat-winter div.c732:hover,
+html.mat-winter div.c734:hover {
+  border-color: var(--mw-border) !important;
+  transform: none !important;
+}
+
+/* Полоски прогресса вопросов теста (#i916 .c690: .c1049 пустой, .c87 отвечен, .c842 текущий) */
+html.mat-winter div#i916 div.c690 {
+  height: 6px !important;
+  border-radius: 9999px !important;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 240ms var(--mw-spring-hover) !important;
+}
+html.mat-winter div#i916 div.c690.c1049 {
+  background: var(--mw-surface-inset) !important;
+  border: 1px solid var(--mw-border) !important;
+}
+html.mat-winter div#i916 div.c690.c87 {
+  background: var(--mw-m3) !important;
+  border: 1px solid var(--mw-m4) !important;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.24) !important;
+}
+html.mat-winter[data-mat-winter="light"] div#i916 div.c690.c87 {
+  box-shadow: none !important;
+}
+html.mat-winter div#i916 div.c690.c842 {
+  background: var(--mw-cta-bg) !important;
+  border: 1px solid var(--mw-cta-bg) !important;
+  box-shadow: var(--mw-bar-glow) !important;
+  transform: scaleY(1.25);
+}
+
+/* Варианты ответа в тесте (table.choicesTable, кружки .c164 и выбранный .c840) */
+html.mat-winter table.choicesTable {
+  margin-left: 0 !important;
+  margin-top: 32px !important;
+  margin-bottom: 12px !important;
+}
+html.mat-winter table.choicesTable td.c163,
+html.mat-winter table.choicesTable td.c166 {
+  color: var(--mw-text) !important;
+}
+html.mat-winter table.choicesTable tr:hover td.c166 {
+  color: var(--mw-text-strong) !important;
+}
+html.mat-winter div.c164 {
+  background: var(--mw-surface-elevated) !important;
+  border: 1px solid var(--mw-border-hover) !important;
+  color: var(--mw-text-strong) !important;
+  transition: transform 240ms var(--mw-spring-hover), background-color 0.15s ease, border-color 0.15s ease !important;
+}
+html.mat-winter div.c164:hover {
+  transform: scale(1.08);
+  border-color: var(--mw-text-strong) !important;
+}
+html.mat-winter div.c164.c840 {
+  background: var(--mw-cta-bg) !important;
+  color: var(--mw-cta-ink) !important;
+  border-color: var(--mw-cta-bg) !important;
+  box-shadow: 0 0 0 3px var(--mw-tint-bg), var(--mw-cta-shadow) !important;
+  transform: scale(1.06);
+}
+html.mat-winter table.choicesTable tr:has(div.c164.c840) td.c166 {
+  color: var(--mw-text-strong) !important;
+  font-weight: 600;
+}
+
+/* Нижняя панель теста (#buttonBar: счётчик, таймер, Назад #i864, Далее #i741, Отправить #i1071) */
+html.mat-winter table#buttonBar {
+  border-top: 1px solid var(--mw-border) !important;
+}
+html.mat-winter td#i919,
+html.mat-winter td#i1122 {
+  color: var(--mw-text-muted) !important;
+}
+html.mat-winter td#i919 b,
+html.mat-winter td#i1122 b {
+  color: var(--mw-text-strong) !important;
+}
+html.mat-winter div#i864,
+html.mat-winter div#i741 {
+  background: var(--mw-surface-elevated) !important;
+  color: var(--mw-text-strong) !important;
+  border: 1px solid var(--mw-border-hover) !important;
+  border-radius: 9999px !important;
+  font-weight: 500 !important;
+  transition: transform 240ms var(--mw-spring-hover), background-color 0.15s ease, border-color 0.15s ease !important;
+}
+html.mat-winter div#i864:not(.c287):hover,
+html.mat-winter div#i741:not(.c287):hover {
+  border-color: var(--mw-text-strong) !important;
+  transform: translateY(-1px);
+}
+html.mat-winter div#i864.c287,
+html.mat-winter div#i741.c287 {
+  background: var(--mw-surface-recessed) !important;
+  color: var(--mw-text-secondary) !important;
+  border-color: var(--mw-border-soft) !important;
+  opacity: 0.52 !important;
+  cursor: default !important;
+  transform: none !important;
+}
+html.mat-winter div#i1071.enabledButton,
+html.mat-winter div.enabledButton {
+  background: var(--mw-cta-bg) !important;
+  color: var(--mw-cta-ink) !important;
+  border: 1px solid var(--mw-border-hover) !important;
+  border-radius: 9999px !important;
+  font-weight: 600 !important;
+  box-shadow: var(--mw-cta-shadow) !important;
+  transition: transform 260ms var(--mw-spring-hover), opacity 0.16s ease !important;
+}
+html.mat-winter div#i1071.enabledButton:hover,
+html.mat-winter div.enabledButton:hover {
+  opacity: 0.90 !important;
+  transform: translateY(-1px) scale(1.025);
+}
+html.mat-winter div#i1071.c281,
+html.mat-winter div.c281 {
+  background: var(--mw-surface-recessed) !important;
+  color: var(--mw-text-secondary) !important;
+  border: 1px solid var(--mw-border) !important;
+  border-radius: 9999px !important;
+  box-shadow: none !important;
+  opacity: 0.72 !important;
+  cursor: default !important;
+  transform: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

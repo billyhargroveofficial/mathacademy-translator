@@ -195,8 +195,46 @@
     'button', 'a.button', '.button', '.continueButton', '.questionWidget-submitButton', '.questionWidget-skipButton',
     '[data-mat-w="cta"]', '[data-mat-w-spot="1"]', '[role="button"]', '[id^="stepButton-"]',
     '#header', '#exitButton', '#progressBar', '#progressBarPreviousButton', '#progressBarNextButton',
+    '#i1122', '#i919',
     '.sidebarFrame', '[id^="task-"]', 'div.step', 'div.question', 'div.questionWidget', 'div.unit',
   ].join(',');
+
+  // Мгновенный локальный перевод тикающего таймера и счётчика ответов теста — без DeepSeek, без скелетонов и без мигания
+  function ruPlural(n, one, few, many) {
+    const a = Math.abs(n) % 100;
+    const b = a % 10;
+    if (a > 10 && a < 20) return many;
+    if (b === 1) return one;
+    if (b >= 2 && b <= 4) return few;
+    return many;
+  }
+  function localFastTranslate(src) {
+    if (targetLang !== 'ru') return null;
+    const s = src.trim();
+    let m = /^(<g0>)?(\d+)(<\/g0>)?\s+minutes?\s+remaining\.?$/i.exec(s);
+    if (m) {
+      const n = Number(m[2]);
+      const num = m[1] ? `<g0>${m[2]}</g0>` : m[2];
+      return `${num} ${ruPlural(n, 'минута осталась', 'минуты осталось', 'минут осталось')}`;
+    }
+    m = /^(<g0>)?(\d+)(<\/g0>)?\s+seconds?\s+remaining\.?$/i.exec(s);
+    if (m) {
+      const n = Number(m[2]);
+      const num = m[1] ? `<g0>${m[2]}</g0>` : m[2];
+      return `${num} ${ruPlural(n, 'секунда осталась', 'секунды осталось', 'секунд осталось')}`;
+    }
+    if (/^(?:<|&lt;|less than)\s*(?:<g0>)?(?:1|a)(?:<\/g0>)?\s+minutes?\s+remaining\.?$/i.test(s)) {
+      return s.includes('<g0>') ? 'Меньше <g0>1</g0> минуты осталось' : 'Меньше 1 минуты осталось';
+    }
+    if (/^time(?:'s| is)?\s+(?:up|expired)\.?$/i.test(s)) return 'Время вышло';
+    m = /^(<g0>)?(\d+)(<\/g0>)?\s+of\s+(<g1>)?(\d+)(<\/g1>)?\s+questions?\s+answered\.?$/i.exec(s);
+    if (m) {
+      const a = m[1] ? `<g0>${m[2]}</g0>` : m[2];
+      const b = m[4] ? `<g1>${m[5]}</g1>` : m[5];
+      return `${a} из ${b} вопросов отвечено`;
+    }
+    return null;
+  }
   const INNER_BLOCK_OR_CTRL = 'p, div, table, ul, ol, form, input, textarea, select, button, .continueButton, .button, .mq-editable-field';
 
   let mo = null;
@@ -255,8 +293,9 @@
     loadTimers.set(u, setTimeout(() => withMutating(() => clearLoading(u)), ttlMs));
   }
 
-  function apply(item, tr) {
+  function apply(item, tr, reveal = false) {
     const { u, src, nodes } = item;
+    const wasLoading = u.classList.contains('mat-tr-loading');
     clearLoading(u);
     if (!u.isConnected || serialize(u).src !== src) return false;
     const orig = Array.from(u.childNodes);
@@ -270,11 +309,12 @@
       return false;
     }
     const { frag } = build(tr, nodes, repair);
+    const shouldReveal = (reveal || wasLoading) && u.id !== 'i1122' && u.id !== 'i919';
     withMutating(() => {
       u.replaceChildren(frag);
-      u.classList.add('mat-tr-reveal');
+      if (shouldReveal) u.classList.add('mat-tr-reveal');
     });
-    setTimeout(() => withMutating(() => u.classList.remove('mat-tr-reveal')), 280);
+    if (shouldReveal) setTimeout(() => withMutating(() => u.classList.remove('mat-tr-reveal')), 280);
     done.set(u, { src, tr, nodes, orig, origKids, text: u.textContent, repair });
     trCache.set(src, tr);
     saveSessionCache();
@@ -407,8 +447,8 @@
     const missMem = [];
     withMutating(() => {
       for (const it of items) {
-        const cached = trCache.get(it.src);
-        if (cached) apply(it, cached);
+        const cached = localFastTranslate(it.src) || trCache.get(it.src);
+        if (cached) apply(it, cached, false);
         else {
           pending.add(it.u);
           missMem.push(it);
@@ -487,8 +527,8 @@
         for (const root of roots) {
           for (const it of collect(root, { includeRawTex: true })) {
             if (!it.rawTex) {
-              const tr = trCache.get(it.src);
-              if (tr) { apply(it, tr); continue; }
+              const tr = localFastTranslate(it.src) || trCache.get(it.src);
+              if (tr) { apply(it, tr, false); continue; }
             }
             if (inView(it.u)) markLoading(it.u, it.rawTex ? 1800 : 12000);
           }
