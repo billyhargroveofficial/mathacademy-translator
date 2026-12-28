@@ -72,6 +72,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("stylusOnlyMode", false)
         set(v) = sp.edit().putBoolean("stylusOnlyMode", v).apply()
 
+    var mathPadSystemIme: Boolean
+        get() = sp.getBoolean("mathPadSystemIme", false)
+        set(v) = sp.edit().putBoolean("mathPadSystemIme", v).apply()
+
     var xpCount: Int
         get() = sp.getInt("xpCount", 0)
         set(v) = sp.edit().putInt("xpCount", v).apply()

@@ -11,6 +11,7 @@ import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -20,11 +21,13 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.Base64
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -95,6 +98,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnGemClose: TextView
     private lateinit var geminiWebView: WebView
     private lateinit var geminiProgress: ProgressBar
+    private lateinit var mathPadContainer: LinearLayout
+    private lateinit var mathPadDivider: View
+    private lateinit var mathPadRow1: LinearLayout
+    private lateinit var mathPadRow2: LinearLayout
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var mathPadVisible = false
+    private var mathPadIsMq = false
+    private var mathPadFxPage = false
+    private var mathPadSystemIme = false
     private var geminiLoaded = false
     private var geminiWide = false
     private var geminiShotBusy = false
@@ -175,6 +187,11 @@ class MainActivity : AppCompatActivity() {
         btnGemClose = findViewById(R.id.btnGemClose)
         geminiWebView = findViewById(R.id.geminiWebView)
         geminiProgress = findViewById(R.id.geminiProgress)
+        mathPadContainer = findViewById(R.id.mathPadContainer)
+        mathPadDivider = findViewById(R.id.mathPadDivider)
+        mathPadRow1 = findViewById(R.id.mathPadRow1)
+        mathPadRow2 = findViewById(R.id.mathPadRow2)
+        mathPadSystemIme = prefs.mathPadSystemIme
 
         // Pre-inline KaTeX Computer Modern WOFF2 fonts once on background thread
         executor.execute { ensureKatexCssInlined() }
@@ -198,6 +215,7 @@ class MainActivity : AppCompatActivity() {
         setupWebView()
         setupGeminiPortal()
         setupToolbar()
+        rebuildMathPadKeys()
         applyChromeTheme(prefs.darkMode)
         applyImmersiveMode(prefs.immersiveMode)
         btnScale.text = "${prefs.pageScale}%"
@@ -216,6 +234,10 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    mathPadVisible -> {
+                        sendMathAction("blur", "")
+                        setMathPadVisible(false, false)
+                    }
                     geminiPanel.visibility == View.VISIBLE -> {
                         if (geminiWebView.canGoBack()) geminiWebView.goBack()
                         else toggleGeminiPanel(false)
@@ -355,6 +377,7 @@ class MainActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 inFlightCount = 0
                 lastError = ""
+                setMathPadVisible(false, false)
                 inkHost.resetForNavigation()
                 inkHost.inkEnabledForPage = isSupportedUrl(url)
                 updateTranslateButton()
@@ -427,6 +450,7 @@ class MainActivity : AppCompatActivity() {
                 append(darkJs)
                 append("\n}\n")
                 append("if (window.__matSetPageScale) { window.__matSetPageScale($initScale, $dpW); }\n")
+                append("if (window.__matMqSetSystemIme) { window.__matMqSetSystemIme(${prefs.mathPadSystemIme}); }\n")
             }
             WebViewCompat.addDocumentStartJavaScript(
                 webView,
@@ -965,6 +989,11 @@ class MainActivity : AppCompatActivity() {
         sbGemZoom.thumbTintList = ColorStateList.valueOf(accent)
         sbGemZoom.progressTintList = ColorStateList.valueOf(accent)
 
+        // Тема нативной математической панели ввода
+        mathPadContainer.setBackgroundColor(if (dark) Color.parseColor("#0B0B0B") else Color.parseColor("#F4F4F5"))
+        mathPadDivider.setBackgroundColor(div)
+        rebuildMathPadKeys()
+
         window.statusBarColor = bg
         window.navigationBarColor = bg
         val ctrl = WindowInsetsControllerCompat(window, window.decorView)
@@ -1228,6 +1257,7 @@ class MainActivity : AppCompatActivity() {
             append(injectStyleJs("mat-draw-css", readAsset("mat/draw.css")))
             append("\n")
             append("if (window.__matSetPageScale) { window.__matSetPageScale(${prefs.pageScale}, ${webViewDpWidth()}); }\n")
+            append("if (window.__matMqSetSystemIme) { window.__matMqSetSystemIme(${prefs.mathPadSystemIme}); }\n")
         }
         view.evaluateJavascript(chunk1, null)
 
@@ -1524,6 +1554,274 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+
+        @JavascriptInterface
+        fun onMathInputFocus(focused: Boolean, isMathQuill: Boolean) {
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                setMathPadVisible(focused, isMathQuill)
+            }
+        }
+    }
+
+    private data class MathKeySpec(
+        val label: String,
+        val kind: String,
+        val value: String,
+        val weight: Float = 1f,
+        val style: Int = 0, // 0=normal, 1=subtle/op, 2=accent(Tab), 3=cta(Enter), 4=toggleActive
+        val repeatable: Boolean = false
+    )
+
+    private fun setMathPadVisible(visible: Boolean, isMathQuill: Boolean) {
+        val wasVisible = mathPadVisible
+        val wasMq = mathPadIsMq
+        mathPadVisible = visible
+        mathPadIsMq = isMathQuill
+        if (!visible) {
+            mathPadContainer.visibility = View.GONE
+        } else {
+            if (wasMq != isMathQuill) rebuildMathPadKeys()
+            mathPadRow2.visibility = if (!mathPadSystemIme && isMathQuill) View.VISIBLE else View.GONE
+            mathPadContainer.visibility = View.VISIBLE
+            if (!mathPadSystemIme && isMathQuill) {
+                hideSoftKeyboard()
+            }
+        }
+        if (wasVisible != visible) {
+            webView.postDelayed({
+                if (!isDestroyed) {
+                    webView.evaluateJavascript(
+                        "window.__matDraw && window.__matDraw.pushMetrics && window.__matDraw.pushMetrics();",
+                        null
+                    )
+                }
+            }, 80L)
+        }
+    }
+
+    private fun hideSoftKeyboard() {
+        try {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.hideSoftInputFromWindow(webView.windowToken, 0)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun showSoftKeyboard() {
+        try {
+            webView.requestFocus()
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.showSoftInput(webView, InputMethodManager.SHOW_IMPLICIT)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun sendMathAction(kind: String, value: String) {
+        when (kind) {
+            "toggle_fx" -> {
+                mathPadFxPage = !mathPadFxPage
+                rebuildMathPadKeys()
+                return
+            }
+            "toggle_ime" -> {
+                mathPadSystemIme = !mathPadSystemIme
+                prefs.mathPadSystemIme = mathPadSystemIme
+                rebuildMathPadKeys()
+                mathPadRow2.visibility = if (!mathPadSystemIme && mathPadIsMq) View.VISIBLE else View.GONE
+                webView.evaluateJavascript("window.__matMqSetSystemIme && window.__matMqSetSystemIme($mathPadSystemIme);", null)
+                if (mathPadSystemIme) {
+                    webView.postDelayed({ if (!isDestroyed) showSoftKeyboard() }, 40L)
+                } else {
+                    hideSoftKeyboard()
+                }
+                return
+            }
+        }
+        val kq = JSONObject.quote(kind)
+        val vq = JSONObject.quote(value)
+        webView.evaluateJavascript("window.__matMqAction && window.__matMqAction($kq, $vq);", null)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun rebuildMathPadKeys() {
+        val d = resources.displayMetrics.density
+        fun dp(v: Float): Int = (v * d + 0.5f).toInt()
+        val dark = prefs.darkMode
+
+        val bgNormal = if (dark) Color.parseColor("#1C1C1F") else Color.parseColor("#FFFFFF")
+        val bdNormal = if (dark) Color.parseColor("#2C2C30") else Color.parseColor("#D4D4D8")
+        val fgNormal = if (dark) Color.parseColor("#F5F5F5") else Color.parseColor("#18181B")
+
+        val bgSubtle = if (dark) Color.parseColor("#141416") else Color.parseColor("#FAFAFA")
+        val bdSubtle = if (dark) Color.parseColor("#262629") else Color.parseColor("#E4E4E7")
+        val fgSubtle = if (dark) Color.parseColor("#E4E4E7") else Color.parseColor("#27272A")
+
+        val bgAccent = if (dark) Color.parseColor("#0D2538") else Color.parseColor("#EFF6FF")
+        val bdAccent = if (dark) Color.parseColor("#38BDF8") else Color.parseColor("#2563EB")
+        val fgAccent = if (dark) Color.parseColor("#7DD3FC") else Color.parseColor("#1D4ED8")
+
+        val bgCta = if (dark) Color.parseColor("#F5F5F5") else Color.parseColor("#18181B")
+        val bdCta = bgCta
+        val fgCta = if (dark) Color.parseColor("#09090B") else Color.parseColor("#FFFFFF")
+
+        val row1Keys = buildList {
+            add(MathKeySpec("⇥ Tab", "key", "Tab", weight = 1.75f, style = 2))
+            add(MathKeySpec("←", "key", "Left", weight = 1.0f, style = 1, repeatable = true))
+            add(MathKeySpec("→", "key", "Right", weight = 1.0f, style = 1, repeatable = true))
+            add(MathKeySpec("↑", "key", "Up", weight = 0.9f, style = 1))
+            add(MathKeySpec("↓", "key", "Down", weight = 0.9f, style = 1))
+            add(MathKeySpec("a/b", "typed", "/", weight = 1.15f, style = 1))
+            add(MathKeySpec("√", "cmd", "\\sqrt", weight = 1.0f, style = 1))
+            add(MathKeySpec("xⁿ", "cmd", "^", weight = 1.0f, style = 1))
+            add(MathKeySpec("xₙ", "cmd", "_", weight = 1.0f, style = 1))
+            add(MathKeySpec("( )", "typed", "(", weight = 1.05f, style = 1))
+            add(MathKeySpec("|x|", "typed", "|", weight = 1.05f, style = 1))
+            add(MathKeySpec("π", "write", "\\pi", weight = 0.95f, style = 1))
+            add(MathKeySpec("∞", "write", "\\infty", weight = 0.95f, style = 1))
+            add(MathKeySpec("±", "write", "\\pm", weight = 0.95f, style = 1))
+            if (!mathPadSystemIme && mathPadIsMq) {
+                add(
+                    MathKeySpec(
+                        if (mathPadFxPage) "123" else "fx",
+                        "toggle_fx",
+                        "",
+                        weight = 1.15f,
+                        style = if (mathPadFxPage) 2 else 1
+                    )
+                )
+            }
+            if (mathPadIsMq) {
+                add(
+                    MathKeySpec(
+                        if (mathPadSystemIme) "123" else "⌨",
+                        "toggle_ime",
+                        "",
+                        weight = 1.15f,
+                        style = if (mathPadSystemIme) 2 else 1
+                    )
+                )
+            }
+            add(MathKeySpec("⌄", "blur", "", weight = 0.9f, style = 1))
+        }
+
+        val row2Keys = if (!mathPadFxPage) {
+            listOf(
+                MathKeySpec("1", "typed", "1"),
+                MathKeySpec("2", "typed", "2"),
+                MathKeySpec("3", "typed", "3"),
+                MathKeySpec("4", "typed", "4"),
+                MathKeySpec("5", "typed", "5"),
+                MathKeySpec("6", "typed", "6"),
+                MathKeySpec("7", "typed", "7"),
+                MathKeySpec("8", "typed", "8"),
+                MathKeySpec("9", "typed", "9"),
+                MathKeySpec("0", "typed", "0"),
+                MathKeySpec(".", "typed", ".", weight = 0.85f),
+                MathKeySpec(",", "typed", ",", weight = 0.85f),
+                MathKeySpec("−", "typed", "-", style = 1),
+                MathKeySpec("+", "typed", "+", style = 1),
+                MathKeySpec("=", "typed", "=", style = 1),
+                MathKeySpec("x", "typed", "x", style = 1),
+                MathKeySpec("y", "typed", "y", style = 1),
+                MathKeySpec("⌫", "key", "Backspace", weight = 1.35f, style = 1, repeatable = true),
+                MathKeySpec("↵", "key", "Enter", weight = 1.45f, style = 3)
+            )
+        } else {
+            listOf(
+                MathKeySpec("sin", "typed", "sin(", weight = 1.15f, style = 1),
+                MathKeySpec("cos", "typed", "cos(", weight = 1.15f, style = 1),
+                MathKeySpec("tan", "typed", "tan(", weight = 1.15f, style = 1),
+                MathKeySpec("ln", "typed", "ln(", weight = 1.0f, style = 1),
+                MathKeySpec("log", "typed", "log(", weight = 1.1f, style = 1),
+                MathKeySpec("e", "typed", "e"),
+                MathKeySpec("i", "typed", "i"),
+                MathKeySpec("t", "typed", "t"),
+                MathKeySpec("n", "typed", "n"),
+                MathKeySpec("θ", "write", "\\theta"),
+                MathKeySpec("·", "write", "\\cdot", style = 1),
+                MathKeySpec("≤", "write", "\\le", style = 1),
+                MathKeySpec("≥", "write", "\\ge", style = 1),
+                MathKeySpec("≠", "write", "\\ne", style = 1),
+                MathKeySpec("[ ]", "typed", "[", weight = 1.05f, style = 1),
+                MathKeySpec("°", "write", "^{\\circ}", style = 1),
+                MathKeySpec("⌫", "key", "Backspace", weight = 1.3f, style = 1, repeatable = true),
+                MathKeySpec("↵", "key", "Enter", weight = 1.45f, style = 3)
+            )
+        }
+
+        fun populateRow(row: LinearLayout, keys: List<MathKeySpec>, textSp: Float) {
+            row.removeAllViews()
+            val gap = dp(2.5f)
+            val rad = dp(8f).toFloat()
+            val strokePx = dp(1f).coerceAtLeast(1)
+
+            for (spec in keys) {
+                val (bgC, bdC, fgC) = when (spec.style) {
+                    2 -> Triple(bgAccent, bdAccent, fgAccent)
+                    3 -> Triple(bgCta, bdCta, fgCta)
+                    1 -> Triple(bgSubtle, bdSubtle, fgSubtle)
+                    else -> Triple(bgNormal, bdNormal, fgNormal)
+                }
+                val btn = TextView(this).apply {
+                    text = spec.label
+                    textSize = if (spec.label.length >= 4) textSp - 1.5f else textSp
+                    setTextColor(fgC)
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    maxLines = 1
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    if (spec.style == 2 || spec.style == 3 || spec.label.length == 1 && spec.label[0].isDigit()) {
+                        typeface = Typeface.DEFAULT_BOLD
+                    }
+                    background = GradientDrawable().apply {
+                        setColor(bgC)
+                        cornerRadius = rad
+                        setStroke(strokePx, bdC)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, spec.weight).apply {
+                        setMargins(gap, 0, gap, 0)
+                    }
+                }
+
+                var repeatRun: Runnable? = null
+                btn.setOnTouchListener { v, ev ->
+                    when (ev.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            v.alpha = 0.58f
+                            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            sendMathAction(spec.kind, spec.value)
+                            if (spec.repeatable) {
+                                val r = object : Runnable {
+                                    override fun run() {
+                                        if (!isDestroyed && v.alpha < 0.9f) {
+                                            sendMathAction(spec.kind, spec.value)
+                                            mainHandler.postDelayed(this, 65L)
+                                        }
+                                    }
+                                }
+                                repeatRun = r
+                                mainHandler.postDelayed(r, 340L)
+                            }
+                            true
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            v.alpha = 1f
+                            repeatRun?.let { mainHandler.removeCallbacks(it) }
+                            repeatRun = null
+                            true
+                        }
+                        else -> true
+                    }
+                }
+                row.addView(btn)
+            }
+        }
+
+        populateRow(mathPadRow1, row1Keys, 13.5f)
+        populateRow(mathPadRow2, row2Keys, 14.5f)
+        mathPadRow2.visibility = if (!mathPadSystemIme && mathPadIsMq) View.VISIBLE else View.GONE
     }
 
     private fun handleBridgeMessage(msg: JSONObject): JSONObject {

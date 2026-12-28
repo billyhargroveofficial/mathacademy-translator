@@ -329,4 +329,48 @@
             </FrameLayout>
         </LinearLayout>
     </FrameLayout>
+
+    <!-- Нативная компактная математическая панель ввода (Tab, стрелки, дроби, корни, степени, цифры/функции, переключение на системную клавиатуру) -->
+    <LinearLayout
+        android:id="@+id/mathPadContainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="#0B0B0B"
+        android:focusable="false"
+        android:focusableInTouchMode="false"
+        android:visibility="gone">
+
+        <View
+            android:id="@+id/mathPadDivider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#1F1F1F" />
+
+        <LinearLayout
+            android:id="@+id/mathPadRow1"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="3dp"
+            android:focusable="false"
+            android:focusableInTouchMode="false" />
+
+        <LinearLayout
+            android:id="@+id/mathPadRow2"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:paddingTop="2dp"
+            android:paddingBottom="5dp"
+            android:focusable="false"
+            android:focusableInTouchMode="false" />
+    </LinearLayout>
 </LinearLayout>
