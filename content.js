@@ -3,6 +3,7 @@
   if (window.__matLoaded) return;
   window.__matLoaded = true;
   const api = globalThis.browser ?? globalThis.chrome;
+  if (!api?.runtime) return;
 
   const LAZY = /(^|\.)arxiv\.org$/.test(location.hostname);
   // Всё, что переводить нельзя: формулы MathJax/KaTeX, редакторы ответа, код, картинки.
@@ -21,19 +22,31 @@
       '.mat-art-head', '#infobox', '#mat-nav', '#mat-nav-btn',
     ] : []),
   ].join(',');
-  const IGNORE_MUT = '#mat-badge, [data-mat-draw], [data-mat-cheat], [data-mat-calc], [data-mat-gem], #mat-calc-ui, #mat-gem-ui, #mat-winter-scene, #mat-winter-bg, #mat-winter-fg, .mq-editable-field, .mq-math-mode, .mq-cursor, mjx-container, .MathJax, .c582';
+  const IGNORE_MUT = '#mat-badge, [data-mat-draw], [data-mat-cheat], [data-mat-calc], [data-mat-gem], #mat-calc-ui, #mat-gem-ui, #mat-winter-scene, #mat-winter-bg, #mat-winter-fg, .mq-editable-field, .mq-math-mode, .mq-cursor, mjx-container, .MathJax, .c582 svg';
   const BATCH_UNITS = 10, BATCH_CHARS = 1500, VIEW_UNITS = 5, VIEW_CHARS = 750, CONCURRENCY = 8;
 
-  const done = new WeakMap();   // unit -> {src, tr, nodes, orig, origKids, text}
-  const pending = new WeakSet();
+  let done = new WeakMap();   // unit -> {src, tr, nodes, groups, atomicSet, orig, origKids, text}
+  let pending = new WeakSet();
   const loadTimers = new WeakMap();
-  let fails = new WeakMap();  // unit -> сколько раз модель потеряла формулы
-  let netFails = new WeakMap();  // unit -> сколько раз запрос перевода упал (сеть, таймаут, API)
+  let fails = new WeakMap();  // unit -> {src, count}: сколько раз модель потеряла формулы
+  let netFails = new WeakMap();  // unit -> {src, count}: сколько раз запрос перевода упал (сеть, таймаут, API)
   const all = new Set();
+
+  function getFailCount(map, u, src) {
+    const rec = map.get(u);
+    return rec && rec.src === src ? rec.count : 0;
+  }
+  function bumpFailCount(map, u, src) {
+    const rec = map.get(u);
+    const count = (rec && rec.src === src ? rec.count : 0) + 1;
+    map.set(u, { src, count });
+    return count;
+  }
   let targetLang = (() => { try { return localStorage.getItem('mat-lang') || 'русский'; } catch { return 'русский'; } })();
   let enabled = (() => { try { return localStorage.getItem('mat-auto') !== '0'; } catch { return true; } })();
   let trCache = new Map();    // src -> перевод, чтобы мгновенно вернуть его, если страница перерисовала текст
   let generation = 0, inFlight = 0, errors = 0, lastError = '', mutating = false;
+  let retryAfter = 0, retryTimer = 0;
 
   const SESS_KEY = () => `mat-hot:${targetLang}`;
   function loadSessionCache() {
@@ -68,7 +81,7 @@
   const isBlock = (el) => isBlockDisplay(el, getComputedStyle(el).display);
   const hasWords = (s) => /[A-Za-z]{2,}/.test(s);
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const RAW_TEX = /\\\(|\\\[|\$(?!\d[\d,.]*(?:\s|[.,;:!?)]|$))[^$\n]+\$/;
+  const RAW_TEX = /\\\(|\\\[|\$(?!\d[\d,.]*(?:[\s.,;:!?)\-–/+kMB]|$))[^$\n]+\$/;
 
   function blockOf(node, displayCache, blockCache) {
     const p = node.parentElement;
@@ -84,10 +97,24 @@
     return res;
   }
 
+  function ownText(unit, atomicSet) {
+    let s = '';
+    const walk = (parent) => {
+      for (const n of parent.childNodes) {
+        if (n.nodeType === 3) { s += n.data; continue; }
+        if (n.nodeType !== 1 || (atomicSet && atomicSet.has(n)) || n.matches(ATOMIC) || isBlock(n)) continue;
+        walk(n);
+      }
+    };
+    walk(unit);
+    return s;
+  }
+
   // Превращает блок в строку с метками: <x i="N"></x> — формула/виджет, <gN>…</gN> — strong/em/a.
   function serialize(unit, displayCache = null) {
     const nodes = [];
     const top = new Set();
+    const groups = new Set();
     const walk = (parent) => {
       let s = '';
       for (const n of parent.childNodes) {
@@ -97,12 +124,13 @@
         if (parent === unit) top.add(i);
         const d = getDisplay(n, displayCache);
         if (d === 'none' || isBlockDisplay(n, d) || n.matches(ATOMIC) || !hasWords(n.textContent)) s += `<x i="${i}"></x>`;
-        else s += `<g${i}>${walk(n)}</g${i}>`;
+        else { groups.add(i); s += `<g${i}>${walk(n)}</g${i}>`; }
       }
       return s;
     };
     const src = walk(unit).replace(/\s+/g, ' ').trim();
     nodes.top = top;
+    nodes.groups = groups;
     return { src, nodes };
   }
 
@@ -120,22 +148,26 @@
       if (!u || units.has(u) || pending.has(u)) continue;
       if (LAZY && !near(u)) continue;
       const d = done.get(u);
-      if (d && u.textContent === d.text) continue;   // уже переведено нами
-      if (document.activeElement && u.contains(document.activeElement)) continue;
-      if ((fails.get(u) || 0) >= 3 || (netFails.get(u) || 0) >= 4) continue;
+      if (d && ownText(u, d.atomicSet) === d.text) continue;   // уже переведено нами
+      if (document.activeElement && u.contains(document.activeElement)) {
+        clearLoading(u);
+        continue;
+      }
       units.add(u);
     }
     const out = [];
-    let skippedRawTex = false;
+    const rawTexUnits = [];
     for (const u of units) {
       const { src, nodes } = serialize(u, displayCache);
       const plain = src.replace(/<[^>]+>/g, '');
       if (!hasWords(plain)) continue;
+      if (getFailCount(fails, u, src) >= 3 || getFailCount(netFails, u, src) >= 4) continue;
       const rawTex = RAW_TEX.test(plain);
-      if (rawTex && !includeRawTex) { skippedRawTex = true; continue; }
+      if (rawTex && !includeRawTex) { rawTexUnits.push({ u, src }); continue; }
       out.push({ u, src, nodes, rawTex });
     }
-    out.hadRawTex = skippedRawTex;
+    out.rawTexUnits = rawTexUnits;
+    out.hadRawTex = rawTexUnits.length > 0;
     return out;
   }
 
@@ -181,10 +213,10 @@
         if (n.nodeType !== 1) continue;
         const tag = n.tagName.toLowerCase();
         let m;
-        if (tag === 'x' && nodes[+n.getAttribute('i')] && !used.has(+n.getAttribute('i'))) {
+        if (tag === 'x' && nodes[+n.getAttribute('i')] && !used.has(+n.getAttribute('i')) && !nodes.groups?.has(+n.getAttribute('i'))) {
           const i = +n.getAttribute('i'); used.add(i); target.append(nodes[i]);
           afterPunct = endsWithPunct(nodes[i]);
-        } else if ((m = /^g(\d+)$/.exec(tag)) && nodes[+m[1]] && !used.has(+m[1])) {
+        } else if ((m = /^g(\d+)$/.exec(tag)) && nodes[+m[1]] && !used.has(+m[1]) && (!nodes.groups || nodes.groups.has(+m[1]))) {
           const i = +m[1]; used.add(i);
           const el = nodes[i]; el.replaceChildren(); make(n, el); target.append(el);
         } else if (tag === 'br') target.append(document.createElement('br'));
@@ -267,12 +299,16 @@
   let mo = null;
   function withMutating(fn) {
     const was = mutating;
+    const preRecs = !was && mo ? mo.takeRecords() : null;
     mutating = true;
     try { return fn(); }
     finally {
       if (!was) {
         mo?.takeRecords();
         mutating = false;
+        if (preRecs && preRecs.length && enabled && preRecs.some(isRealMutation)) {
+          schedule(60);
+        }
       }
     }
   }
@@ -334,18 +370,30 @@
   }
 
   function apply(item, tr, reveal = false) {
-    const { u, src, nodes } = item;
+    const { u, src } = item;
     const wasLoading = u.classList.contains('mat-tr-loading');
     clearLoading(u);
-    if (!u.isConnected || serialize(u).src !== src) return false;
+    if (!u.isConnected) return false;
+    if (document.activeElement && u.contains(document.activeElement)) {
+      trCache.set(src, tr);
+      saveSessionCache();
+      return false;
+    }
+    const cur = serialize(u);
+    if (cur.src !== src) return false;
+    const nodes = cur.nodes;
+    const groups = nodes.groups || new Set();
+    const atomicSet = new Set();
+    nodes.forEach((n, i) => { if (!groups.has(i)) atomicSet.add(n); });
     const orig = Array.from(u.childNodes);
-    const origKids = nodes.map((n) => Array.from(n.childNodes));
-    const repair = (fails.get(u) || 0) >= 1;
-    const clones = nodes.map((n) => n.cloneNode(false)); clones.top = nodes.top;
+    const origKids = nodes.map((n, i) => (groups.has(i) ? Array.from(n.childNodes) : null));
+    const repair = getFailCount(fails, u, src) >= 1;
+    const clones = nodes.map((n) => n.cloneNode(false)); clones.top = nodes.top; clones.groups = nodes.groups;
     const probe = build(tr, clones, repair);
     if (!probe.complete) {
-      fails.set(u, (fails.get(u) || 0) + 1);
-      api.runtime.sendMessage({ type: 'invalidate', sources: [src] });
+      bumpFailCount(fails, u, src);
+      if (trCache.delete(src)) saveSessionCache();
+      Promise.resolve(api.runtime.sendMessage({ type: 'invalidate', sources: [src] })).catch(() => {});
       return false;
     }
     const { frag } = build(tr, nodes, repair);
@@ -355,26 +403,48 @@
       if (shouldReveal) u.classList.add('mat-tr-reveal');
     });
     if (shouldReveal) setTimeout(() => withMutating(() => u.classList.remove('mat-tr-reveal')), 280);
-    done.set(u, { src, tr, nodes, orig, origKids, text: u.textContent, repair });
+    done.set(u, { src, tr, nodes, groups, atomicSet, orig, origKids, text: ownText(u, atomicSet), repair });
     trCache.set(src, tr);
     saveSessionCache();
     all.add(u);
     return true;
   }
 
-  function showOriginal(u) {
+  function showOriginal(u, force = false) {
     const d = done.get(u);
-    if (!d) return;
-    d.nodes.forEach((n, i) => n.replaceChildren(...d.origKids[i]));
-    u.replaceChildren(...d.orig);
-    d.text = u.textContent;
+    if (!d || ownText(u, d.atomicSet) !== d.text || d.nodes.some((n) => !n.isConnected || !u.contains(n))) {
+      done.delete(u);
+      all.delete(u);
+      return;
+    }
+    if (!force && document.activeElement && u.contains(document.activeElement)) return;
+    try {
+      // Detach group elements first so inverted model nesting (<g1><g0/></g1>) never triggers HierarchyRequestError
+      d.nodes.forEach((n, i) => { if (d.groups.has(i)) n.remove(); });
+      d.nodes.forEach((n, i) => { if (d.groups.has(i) && d.origKids[i]) n.replaceChildren(...d.origKids[i]); });
+      u.replaceChildren(...d.orig);
+      d.text = ownText(u, d.atomicSet);
+    } catch {
+      done.delete(u);
+      all.delete(u);
+    }
   }
   function showTranslation(u) {
     const d = done.get(u);
-    if (!d) return;
-    const { frag } = build(d.tr, d.nodes, d.repair);
-    u.replaceChildren(frag);
-    d.text = u.textContent;
+    if (!d || ownText(u, d.atomicSet) !== d.text || d.nodes.some((n) => !n.isConnected || !u.contains(n))) {
+      done.delete(u);
+      all.delete(u);
+      return;
+    }
+    if (document.activeElement && u.contains(document.activeElement)) return;
+    try {
+      const { frag } = build(d.tr, d.nodes, d.repair);
+      u.replaceChildren(frag);
+      d.text = ownText(u, d.atomicSet);
+    } catch {
+      done.delete(u);
+      all.delete(u);
+    }
   }
 
   const near = (u) => {
@@ -410,16 +480,27 @@
 
   async function lookupPersistentCache(items) {
     if (!items.length) return [];
+    let tid = 0;
     try {
-      if (globalThis.crypto?.subtle && api.storage?.local) {
-        const prefix = `t:deepseek:${targetLang}:`;
-        const keys = await Promise.all(items.map((it) => sha1Hex(it.src).then((h) => prefix + h)));
-        const cached = await api.storage.local.get(keys);
-        return keys.map((k) => cached[k] ?? null);
-      }
-      const res = await api.runtime.sendMessage({ type: 'cacheGet', sources: items.map((it) => it.src) });
-      return res?.ok ? res.t : [];
-    } catch { return []; }
+      const work = (async () => {
+        if (globalThis.crypto?.subtle && api.storage?.local) {
+          const prefix = `t:deepseek:${targetLang}:`;
+          const keys = await Promise.all(items.map((it) => sha1Hex(it.src).then((h) => prefix + h)));
+          const cached = await api.storage.local.get(keys);
+          return keys.map((k) => cached[k] ?? null);
+        }
+        const res = await api.runtime.sendMessage({ type: 'cacheGet', sources: items.map((it) => it.src) });
+        return res?.ok ? res.t : [];
+      })();
+      return await Promise.race([
+        work.catch(() => []),
+        new Promise((res) => { tid = setTimeout(() => res([]), 2500); }),
+      ]);
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(tid);
+    }
   }
 
   async function runBatch(batch) {
@@ -438,27 +519,58 @@
           if (res.t[i] && enabled && b.u.isConnected) {
             if (!apply(b, res.t[i])) missed = true;
           } else if (!res.t[i] && b.u.isConnected) {
-            netFails.set(b.u, (netFails.get(b.u) || 0) + 1);
+            bumpFailCount(netFails, b.u, b.src);
             missed = true;
           }
         }));
       });
-      errors = 0; lastError = '';
+      errors = 0; lastError = ''; retryAfter = 0;
+      clearTimeout(retryTimer); retryTimer = 0;
       if (missed && enabled) schedule(250);
     } catch (e) {
-      errors++; lastError = String(e.message || e); console.warn('[MA translator]', e);
-      batch.forEach((b) => netFails.set(b.u, (netFails.get(b.u) || 0) + 1));
-      if (gen === generation && enabled) setTimeout(() => schedule(0), 2500);
+      if (gen === generation) {
+        errors++; lastError = String(e.message || e); console.warn('[MA translator]', e);
+        const isOffline = navigator.onLine === false;
+        const isRateLimit = /\b429\b/.test(lastError);
+        if (!isOffline && !isRateLimit) {
+          batch.forEach((b) => bumpFailCount(netFails, b.u, b.src));
+        }
+        const delayMs = Math.min(30000, 2000 * (2 ** Math.min(errors - 1, 4)));
+        retryAfter = Math.max(retryAfter, Date.now() + delayMs);
+        if (enabled && !isOffline) armRetryTimer();
+      }
     } finally {
-      withMutating(() => batch.forEach((b) => { pending.delete(b.u); clearLoading(b.u); }));
-      inFlight--; render();
-      if (gen !== generation && enabled) schedule(0);
+      if (gen === generation) {
+        withMutating(() => batch.forEach((b) => { pending.delete(b.u); clearLoading(b.u); }));
+        inFlight = Math.max(0, inFlight - 1);
+        render();
+      } else if (enabled) {
+        schedule(0);
+      }
     }
+  }
+
+  function armRetryTimer() {
+    if (!enabled || navigator.onLine === false) return;
+    clearTimeout(retryTimer);
+    const wait = Math.max(200, retryAfter - Date.now());
+    retryTimer = setTimeout(() => {
+      retryTimer = 0;
+      if (enabled && navigator.onLine !== false) {
+        pump();
+        schedule(0);
+      }
+    }, wait);
   }
 
   let queue = [];
   function pump() {
-    if (!enabled) return;
+    if (!enabled || navigator.onLine === false) return;
+    if (Date.now() < retryAfter) {
+      if (queue.length && !retryTimer) armRetryTimer();
+      return;
+    }
+    const gen = generation;
     while (inFlight < CONCURRENCY && queue.length) {
       const batch = [];
       let chars = 0;
@@ -473,20 +585,29 @@
         batch.push(it);
         chars += it.src.length;
       }
-      if (batch.length) runBatch(batch).then(pump);
+      if (batch.length) runBatch(batch).then(() => { if (gen === generation) pump(); });
     }
   }
 
   async function scan() {
     if (!enabled || !document.body) return;
+    const gen = generation;
     feedify();
     whyScan();
     const items = collect(document.body);
-    if (items.hadRawTex && rawTexRetries < 5) {
-      clearTimeout(rawTexTimer);
-      rawTexTimer = setTimeout(() => { rawTexRetries++; schedule(0); }, 450 * (rawTexRetries + 1));
-    } else if (!items.hadRawTex) {
-      rawTexRetries = 0;
+    if (items.rawTexUnits?.length) {
+      let minRetry = Infinity;
+      for (const { u, src } of items.rawTexUnits) {
+        const c = getFailCount(rawTexTries, u, src);
+        if (c < 5) {
+          bumpFailCount(rawTexTries, u, src);
+          if (c < minRetry) minRetry = c;
+        }
+      }
+      if (minRetry < 5) {
+        clearTimeout(rawTexTimer);
+        rawTexTimer = setTimeout(() => schedule(0), 450 * (minRetry + 1));
+      }
     }
     if (!items.length) return;
 
@@ -500,25 +621,35 @@
         missMem.push(it);
       }
     }
+    let missed = false;
     if (syncHits.length) {
       withMutating(() => {
         keepScroll(() => {
-          for (const [it, tr] of syncHits) apply(it, tr, false);
+          for (const [it, tr] of syncHits) {
+            if (!apply(it, tr, false)) missed = true;
+          }
         });
       });
     }
-    if (!missMem.length) return;
+    if (!missMem.length) {
+      if (missed && enabled) schedule(250);
+      return;
+    }
 
     // Сначала достаём готовое из storage.local / LruCache (~0.2–3 мс) — без шиммера и без очереди к DeepSeek
     const hits = await lookupPersistentCache(missMem);
-    if (!enabled) {
-      withMutating(() => missMem.forEach((it) => { pending.delete(it.u); clearLoading(it.u); }));
+    if (!enabled || gen !== generation) {
+      if (gen === generation) {
+        withMutating(() => missMem.forEach((it) => { pending.delete(it.u); clearLoading(it.u); }));
+      }
+      if (gen !== generation && enabled) schedule(0);
       return;
     }
 
     // Двухфазный READ -> WRITE (0 layout thrashing)
     const toApply = [];
     const toLoad = [];
+    const toExtend = [];
     const todo = [];
     const dead = [];
     missMem.forEach((it, i) => {
@@ -526,11 +657,20 @@
       if (hits[i]) {
         toApply.push([it, hits[i]]);
       } else {
+        if (serialize(it.u).src !== it.src) {
+          dead.push(it);
+          missed = true;
+          return;
+        }
         const vis = inView(it.u);
         it.vis = vis ? 1 : 0;
         if (vis) {
-          const m = measureLoading(it.u);
-          if (m) toLoad.push([it.u, m]);
+          if (it.u.classList.contains('mat-tr-loading')) {
+            toExtend.push(it.u);
+          } else {
+            const m = measureLoading(it.u);
+            if (m) toLoad.push([it.u, m]);
+          }
         }
         todo.push(it);
       }
@@ -542,12 +682,18 @@
         keepScroll(() => {
           for (const [it, tr] of toApply) {
             pending.delete(it.u);
-            apply(it, tr);
+            if (!apply(it, tr)) missed = true;
           }
         });
       }
       for (const [u, m] of toLoad) applyLoading(u, m, 12000);
+      for (const u of toExtend) {
+        const prev = loadTimers.get(u);
+        if (prev) clearTimeout(prev);
+        loadTimers.set(u, setTimeout(() => withMutating(() => clearLoading(u)), 12000));
+      }
     });
+    if (missed && enabled) schedule(250);
     if (!todo.length) return;
 
     queue.push(...todo);
@@ -556,7 +702,8 @@
   }
 
   let timer = 0, rafId = 0, lastScanAt = 0, lastScrollAt = 0, scanning = false, rescanQueued = false;
-  let rawTexTimer = 0, rawTexRetries = 0;
+  let rawTexTimer = 0;
+  let rawTexTries = new WeakMap();
   addEventListener('scroll', () => { lastScrollAt = performance.now(); }, { passive: true });
 
   async function runScan() {
@@ -585,11 +732,14 @@
     }
     const now = performance.now();
     if (now - lastScrollAt < 110) {
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
       clearTimeout(timer);
       timer = setTimeout(() => { timer = 0; runScan(); }, 130);
       return;
     }
-    if (!rafId && !scanning && (now - lastScanAt) >= ms) {
+    if (rafId) return;
+    if (!scanning && (now - lastScanAt) >= ms) {
+      clearTimeout(timer); timer = 0;
       rafId = requestAnimationFrame(() => { rafId = 0; runScan(); });
     } else {
       clearTimeout(timer);
@@ -624,8 +774,14 @@
     if (!roots.size) return;
 
     const collected = [];
+    const seen = new Set();
     for (const root of roots) {
-      for (const it of collect(root, { includeRawTex: true })) collected.push(it);
+      for (const it of collect(root, { includeRawTex: true })) {
+        if (!seen.has(it.u)) {
+          seen.add(it.u);
+          collected.push(it);
+        }
+      }
     }
     if (!collected.length) return;
 
@@ -685,13 +841,27 @@
   });
   mo.observe(document.body, {
     childList: true, subtree: true, characterData: true,
-    attributes: true, attributeOldValue: true, attributeFilter: ['style', 'class', 'hidden'],
+    attributes: true, attributeOldValue: true, attributeFilter: ['style', 'class', 'hidden', 'open'],
   });
 
-  // Без холостого setInterval(2500): досматриваем только при возврате на вкладку/pageshow
+  // Без холостого setInterval(2500): досматриваем при возврате на вкладку, pageshow и снятии фокуса с поля
   document.addEventListener('visibilitychange', () => {
     if (enabled && document.visibilityState === 'visible') schedule(80);
   });
+  addEventListener('online', () => {
+    netFails = new WeakMap();
+    errors = 0;
+    lastError = '';
+    retryAfter = 0;
+    clearTimeout(retryTimer);
+    retryTimer = 0;
+    render();
+    if (enabled) {
+      pump();
+      schedule(100);
+    }
+  });
+  document.addEventListener('focusout', () => { if (enabled) schedule(100); }, true);
   addEventListener('pageshow', () => { if (enabled) schedule(80); });
   if (LAZY) addEventListener('scroll', () => { if (enabled) schedule(200); }, { passive: true });
 
@@ -720,19 +890,19 @@
     const root = document.documentElement;
     root.classList.add('mat-feed');
     if (!window.__matDark) root.classList.toggle('mat-feed-dark', matchMedia('(prefers-color-scheme: dark)').matches);
-    const was = mutating; mutating = true;
-    buildNav();
-    for (const dt of document.querySelectorAll('dl#articles > dt')) {
-      const dd = dt.nextElementSibling;
-      if (dd?.tagName !== 'DD') continue;
-      const post = document.createElement('div');
-      post.className = 'mat-post';
-      dt.before(post);
-      post.append(dt, dd);
-      const abs = dd.querySelector('p.mathjax');
-      if (abs) abs.addEventListener('click', () => abs.classList.toggle('mat-open'));
-    }
-    mutating = was;
+    withMutating(() => {
+      buildNav();
+      for (const dt of document.querySelectorAll('dl#articles > dt')) {
+        const dd = dt.nextElementSibling;
+        if (dd?.tagName !== 'DD') continue;
+        const post = document.createElement('div');
+        post.className = 'mat-post';
+        dt.before(post);
+        post.append(dt, dd);
+        const abs = dd.querySelector('p.mathjax');
+        if (abs) abs.addEventListener('click', () => abs.classList.toggle('mat-open'));
+      }
+    });
   }
   // Левое меню в стиле X: группы → архивы → подразделы (arxiv-cats.js). Ссылки сохраняют режим списка
   // текущей страницы (new / recent / current / pastweek / месяц), текущий раздел выделен и раскрыт.
@@ -796,13 +966,14 @@
       e.preventDefault();
       if (btn.dataset.busy) return;
       btn.dataset.busy = '1';
-      mutating = true; const box = whyBox(dd, null); mutating = false;
+      let box;
+      withMutating(() => { box = whyBox(dd, null); });
       sendExplain([id], false).then(([t]) => {
         if (!t) throw new Error('модель не вернула объяснение');
-        mutating = true; whyBox(dd, t); btn.remove(); mutating = false;
+        withMutating(() => { whyBox(dd, t); btn.remove(); });
       }).catch((err) => {
         console.warn('[MA translator] explain', err);
-        mutating = true; box.textContent = '💡 Не получилось: ' + (err.message || err); box.classList.add('mat-wait'); mutating = false;
+        withMutating(() => { box.textContent = '💡 Не получилось: ' + (err.message || err); box.classList.add('mat-wait'); });
         delete btn.dataset.busy;
       });
     });
@@ -856,9 +1027,9 @@
     if (!todo.length) return;
     whyBusy++;
     sendExplain(todo.map((t) => t.id), true).catch(() => []).then((res) => {
-      mutating = true;
-      keepScroll(() => todo.forEach((t, i) => (res[i] ? whyBox(t.dd, res[i]) : whyButton(t.dt, t.dd, t.id))));
-      mutating = false;
+      withMutating(() => {
+        keepScroll(() => todo.forEach((t, i) => (res[i] ? whyBox(t.dd, res[i]) : whyButton(t.dt, t.dd, t.id))));
+      });
     }).finally(() => { whyBusy--; schedule(300); });
   }
 
@@ -867,16 +1038,54 @@
     document.querySelectorAll('.mat-tr-loading').forEach(clearLoading);
   }
 
+  function restoreAndResetAll() {
+    generation++;
+    inFlight = 0;
+    retryAfter = 0;
+    clearTimeout(retryTimer);
+    retryTimer = 0;
+    clearTimeout(sessTimer);
+    sessTimer = 0;
+    trCache.clear();
+    fails = new WeakMap();
+    netFails = new WeakMap();
+    rawTexTries = new WeakMap();
+    errors = 0;
+    lastError = '';
+    withMutating(() => {
+      stopPending();
+      keepScroll(() => {
+        for (const u of Array.from(all)) {
+          if (u.isConnected) showOriginal(u, true);
+        }
+      });
+    });
+    done = new WeakMap();
+    pending = new WeakSet();
+    all.clear();
+  }
+
   function toggle() {
     enabled = !enabled;
     withMutating(() => {
       if (!enabled) stopPending();
-      keepScroll(() => { for (const u of all) if (u.isConnected) (enabled ? showTranslation : showOriginal)(u); });
+      keepScroll(() => {
+        for (const u of Array.from(all)) {
+          if (!u.isConnected) { all.delete(u); continue; }
+          (enabled ? showTranslation : showOriginal)(u);
+        }
+      });
     });
     if (enabled) {
       fails = new WeakMap();
       netFails = new WeakMap();
-      scan();
+      rawTexTries = new WeakMap();
+      errors = 0;
+      lastError = '';
+      retryAfter = 0;
+      clearTimeout(retryTimer);
+      retryTimer = 0;
+      runScan();
     }
     render();
   }
@@ -896,7 +1105,7 @@
     paint();
     badge.append(dark);
   }
-  main.addEventListener('click', (e) => (e.shiftKey ? api.runtime.sendMessage({ type: 'openOptions' }) : toggle()));
+  main.addEventListener('click', (e) => (e.shiftKey ? Promise.resolve(api.runtime.sendMessage({ type: 'openOptions' })).catch(() => {}) : toggle()));
   function render() {
     badge.className = !enabled ? 'mat-off' : errors ? 'mat-err' : '';
     main.textContent = !enabled ? 'EN' : inFlight ? `RU · ${inFlight}…` : errors ? 'RU · ошибка' : 'RU';
@@ -918,6 +1127,17 @@
     else if (msg?.type === 'setTheme') { if (window.__matDark?.setTheme) window.__matDark.setTheme(msg.theme); }
     else if (msg?.type === 'setDark') { if (window.__matDark && msg.on !== window.__matDark.get()) window.__matDark.toggle(); }
     else if (msg?.type === 'setDraw') { if (window.__matDraw) window.__matDraw.set(!!msg.on); }
+    else if (msg?.type === 'clearCache') {
+      restoreAndResetAll();
+      try {
+        for (let i = sessionStorage.length - 1; i >= 0; i--) {
+          const k = sessionStorage.key(i);
+          if (k && k.startsWith('mat-hot:')) sessionStorage.removeItem(k);
+        }
+      } catch {}
+      if (enabled) schedule(0);
+      render();
+    }
     else if (msg?.type !== 'state') return;
     sendResponse({
       translate: enabled,
@@ -933,7 +1153,7 @@
   feedify();
   articlify();
   render();
-  if (enabled) scan();
+  if (enabled) runScan();
   api.runtime.sendMessage({ type: 'settings' }).then((s) => {
     const nextEnabled = s?.autoTranslate !== false;
     const nextLang = s?.targetLang || 'русский';
@@ -941,16 +1161,33 @@
       localStorage.setItem('mat-auto', nextEnabled ? '1' : '0');
       localStorage.setItem('mat-lang', nextLang);
     } catch {}
-    if (nextLang !== targetLang) { targetLang = nextLang; loadSessionCache(); }
+    if (nextLang !== targetLang) {
+      targetLang = nextLang;
+      restoreAndResetAll();
+      loadSessionCache();
+      if (nextEnabled) {
+        enabled = true;
+        schedule(0);
+      } else {
+        enabled = false;
+      }
+      render();
+      return;
+    }
     if (!nextEnabled && enabled) {
       enabled = false;
       withMutating(() => {
         stopPending();
-        keepScroll(() => { for (const u of all) if (u.isConnected) showOriginal(u); });
+        keepScroll(() => {
+          for (const u of Array.from(all)) {
+            if (!u.isConnected) { all.delete(u); continue; }
+            showOriginal(u);
+          }
+        });
       });
     } else if (nextEnabled && !enabled) {
       enabled = true;
-      scan();
+      schedule(0);
     }
     render();
   }).catch(() => {});

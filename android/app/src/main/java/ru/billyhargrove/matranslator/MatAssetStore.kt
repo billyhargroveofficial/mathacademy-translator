@@ -8,16 +8,18 @@ import android.webkit.WebResourceResponse
 import java.io.ByteArrayInputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.CRC32
 
 /**
  * Process-wide, two-phase background asset preloader and virtual same-origin HTTP asset server.
  *
- * Phase 1 (~3-5 ms): Builds MathAcademy & arXiv DOCUMENT_START_SCRIPT strings off the UI thread.
- * Phase 2 (~5-10 ms): Builds raw UTF-8 JS/CSS ByteArray bundles for shouldInterceptRequest +
- *                     computes content-hashed assetVersionTag for immutable Chromium/V8 caching.
- * WOFF2 fonts: Loaded lazily on first font request and cached raw (never Base64-inlined).
+ * Hardening (Wave 1):
+ * - Enforces HTTPS scheme in intercept().
+ * - Guaranteed countDown() for both latches even on asset I/O failure + bounded 5s await.
+ * - Wraps DOCUMENT_START_SCRIPT in top-frame-only IIFE with injected per-process bridgeToken.
+ * - Style injector retries via MutationObserver if documentElement is null at document_start.
  */
 object MatAssetStore {
 
@@ -53,7 +55,7 @@ object MatAssetStore {
         "Cache-Control" to "no-store"
     )
 
-    fun preloadAsync(context: Context) {
+    fun preloadAsync(context: Context, bridgeToken: String) {
         val am = context.applicationContext.assets
         appAssets = am
         if (!started.compareAndSet(false, true)) return
@@ -64,13 +66,18 @@ object MatAssetStore {
             } catch (_: Throwable) {
             }
             try {
-                loadPhase1DocStart(am)
+                try {
+                    loadPhase1DocStart(am, bridgeToken)
+                } catch (_: Throwable) {
+                } finally {
+                    docStartLatch.countDown()
+                }
+                try {
+                    loadPhase2Bundles(am)
+                } catch (_: Throwable) {
+                }
             } finally {
-                docStartLatch.countDown()
-            }
-            try {
-                loadPhase2Bundles(am)
-            } finally {
+                if (docStartLatch.count > 0) docStartLatch.countDown()
                 bundlesLatch.countDown()
             }
         }, "mat-asset-preloader")
@@ -93,17 +100,25 @@ object MatAssetStore {
         return versionTag
     }
 
-    fun isSupportedHost(host: String?): Boolean {
+    fun isMathAcademyHost(host: String?): Boolean {
         val h = host?.lowercase() ?: return false
-        return h == "mathacademy.com" || h.endsWith(".mathacademy.com") ||
-            h == "arxiv.org" || h.endsWith(".arxiv.org")
+        return h == "mathacademy.com" || h.endsWith(".mathacademy.com")
     }
+
+    fun isArxivHost(host: String?): Boolean {
+        val h = host?.lowercase() ?: return false
+        return h == "arxiv.org" || h.endsWith(".arxiv.org")
+    }
+
+    fun isSupportedHost(host: String?): Boolean = isMathAcademyHost(host) || isArxivHost(host)
 
     fun intercept(request: WebResourceRequest?): WebResourceResponse? {
         val uri = request?.url ?: return null
+        if (!uri.scheme.equals("https", ignoreCase = true)) return null
         val path = uri.encodedPath ?: return null
         if (!path.startsWith(VIRTUAL_PREFIX)) return null
-        if (!isSupportedHost(uri.host)) return null
+        val host = uri.host
+        if (!isSupportedHost(host)) return null
         val method = request.method
         if (method != null && method != "GET" && method != "HEAD") return notFound()
 
@@ -111,6 +126,9 @@ object MatAssetStore {
         val slash = afterPrefix.indexOf('/')
         if (slash <= 0 || slash >= afterPrefix.length - 1) return notFound()
         val relPath = afterPrefix.substring(slash + 1)
+
+        if (relPath.startsWith("bundle-ma.") && !isMathAcademyHost(host)) return notFound()
+        if (relPath.startsWith("bundle-arxiv.") && !isArxivHost(host)) return notFound()
 
         awaitLatch(bundlesLatch)
 
@@ -145,7 +163,7 @@ object MatAssetStore {
         return notFound()
     }
 
-    private fun loadPhase1DocStart(am: AssetManager) {
+    private fun loadPhase1DocStart(am: AssetManager, bridgeToken: String) {
         val bridgeJs = readText(am, "bridge.js")
         val darkCss = readText(am, "mat/dark.css")
         val winterCss = readText(am, "mat/winter.css")
@@ -157,11 +175,15 @@ object MatAssetStore {
         val contentCssBlock = buildStyleInjector("mat-content-css", contentCss)
 
         docStartMa = buildDocStartScript(
+            bridgeToken = bridgeToken,
+            isMathAcademy = true,
             bridgeJs = bridgeJs,
             cssBlocks = listOf(darkCssBlock, winterCssBlock, contentCssBlock),
             darkJs = darkJs
         )
         docStartArxiv = buildDocStartScript(
+            bridgeToken = bridgeToken,
+            isMathAcademy = false,
             bridgeJs = bridgeJs,
             cssBlocks = listOf(darkCssBlock, contentCssBlock),
             darkJs = darkJs
@@ -187,7 +209,7 @@ object MatAssetStore {
 
         val bundleMaCss = concat(cssSep, cheatCss, calcCss, drawCss)
         val bundleArxivCss = concat(cssSep, calcCss, drawCss)
-        // Strict order: colors -> winter -> content -> cheat -> calc -> draw (draw.js reads __matCheat)
+        // Strict order: colors -> winter -> content -> cheat -> calc -> draw
         val bundleMaJs = concat(jsSep, colorsJs, winterJs, contentJs, cheatJs, calcJs, drawJs)
         val bundleArxivJs = concat(jsSep, colorsJs, contentJs, calcJs, drawJs)
 
@@ -220,10 +242,41 @@ object MatAssetStore {
     }
 
     private fun buildDocStartScript(
+        bridgeToken: String,
+        isMathAcademy: Boolean,
         bridgeJs: String,
         cssBlocks: List<String>,
         darkJs: String
-    ): String = buildString(bridgeJs.length + darkJs.length + cssBlocks.sumOf { it.length } + 900) {
+    ): String = buildString(bridgeJs.length + darkJs.length + cssBlocks.sumOf { it.length } + 1500) {
+        val quotedToken = quoteJsString(bridgeToken)
+        val hostCheck = if (isMathAcademy) "/(^|\\.)mathacademy\\.com\$/i" else "/(^|\\.)arxiv\\.org\$/i"
+        // Top-frame + strict HTTPS host-gated IIFE: keeps __matTok & __matCfg completely private
+        append("(function(){\n")
+        append("if (window !== window.top) return;\n")
+        append("if (location.protocol !== 'https:' || !$hostCheck.test(location.hostname)) return;\n")
+        append("var __matTok = $quotedToken;\n")
+        append(
+            """
+            (function(){
+              var raw = window._MatNativeRaw;
+              if (!raw || window.MatNative) return;
+              window.MatNative = Object.freeze({
+                getBootConfig: function(){ return raw.getBootConfig(__matTok); },
+                cacheGetMem: function(s){ return raw.cacheGetMem(__matTok, s); },
+                postMessage: function(id, msg){ return raw.postMessage(__matTok, id, msg); },
+                onState: function(s){ return raw.onState(__matTok, s); },
+                onDrawState: function(s){ return raw.onDrawState(__matTok, s); },
+                onViewportMetrics: function(s){ return raw.onViewportMetrics(__matTok, s); },
+                onDarkChanged: function(d){ return raw.onDarkChanged(__matTok, !!d); },
+                onXpChanged: function(c, g){ return raw.onXpChanged(__matTok, c, g); },
+                copyToClipboard: function(t){ return raw.copyToClipboard(__matTok, t); },
+                onMathPreFocus: function(mq){ return raw.onMathPreFocus(__matTok, !!mq); },
+                onMathInputFocus: function(f, mq, wantIme){ return raw.onMathInputFocus(__matTok, !!f, !!mq, !!wantIme); }
+              });
+            })();
+            """.trimIndent()
+        )
+        append("\n;\n")
         append(bridgeJs)
         append("\n;\n")
         for (block in cssBlocks) {
@@ -235,7 +288,9 @@ object MatAssetStore {
             var __matCfg = null;
             try {
               if (window.MatNative && window.MatNative.getBootConfig) {
-                __matCfg = JSON.parse(window.MatNative.getBootConfig());
+                var _rawCfg = window.MatNative.getBootConfig();
+                var _p = _rawCfg ? JSON.parse(_rawCfg) : null;
+                if (_p && typeof _p.theme === 'string') __matCfg = _p;
               }
             } catch(e) {}
             if (__matCfg) {
@@ -252,6 +307,7 @@ object MatAssetStore {
         )
         append('\n')
         append(darkJs)
+        append('\n')
         append(
             """
             } else if (__matCfg && window.__matDark.setTheme) {
@@ -261,13 +317,14 @@ object MatAssetStore {
               if (window.__matSetPageScale) window.__matSetPageScale(__matCfg.scale, __matCfg.dpW);
               if (window.__matMqSetSystemIme) window.__matMqSetSystemIme(!!__matCfg.sysIme);
             }
+            })();
             """.trimIndent()
         )
     }
 
     private fun buildStyleInjector(id: String, css: String): String {
         val quoted = quoteJsString(css)
-        return "(function(){if(document.getElementById('$id'))return;var t=document.head||document.documentElement;if(!t)return;var s=document.createElement('style');s.id='$id';s.textContent=$quoted;t.appendChild(s);})();"
+        return "(function(){function ins(){if(document.getElementById('$id'))return true;var t=document.head||document.documentElement;if(!t)return false;var s=document.createElement('style');s.id='$id';s.textContent=$quoted;var ref=document.getElementById('mat-suite-css')||document.getElementById('mat-katex-css');t.insertBefore(s,ref&&ref.parentNode===t?ref:null);return true;}if(!ins()){var mo=new MutationObserver(function(){if(ins())mo.disconnect();});mo.observe(document,{childList:true,subtree:true});}document.addEventListener('DOMContentLoaded',function(){var el=document.getElementById('$id');if(el&&document.head){var ref=document.getElementById('mat-suite-css')||document.getElementById('mat-katex-css');document.head.insertBefore(el,ref&&ref.parentNode===document.head?ref:null);}else if(!el){ins();}},{once:true});})();"
     }
 
     private fun quoteJsString(s: String): String {
@@ -327,8 +384,9 @@ object MatAssetStore {
     )
 
     private fun awaitLatch(latch: CountDownLatch) {
+        if (!started.get()) return
         try {
-            latch.await()
+            latch.await(5, TimeUnit.SECONDS)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         }

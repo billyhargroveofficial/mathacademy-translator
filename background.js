@@ -12,6 +12,8 @@ const DEFAULTS = {
 async function getSettings() {
   const saved = { ...((await api.storage.local.get('settings')).settings || {}) };
   if (!saved.deepseekKey) delete saved.deepseekKey;
+  if (!saved.deepseekModel) delete saved.deepseekModel;
+  if (!saved.targetLang) delete saved.targetLang;
   delete saved.provider;
   delete saved.anthropicKey;
   delete saved.anthropicModel;
@@ -35,20 +37,65 @@ async function sha1(s) {
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function parseJsonObject(text) {
-  // Модели пишут LaTeX внутри JSON с одним обратным слэшем: «\mathbb» ломает разбор, а «\frac» тихо
-  // превращается в перевод страницы + «rac». Команду из 2+ латинских букв после одиночного «\» экранируем.
-  text = text.replace(/(?<!\\)\\(?=[A-Za-z]{2,})/g, '\\\\');
-  try { return JSON.parse(text); } catch {}
+const LATEX_ESCAPE_RE = /(?<!\\)\\(?!(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))(?=[A-Za-z]{2,})/g;
+const INLINE_LATEX_SEG_RE = /\$\$[^$"\n]+\$\$|(?<!\\)\$[^$"\n]+(?<!\\)\$|(?<!\\)\\\([^"\n]+?\\\)|(?<!\\)\\\[[^"\n]+?\\\]/g;
+const CURRENCY_PROSE_RE = /^\$\d[\d,.]*(?:\s+[A-Za-zА-Яа-я]{2,}|[\s.,;:!?)\-–—/+%kMB"\\]*$)/;
+const INLINE_LATEX_BS_RE = /(\\+)(?=(?!u[0-9a-fA-F]{4})(?![bfnrt](?![A-Za-z]))[A-Za-z{},;:!| %_#&^~()[\]])/g;
+const ARXIV_ID_RE = /^(?:\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+(?:\.[A-Z]{2})?\/\d{7}(?:v\d+)?)$/;
+
+let cacheEpoch = 0;
+api.storage?.onChanged?.addListener((changes, area) => {
+  if (area !== 'local' || !changes) return;
+  if (changes.settings || Object.keys(changes).some((k) => (k.startsWith('t:') || k.startsWith('w2:')) && changes[k]?.newValue === undefined)) {
+    cacheEpoch++;
+  }
+});
+
+function repairInlineLatexBackslashes(raw) {
+  if (!raw.includes('\\')) return raw;
+  if (!raw.includes('$') && !raw.includes('\\(') && !raw.includes('\\[')) return raw;
+  return raw.replace(INLINE_LATEX_SEG_RE, (seg) => {
+    if (seg[0] === '$' && seg[1] !== '$' && CURRENCY_PROSE_RE.test(seg)) return seg;
+    return seg.replace(INLINE_LATEX_BS_RE, (m) => (m.length % 2 === 1 ? m + '\\' : m));
+  });
+}
+
+function tryParseJsonObj(text) {
+  try {
+    const v = JSON.parse(text);
+    if (v && typeof v === 'object' && !Array.isArray(v)) return v;
+  } catch {}
   const a = text.indexOf('{'), b = text.lastIndexOf('}');
-  if (a >= 0 && b > a) return JSON.parse(text.slice(a, b + 1));
+  if (a >= 0 && b > a) {
+    try {
+      const v = JSON.parse(text.slice(a, b + 1));
+      if (v && typeof v === 'object' && !Array.isArray(v)) return v;
+    } catch {}
+  }
+  return null;
+}
+
+function parseJsonObject(text, repairLatex = false) {
+  if (typeof text !== 'string') throw new Error('Модель вернула не JSON');
+  if (repairLatex && text.includes('\\')) {
+    const inlineRepaired = repairInlineLatexBackslashes(text);
+    const fullRepaired = inlineRepaired.replace(LATEX_ESCAPE_RE, '\\\\');
+    const obj = tryParseJsonObj(fullRepaired) || tryParseJsonObj(inlineRepaired);
+    if (obj) return obj;
+  }
+  const direct = tryParseJsonObj(text);
+  if (direct) return direct;
+  if (text.includes('\\')) {
+    const repaired = tryParseJsonObj(text.replace(LATEX_ESCAPE_RE, '\\\\'));
+    if (repaired) return repaired;
+  }
   throw new Error('Модель вернула не JSON');
 }
 
-async function callDeepSeek(s, payload, system = SYSTEM(s.targetLang)) {
+async function callDeepSeek(s, payload, system = SYSTEM(s.targetLang), { timeoutMs = 30000, repairLatex = false } = {}) {
   const r = await fetch('https://api.deepseek.com/chat/completions', {
     method: 'POST',
-    signal: AbortSignal.timeout(30000),
+    signal: AbortSignal.timeout(timeoutMs),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.deepseekKey}` },
     body: JSON.stringify({
       model: s.deepseekModel,
@@ -62,26 +109,27 @@ async function callDeepSeek(s, payload, system = SYSTEM(s.targetLang)) {
   });
   if (!r.ok) throw new Error(`DeepSeek ${r.status}: ${(await r.text()).slice(0, 300)}`);
   const j = await r.json();
-  return parseJsonObject(j.choices[0].message.content);
+  return parseJsonObject(j.choices?.[0]?.message?.content, repairLatex);
 }
 
 async function translate(sources) {
+  const ep = cacheEpoch;
   const s = await getSettings();
   const prefix = `t:deepseek:${s.targetLang}:`;
   const keys = await Promise.all(sources.map((src) => sha1(src).then((h) => prefix + h)));
   const cached = await api.storage.local.get(keys);
-  const out = sources.map((_, i) => cached[keys[i]] ?? null);
+  const out = sources.map((_, i) => cached[keys[i]] || null);
   const missing = out.map((v, i) => (v == null ? i : -1)).filter((i) => i >= 0);
   if (missing.length) {
     const payload = Object.fromEntries(missing.map((i) => [String(i), sources[i]]));
     if (!s.deepseekKey) throw new Error('Нет ключа DeepSeek — откройте настройки расширения');
-    const res = await callDeepSeek(s, payload);
+    const res = await callDeepSeek(s, payload, SYSTEM(s.targetLang), { repairLatex: true });
     const toStore = {};
     for (const i of missing) {
       const t = res[String(i)];
-      if (typeof t === 'string') { out[i] = t; toStore[keys[i]] = t; }
+      if (typeof t === 'string' && t.length > 0) { out[i] = t; toStore[keys[i]] = t; }
     }
-    await api.storage.local.set(toStore);
+    if (ep === cacheEpoch && Object.keys(toStore).length) await api.storage.local.set(toStore).catch(() => {});
   }
   return out;
 }
@@ -107,8 +155,10 @@ async function arxivSlot() {
 }
 
 async function fetchAbstracts(ids) {
+  const safeIds = ids.filter((id) => ARXIV_ID_RE.test(id));
+  if (!safeIds.length) return {};
   await arxivSlot();
-  const r = await fetch(`https://export.arxiv.org/api/query?id_list=${ids.join(',')}&max_results=${ids.length}`,
+  const r = await fetch(`https://export.arxiv.org/api/query?id_list=${safeIds.join(',')}&max_results=${safeIds.length}`,
     { signal: AbortSignal.timeout(30000) });
   if (!r.ok) throw new Error(`arXiv API ${r.status}`);
   const xml = await r.text();
@@ -122,10 +172,11 @@ async function fetchAbstracts(ids) {
 }
 
 async function explain(ids, cacheOnly = false) {
+  const ep = cacheEpoch;
   const s = await getSettings();
   const keys = ids.map((id) => `w2:${s.targetLang}:${id}`);   // w2 — с LaTeX
   const cached = await api.storage.local.get(keys);
-  const out = ids.map((_, i) => cached[keys[i]] ?? null);
+  const out = ids.map((_, i) => cached[keys[i]] || null);
   const missing = ids.filter((_, i) => out[i] == null);
   if (missing.length && !cacheOnly) {
     let abs = await fetchAbstracts(missing);
@@ -135,10 +186,12 @@ async function explain(ids, cacheOnly = false) {
     const payload = Object.fromEntries(missing.filter((id) => abs[id]).map((id) => [id, abs[id]]));
     if (Object.keys(payload).length) {
       if (!s.deepseekKey) throw new Error('Нет ключа DeepSeek — откройте настройки расширения');
-      const res = await callDeepSeek(s, payload, WHY_SYSTEM(s.targetLang));
+      const res = await callDeepSeek(s, payload, WHY_SYSTEM(s.targetLang), { timeoutMs: 60000, repairLatex: true });
       const toStore = {};
-      ids.forEach((id, i) => { if (typeof res[id] === 'string') { out[i] = res[id]; toStore[keys[i]] = res[id]; } });
-      await api.storage.local.set(toStore);
+      ids.forEach((id, i) => {
+        if (typeof res[id] === 'string' && res[id].length > 0) { out[i] = res[id]; toStore[keys[i]] = res[id]; }
+      });
+      if (ep === cacheEpoch && Object.keys(toStore).length) await api.storage.local.set(toStore).catch(() => {});
     }
   }
   return out;
@@ -147,27 +200,39 @@ async function explain(ids, cacheOnly = false) {
 function handle(msg, sender) {
   if (msg?.type === 'captureTab') {
     const winId = sender?.tab?.windowId;
-    if (winId == null) return Promise.resolve({ ok: false, error: 'Нет окна вкладки' });
+    if (winId == null || !sender?.tab?.active) return Promise.resolve({ ok: false, error: 'Вкладка не активна' });
     return api.tabs.captureVisibleTab(winId, { format: 'png' })
       .then((dataUrl) => ({ ok: true, dataUrl }), (e) => ({ ok: false, error: String(e.message || e) }));
   }
   if (msg?.type === 'explain') {
+    if (!Array.isArray(msg.ids)) return Promise.resolve({ ok: false, error: 'Некорректный список ids' });
     return explain(msg.ids, !!msg.cacheOnly).then((t) => ({ ok: true, t }), (e) => ({ ok: false, error: String(e.message || e) }));
   }
   if (msg?.type === 'translate') {
+    if (!Array.isArray(msg.sources)) return Promise.resolve({ ok: false, error: 'Некорректный список sources' });
     return translate(msg.sources).then((t) => ({ ok: true, t }), (e) => ({ ok: false, error: String(e.message || e) }));
   }
   if (msg?.type === 'cacheGet') {
+    if (!Array.isArray(msg.sources)) return Promise.resolve({ ok: false, error: 'Некорректный список sources' });
     return (async () => {
       const s = await getSettings();
       const prefix = `t:deepseek:${s.targetLang}:`;
       const keys = await Promise.all(msg.sources.map((src) => sha1(src).then((h) => prefix + h)));
       const cached = await api.storage.local.get(keys);
-      return { ok: true, t: keys.map((k) => cached[k] ?? null) };
+      return { ok: true, t: keys.map((k) => cached[k] || null) };
     })().catch((e) => ({ ok: false, error: String(e.message || e) }));
   }
-  if (msg?.type === 'settings') return getSettings();
+  if (msg?.type === 'settings') {
+    const extOrigin = api.runtime.getURL('');
+    const isExtPage = sender?.id === api.runtime.id
+      && typeof sender?.url === 'string'
+      && sender.url.startsWith(extOrigin);
+    return getSettings().then((s) => (
+      isExtPage ? s : { targetLang: s.targetLang, autoTranslate: s.autoTranslate }
+    ));
+  }
   if (msg?.type === 'invalidate') {
+    if (!Array.isArray(msg.sources)) return Promise.resolve();
     return Promise.all(msg.sources.map(sha1)).then(async (hs) => {
       const s = await getSettings();
       await api.storage.local.remove(hs.map((h) => `t:deepseek:${s.targetLang}:${h}`));
@@ -178,8 +243,12 @@ function handle(msg, sender) {
 
 // Chrome не принимает Promise из обработчика, поэтому отвечаем через sendResponse.
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  const r = handle(msg, sender);
-  if (r && typeof r.then === 'function') { r.then(sendResponse, (e) => sendResponse({ ok: false, error: String(e) })); return true; }
+  try {
+    const r = handle(msg, sender);
+    if (r && typeof r.then === 'function') { r.then(sendResponse, (e) => sendResponse({ ok: false, error: String(e) })); return true; }
+  } catch (e) {
+    sendResponse({ ok: false, error: String(e) });
+  }
 });
 
 async function sendToggle(tabId) {

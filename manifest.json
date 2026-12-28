@@ -29,6 +29,16 @@
   "content_scripts": [
     {
       "matches": [
+        "*://arxiv.org/*",
+        "*://*.arxiv.org/*"
+      ],
+      "js": [
+        "arxiv-cats.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
         "*://mathacademy.com/*",
         "*://*.mathacademy.com/*",
         "*://arxiv.org/*",
@@ -48,16 +58,6 @@
         "cheat.css",
         "calc.css",
         "draw.css"
-      ],
-      "run_at": "document_idle"
-    },
-    {
-      "matches": [
-        "*://arxiv.org/*",
-        "*://*.arxiv.org/*"
-      ],
-      "js": [
-        "arxiv-cats.js"
       ],
       "run_at": "document_idle"
     }
@@ -80,7 +80,9 @@
       ],
       "matches": [
         "*://mathacademy.com/*",
-        "*://*.mathacademy.com/*"
+        "*://*.mathacademy.com/*",
+        "*://arxiv.org/*",
+        "*://*.arxiv.org/*"
       ]
     }
   ],

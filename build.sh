@@ -5,12 +5,21 @@ cd "$(dirname "$0")"
 FILES="katex katex.min.js arxiv-cats.js katex.LICENSE background.js colors.js content.js content.css cheat.js cheat.css calc.js calc.css draw.js draw.css options.html options.js README.md"
 # Не удаляем саму папку dist/chrome через rm -rf, чтобы Chrome Shared не терял распакованное расширение при сборке под iOS/Safari.
 mkdir -p dist/chrome
+find dist/chrome -mindepth 1 -maxdepth 1 ! -name _metadata -exec rm -rf {} +
 cp -R $FILES sw.js dark.js dark.css winter.js winter.css gemini-portal.js gemini-portal.css gemini-frame.js dnr_gemini.json popup.html popup.js icons dist/chrome/ && cp manifest.chrome.json dist/chrome/manifest.json
 if [ -f config.local.js ]; then cp config.local.js dist/chrome/config.local.js; else cp config.local.example.js dist/chrome/config.local.js; fi
+rm -f mathacademy-translator.xpi
 if [ -f config.local.js ]; then
-  rm -f mathacademy-translator.xpi && zip -qr mathacademy-translator.xpi manifest.json $FILES config.local.js
+  zip -qr mathacademy-translator.xpi manifest.json $FILES config.local.js
 else
-  rm -f mathacademy-translator.xpi && zip -qr mathacademy-translator.xpi manifest.json $FILES
+  XPI_TMP="$(mktemp -d)"
+  trap 'rm -rf "$XPI_TMP"' EXIT INT TERM
+  cp -R manifest.json $FILES "$XPI_TMP/"
+  cp config.local.example.js "$XPI_TMP/config.local.js"
+  (cd "$XPI_TMP" && zip -qr out.xpi manifest.json $FILES config.local.js)
+  mv "$XPI_TMP/out.xpi" mathacademy-translator.xpi
+  rm -rf "$XPI_TMP"
+  trap - EXIT INT TERM
 fi
 
 # Safari: dist/safari + Xcode-проект safari/ (конвертер Apple) + сборка .app с подписью Apple Development.

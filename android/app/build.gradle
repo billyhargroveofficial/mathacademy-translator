@@ -10,6 +10,21 @@ def signingProps = new Properties()
 if (signingPropsFile.exists()) {
     signingPropsFile.withInputStream { signingProps.load(it) }
 }
+def requiredSigningKeys = ['storeFile', 'storePassword', 'keyAlias', 'keyPassword']
+def hasCompleteSigning = signingPropsFile.isFile() && requiredSigningKeys.every { signingProps.getProperty(it)?.trim() }
+gradle.taskGraph.whenReady { graph ->
+    def signingTasks = ['validateSigningRelease', 'packageRelease', 'assembleRelease', 'bundleRelease', 'signReleaseBundle'] as Set
+    def needsSigning = graph.allTasks.any { signingTasks.contains(it.name) }
+    if (needsSigning) {
+        if (!hasCompleteSigning) {
+            throw new GradleException("Missing/incomplete release signing properties: ${signingPropsFile}")
+        }
+        def ks = file(signingProps.getProperty('storeFile'))
+        if (!ks.isFile()) {
+            throw new GradleException("Missing release keystore file: ${ks}")
+        }
+    }
+}
 
 def extensionRoot = file('../..')
 def chromeManifestFile = new File(extensionRoot, 'manifest.chrome.json')
@@ -29,8 +44,8 @@ android {
         applicationId 'ru.billyhargrove.matranslator'
         minSdk 26
         targetSdk 35
-        versionCode 13
-        versionName '2.0.0'
+        versionCode 14
+        versionName '2.0.1'
         resourceConfigurations += ['ru', 'en']
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a'
@@ -39,7 +54,7 @@ android {
 
     signingConfigs {
         release {
-            if (signingProps.containsKey('storeFile')) {
+            if (hasCompleteSigning) {
                 storeFile file(signingProps.getProperty('storeFile'))
                 storePassword signingProps.getProperty('storePassword')
                 keyAlias signingProps.getProperty('keyAlias')
@@ -57,7 +72,7 @@ android {
             debuggable false
             minifyEnabled true
             shrinkResources true
-            if (signingProps.containsKey('storeFile')) {
+            if (hasCompleteSigning) {
                 signingConfig signingConfigs.release
             }
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
@@ -85,8 +100,8 @@ android {
     }
 
     lint {
-        abortOnError false
-        checkReleaseBuilds false
+        abortOnError true
+        checkReleaseBuilds true
     }
 
     packaging {
@@ -116,6 +131,7 @@ def syncMatAssets = tasks.register('syncMatAssets', Sync) {
     from(extensionRoot) {
         include sharedExtensionFiles
         include 'katex/fonts/*.woff2', 'katex.LICENSE'
+        exclude 'android/**', 'dist/**', 'safari/**', 'safari-ios/**', '.git/**'
         into 'mat'
     }
 
@@ -132,6 +148,23 @@ def syncMatAssets = tasks.register('syncMatAssets', Sync) {
         sharedExtensionFiles.each { path ->
             if (!new File(extensionRoot, path).isFile()) {
                 throw new GradleException("Missing shared extension asset: ${path}")
+            }
+        }
+    }
+
+    doLast {
+        def required = [
+            'bridge.js',
+            'mat/dark.css', 'mat/winter.css', 'mat/content.css', 'mat/dark.js',
+            'mat/cheat.css', 'mat/calc.css', 'mat/draw.css',
+            'mat/katex/katex.min.css', 'mat/katex.min.js', 'mat/arxiv-cats.js',
+            'mat/colors.js', 'mat/winter.js', 'mat/content.js',
+            'mat/cheat.js', 'mat/calc.js', 'mat/draw.js'
+        ]
+        def outDir = generatedAssetsDir.get().asFile
+        required.each { rel ->
+            if (!new File(outDir, rel).isFile()) {
+                throw new GradleException("MatAssetStore required asset missing after sync: ${rel}")
             }
         }
     }

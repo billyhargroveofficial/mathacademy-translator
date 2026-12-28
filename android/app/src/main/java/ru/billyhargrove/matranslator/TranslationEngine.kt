@@ -13,7 +13,9 @@ import org.json.JSONObject
 import java.security.MessageDigest
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 class TranslationEngine(
     private val prefs: Prefs,
@@ -44,7 +46,12 @@ class TranslationEngine(
     }
 
     private val jsonType = "application/json; charset=utf-8".toMediaType()
-    private val latexEscapeRegex = Regex("""(?<!\\)\\(?=[A-Za-z]{2,})""")
+    // Repair raw LaTeX backslashes BEFORE AOSP JSONTokener (which silently drops unknown escapes!)
+    private val latexEscapeRegex = Regex("""(?<!\\)\\(?!(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))(?=[A-Za-z]{2,})""")
+    private val inlineLatexSegmentRegex = Regex("""\$\$[^$"\n]+\$\$|(?<!\\)\$[^$"\n]+(?<!\\)\$|(?<!\\)\\\([^"\n]+?\\\)|(?<!\\)\\\[[^"\n]+?\\\]""")
+    private val currencyProseRegex = Regex("""^\$\d[\d,.]*(?:\s+[A-Za-zА-Яа-я]{2,}|[\s.,;:!?)\-–—/+%kMB"\\]*$)""")
+    private val inlineLatexBsRegex = Regex("""(\\+)(?=(?!u[0-9a-fA-F]{4})(?![bfnrt](?![A-Za-z]))[A-Za-z{},;:!| %_#&^~()\[\]])""")
+    private val arxivIdRegex = Regex("""^(?:\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+(?:\.[A-Z]{2})?/\d{7}(?:v\d+)?)$""")
     private val entryRegex = Regex("""<entry>([\s\S]*?)</entry>""")
     private val idRegex = Regex("""<id>[^<]*/abs/([^<]+?)(v\d+)?</id>""")
     private val titleRegex = Regex("""<title>([\s\S]*?)</title>""")
@@ -53,13 +60,21 @@ class TranslationEngine(
     private val wsRegex = Regex("\\s+")
 
     private val inFlight = ConcurrentHashMap<String, CompletableFuture<String?>>()
+    private val configGen = AtomicLong(0L)
     private val promptCache = ConcurrentHashMap<String, String>()
     private val sha1Digest = ThreadLocal.withInitial { MessageDigest.getInstance("SHA-1") }
     private val hexChars = "0123456789abcdef".toCharArray()
 
     @Volatile
-    private var arxivNextAt = 0L
+    private var arxivNextAtNanos = 0L
     private val arxivLock = Any()
+
+    @Volatile
+    private var rateLimitUntilNanos = 0L
+
+    fun onConfigChanged() {
+        configGen.incrementAndGet()
+    }
 
     fun prewarm() {
         try { Dns.SYSTEM.lookup("api.deepseek.com") } catch (_: Exception) {}
@@ -99,23 +114,60 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
         return String(chars)
     }
 
-    private fun parseJsonObject(raw: String): JSONObject {
-        val text = if (raw.indexOf('\\') >= 0) latexEscapeRegex.replace(raw, """\\\\""") else raw
-        try {
-            return JSONObject(text)
-        } catch (_: Exception) {
-        }
+    private fun tryParseDirect(text: String): JSONObject? {
+        try { return JSONObject(text) } catch (_: Exception) {}
         val a = text.indexOf('{')
         val b = text.lastIndexOf('}')
         if (a >= 0 && b > a) {
-            return JSONObject(text.substring(a, b + 1))
+            try { return JSONObject(text.substring(a, b + 1)) } catch (_: Exception) {}
         }
+        return null
+    }
+
+    private fun repairInlineLatexBackslashes(raw: String): String {
+        if (raw.indexOf('\\') < 0) return raw
+        if (raw.indexOf('$') < 0 && !raw.contains("\\(") && !raw.contains("\\[")) return raw
+        return inlineLatexSegmentRegex.replace(raw) { m ->
+            val seg = m.value
+            if (seg.length >= 2 && seg[0] == '$' && seg[1] != '$' && currencyProseRegex.containsMatchIn(seg)) {
+                seg
+            } else {
+                inlineLatexBsRegex.replace(seg) { bm ->
+                    val bs = bm.groupValues[1]
+                    if (bs.length % 2 == 1) bs + "\\" else bs
+                }
+            }
+        }
+    }
+
+    private fun parseJsonObject(raw: String, repairLatex: Boolean = false): JSONObject {
+        if (raw.indexOf('\\') >= 0) {
+            // Run inline LaTeX backslash repair BEFORE AOSP JSONTokener (which silently strips unknown escapes like \alpha and corrupts \theta/\beta/\nu)
+            val inlineRepaired = repairInlineLatexBackslashes(raw)
+            val fullRepaired = latexEscapeRegex.replace(inlineRepaired, """\\\\""")
+            tryParseDirect(fullRepaired)?.let { return it }
+            if (repairLatex || inlineRepaired != raw) {
+                tryParseDirect(inlineRepaired)?.let { return it }
+            }
+        }
+        tryParseDirect(raw)?.let { return it }
         throw IllegalStateException("Модель вернула не JSON")
     }
 
-    private fun callDeepSeek(payload: JSONObject, system: String, client: OkHttpClient = http): JSONObject {
+    private fun callDeepSeek(
+        payload: JSONObject,
+        system: String,
+        client: OkHttpClient = http,
+        repairLatex: Boolean = false
+    ): JSONObject {
         val key = prefs.deepseekKey
         if (key.isBlank()) throw IllegalStateException("Нет ключа DeepSeek — откройте настройки")
+        val nowNanos = System.nanoTime()
+        val cooldownRemMs = TimeUnit.NANOSECONDS.toMillis(rateLimitUntilNanos - nowNanos)
+        if (cooldownRemMs > 0L) {
+            val sec = ((cooldownRemMs + 999L) / 1000L).coerceAtLeast(1L)
+            throw IllegalStateException("DeepSeek 429: пауза ${sec}с")
+        }
         val body = JSONObject().apply {
             put("model", prefs.deepseekModel)
             put("temperature", 1.0)
@@ -135,23 +187,29 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
         client.newCall(req).execute().use { resp ->
             val respBody = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
+                if (resp.code == 429) {
+                    val retrySec = resp.header("Retry-After")?.trim()?.toLongOrNull()?.coerceIn(2L, 60L) ?: 5L
+                    rateLimitUntilNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(retrySec)
+                }
                 throw IllegalStateException("DeepSeek ${resp.code}: ${respBody.take(300)}")
             }
             val j = JSONObject(respBody)
             val content = j.getJSONArray("choices").getJSONObject(0)
                 .getJSONObject("message").getString("content")
-            return parseJsonObject(content)
+            return parseJsonObject(content, repairLatex = repairLatex)
         }
     }
 
     fun translate(sources: List<String>): JSONArray {
         val lang = prefs.targetLang
+        val gen = configGen.get()
+        val clearEp = cache.currentClearEpoch()
         val prefix = "t:deepseek:$lang:"
         val keys = sources.map { prefix + sha1(it) }
         val cached = cache.getBatch(keys)
         val out = arrayOfNulls<String>(sources.size)
 
-        val owned = LinkedHashMap<String, Pair<String, CompletableFuture<String?>>>()
+        val owned = LinkedHashMap<String, Triple<String, String, CompletableFuture<String?>>>()
         val awaited = LinkedHashMap<String, CompletableFuture<String?>>()
         val missingIndices = mutableListOf<Int>()
 
@@ -165,52 +223,80 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
             missingIndices.add(i)
             if (owned.containsKey(k) || awaited.containsKey(k)) continue
 
+            val flightKey = "$gen:$k"
             val newFuture = CompletableFuture<String?>()
-            val existing = inFlight.putIfAbsent(k, newFuture)
+            val existing = inFlight.putIfAbsent(flightKey, newFuture)
             if (existing == null) {
-                owned[k] = sources[i] to newFuture
+                owned[k] = Triple(flightKey, sources[i], newFuture)
             } else {
                 awaited[k] = existing
             }
         }
 
+        val deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(35)
         val resolved = HashMap<String, String>(owned.size + awaited.size)
+
         if (owned.isNotEmpty()) {
             try {
                 val payload = JSONObject()
                 val ownedList = owned.entries.toList()
-                ownedList.forEachIndexed { idx, (_, pair) ->
-                    payload.put(idx.toString(), pair.first)
+                ownedList.forEachIndexed { idx, (_, triple) ->
+                    payload.put(idx.toString(), triple.second)
                 }
-                val res = callDeepSeek(payload, systemPrompt(lang), http)
+                val res = callDeepSeek(payload, systemPrompt(lang), http, repairLatex = true)
                 val toStore = HashMap<String, String>(ownedList.size)
-                ownedList.forEachIndexed { idx, (k, pair) ->
+                val results = ArrayList<Pair<CompletableFuture<String?>, String?>>(ownedList.size)
+                ownedList.forEachIndexed { idx, (k, triple) ->
                     val idStr = idx.toString()
-                    val t = if (res.has(idStr) && !res.isNull(idStr)) res.optString(idStr, "") else ""
+                    val t = (res.opt(idStr) as? String).orEmpty()
                     val finalVal = t.ifEmpty { null }
                     if (finalVal != null) {
                         resolved[k] = finalVal
                         toStore[k] = finalVal
                     }
-                    pair.second.complete(finalVal)
+                    results.add(triple.third to finalVal)
                 }
-                cache.putBatchAsync(toStore)
+                if (configGen.get() == gen) {
+                    cache.putBatchAsync(toStore, clearEp)
+                }
+                for ((_, triple) in owned) {
+                    inFlight.remove(triple.first, triple.third)
+                }
+                for ((fut, v) in results) {
+                    fut.complete(v)
+                }
             } catch (e: Throwable) {
-                for ((_, pair) in owned) pair.second.complete(null)
+                for ((_, triple) in owned) {
+                    inFlight.remove(triple.first, triple.third)
+                }
+                for ((_, triple) in owned) triple.third.completeExceptionally(e)
                 throw e
             } finally {
-                for ((k, pair) in owned) {
-                    inFlight.remove(k, pair.second)
-                    if (!pair.second.isDone) pair.second.complete(null)
+                for ((_, triple) in owned) {
+                    inFlight.remove(triple.first, triple.third)
+                    if (!triple.third.isDone) triple.third.complete(null)
                 }
             }
         }
 
+        var firstAwaitError: Throwable? = null
         for ((k, fut) in awaited) {
+            val remMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime())
+            if (remMs <= 0L && !fut.isDone) continue
             try {
-                fut.get(34, TimeUnit.SECONDS)?.let { resolved[k] = it }
+                val waitMs = if (fut.isDone) 0L else remMs
+                fut.get(waitMs, TimeUnit.MILLISECONDS)?.let { resolved[k] = it }
+            } catch (ie: InterruptedException) {
+                Thread.currentThread().interrupt()
+                break
+            } catch (ee: ExecutionException) {
+                if (firstAwaitError == null) firstAwaitError = ee.cause ?: ee
             } catch (_: Exception) {
             }
+        }
+
+        if (resolved.isEmpty() && cached.isEmpty() && firstAwaitError != null) {
+            throw firstAwaitError
         }
 
         for (i in missingIndices) {
@@ -261,17 +347,19 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
     private fun arxivSlot() {
         val waitMs: Long
         synchronized(arxivLock) {
-            val now = System.currentTimeMillis()
-            val at = maxOf(now, arxivNextAt)
-            arxivNextAt = at + 3100L
-            waitMs = at - now
+            val now = System.nanoTime()
+            val at = if (arxivNextAtNanos == 0L || now >= arxivNextAtNanos) now else arxivNextAtNanos
+            arxivNextAtNanos = at + TimeUnit.MILLISECONDS.toNanos(3100L)
+            waitMs = TimeUnit.NANOSECONDS.toMillis(at - now)
         }
-        if (waitMs > 0) Thread.sleep(waitMs)
+        if (waitMs > 0L) Thread.sleep(waitMs)
     }
 
     private fun fetchAbstracts(ids: List<String>): Map<String, JSONObject> {
+        val safeIds = ids.filter { arxivIdRegex.matches(it) }
+        if (safeIds.isEmpty()) return emptyMap()
         arxivSlot()
-        val url = "https://export.arxiv.org/api/query?id_list=${ids.joinToString(",")}&max_results=${ids.size}"
+        val url = "https://export.arxiv.org/api/query?id_list=${safeIds.joinToString(",")}&max_results=${safeIds.size}"
         val req = Request.Builder().url(url).get().build()
         explainHttp.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IllegalStateException("arXiv API ${resp.code}")
@@ -290,6 +378,8 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
 
     fun explain(ids: List<String>, cacheOnly: Boolean): JSONArray {
         val lang = prefs.targetLang
+        val gen = configGen.get()
+        val clearEp = cache.currentClearEpoch()
         val keys = ids.map { "w2:$lang:$it" }
         val cached = cache.getBatch(keys)
         val out = arrayOfNulls<String>(ids.size)
@@ -309,18 +399,18 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
             for (id in missing) abs[id]?.let { payload.put(id, it) }
             if (payload.length() > 0) {
                 val sys = whySystemPrompt(lang)
-                val res = callDeepSeek(payload, sys, explainHttp)
+                val res = callDeepSeek(payload, sys, explainHttp, repairLatex = true)
                 val toStore = HashMap<String, String>()
                 ids.forEachIndexed { i, id ->
-                    if (res.has(id) && !res.isNull(id)) {
-                        val t = res.optString(id, "")
-                        if (t.isNotEmpty()) {
-                            out[i] = t
-                            toStore[keys[i]] = t
-                        }
+                    val t = (res.opt(id) as? String).orEmpty()
+                    if (t.isNotEmpty()) {
+                        out[i] = t
+                        toStore[keys[i]] = t
                     }
                 }
-                cache.putBatchAsync(toStore)
+                if (configGen.get() == gen) {
+                    cache.putBatchAsync(toStore, clearEp)
+                }
             }
         }
         val arr = JSONArray()

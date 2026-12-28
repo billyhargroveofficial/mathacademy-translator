@@ -1,6 +1,7 @@
 package ru.billyhargrove.matranslator
 
 import android.annotation.SuppressLint
+import android.app.Dialog
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -15,13 +16,17 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.SpannableString
 import android.text.Spanned
@@ -36,13 +41,19 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.PixelCopy
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -55,6 +66,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -62,19 +74,25 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDialog
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.security.MessageDigest
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicLong
 
 class MainActivity : AppCompatActivity() {
 
@@ -90,24 +108,54 @@ class MainActivity : AppCompatActivity() {
         val accent: Int,
         val chipActiveBg: Int,
         val chipActiveFg: Int,
+        val chipActiveRipple: Int,
         val dotOk: Int,
         val dotBusy: Int,
         val dotErr: Int,
         val dotOff: Int,
-        val trackBg: Int
+        val trackBg: Int,
+        val switchOffThumb: Int,
+        val ripple: Int
     )
 
     private lateinit var prefs: Prefs
     private lateinit var cacheDb: TranslationCacheDb
     private lateinit var engine: TranslationEngine
+    private lateinit var bridgeTokenBytes: ByteArray
 
-    // Split pools so fast cache/cookie ops never starve behind DeepSeek HTTP calls
     private val fastExecutor = Executors.newFixedThreadPool(4) { r ->
         Thread(r, "mat-fast").apply { isDaemon = true }
     }
     private val netExecutor = Executors.newFixedThreadPool(12) { r ->
         Thread(r, "mat-net").apply { isDaemon = true }
     }
+
+    @Volatile private var activityDestroyed = false
+    @Volatile private var mainFrameUrl: String? = null
+    @Volatile private var cachedWebViewWidthPx = 0
+    @Volatile private var mathPadSystemIme = false
+    private val pageNavGen = AtomicLong(0L)
+    private var docStartInstalled = false
+    private var lastDocStartNavGen = -1L
+    private var docStartPendingGen = -1L
+    private var stripeCheckoutFlow = false
+
+    private var rendererCrashCount = 0
+    private var rendererCrashWindowStart = 0L
+    private var mainWebViewDead = false
+    private var savedWebViewIdx = 0
+    private var savedWebViewLp: ViewGroup.LayoutParams? = null
+    private var pendingDeferredReloadUrl: String? = null
+    private var manualRecoveryUrl: String? = null
+    private var pendingManualRecoveryToast = false
+    private var lastUserNavGestureAt = 0L
+    private var lastGeminiNavGestureAt = 0L
+    private var geminiCrashCount = 0
+    private var geminiCrashWindowStart = 0L
+    private var pendingGeminiReload = false
+    private val pendingDestroyPopups = LinkedHashSet<WebView>()
+    private var settingsResizeCallback: (() -> Unit)? = null
+    private var imeToggleSeq = 0L
 
     private lateinit var rootLayout: View
     private lateinit var topBar: View
@@ -118,7 +166,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var progressBar: ProgressBar
     private lateinit var inkHost: InkHostLayout
     private lateinit var inkOverlay: NativeInkOverlayView
-    private lateinit var webView: MathWebView
+    @Volatile private lateinit var webView: MathWebView
     private lateinit var btnBack: ImageButton
     private lateinit var btnReload: ImageButton
     private lateinit var btnHome: ImageButton
@@ -167,26 +215,44 @@ class MainActivity : AppCompatActivity() {
     private var mathPadBuilt = false
     private var mathPadIsMq = false
     private var mathPadFxPage = false
-    private var mathPadSystemIme = false
     private var lastMathPadBucket = -1
     private var lastMathPadHeight = 0
 
+    private var geminiPanelOpen = false
     private var geminiLoaded = false
     private var geminiWide = false
     private var geminiShotBusy = false
+    private var geminiShotFeedbackActive = false
+    private var geminiShotGen = 0L
     private var geminiShotWatchdog: Runnable? = null
+    private var geminiShotRestoreOverlays: (() -> Unit)? = null
+    private var gemShotResetRunnable: Runnable? = null
     private var scalePopup: PopupWindow? = null
-    private var lastWebViewWidthPx = 0
+    private var activeDialog: Dialog? = null
+    private var lastCanvasW = 0
+    private var lastCanvasH = 0
+    private var lastTopBarW = 0
 
-    @Volatile
-    private var translateEnabled = true
-    @Volatile
-    private var inFlightCount = 0
-    @Volatile
-    private var lastError = ""
+    @Volatile private var translateEnabled = true
+    @Volatile private var inFlightCount = 0
+    @Volatile private var lastError = ""
 
     private var penReceiverRegistered = false
     private var lastDoubleTapAt = 0L
+
+    private val webViewLayoutListener = View.OnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+        val w = right - left
+        if (w > 0 && w != cachedWebViewWidthPx) {
+            cachedWebViewWidthPx = w
+            if (isSupportedUrl(webView.url)) {
+                applyPageScale(prefs.pageScale)
+            }
+            val newBucket = currentMathPadBucket()
+            if (mathPadBuilt && newBucket != lastMathPadBucket) {
+                rebuildMathPadKeys()
+            }
+        }
+    }
 
     private val geminiFilePickerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -200,7 +266,7 @@ class MainActivity : AppCompatActivity() {
 
     private val penDoubleTapReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action != HUAWEI_PEN_DOUBLE_TAP || !hasWindowFocus()) return
+            if (intent.action != HUAWEI_PEN_DOUBLE_TAP || !hasWindowFocus() || !inkHost.inkEnabledForPage) return
             val now = System.currentTimeMillis()
             if (now - lastDoubleTapAt < 280L) return
             lastDoubleTapAt = now
@@ -218,15 +284,16 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        MatAssetStore.preloadAsync(this)
-        prefs = Prefs(this)
-        cacheDb = TranslationCacheDb(this)
-        engine = TranslationEngine(prefs, cacheDb)
+        val app = application as MatApplication
+        prefs = app.prefs
+        cacheDb = app.cacheDb
+        engine = app.engine
+        bridgeTokenBytes = app.bridgeToken.toByteArray(Charsets.UTF_8)
+        MatAssetStore.preloadAsync(this, app.bridgeToken)
         translateEnabled = prefs.autoTranslate
 
-        // Background warm-up: hydrate 2000 SQLite LRU entries + pre-resolve DeepSeek DNS
-        fastExecutor.execute { cacheDb.warmUp(2000) }
-        netExecutor.execute { engine.prewarm() }
+        safeExecute(fastExecutor) { cacheDb.warmUp(2000) }
+        safeExecute(netExecutor) { engine.prewarm() }
 
         requestMaxRefreshRate()
         setContentView(R.layout.activity_main)
@@ -287,6 +354,7 @@ class MainActivity : AppCompatActivity() {
                 insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             }
             v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            settingsResizeCallback?.let { cb -> v.post { if (!activityDestroyed) cb() } }
             insets
         }
 
@@ -299,25 +367,34 @@ class MainActivity : AppCompatActivity() {
         setupToolbar()
         applyChromeTheme(prefs.darkMode)
         applyImmersiveMode(prefs.immersiveMode)
+        applyResponsiveTopBar(resources.displayMetrics.widthPixels)
         btnScale.text = "${prefs.pageScale}%"
         updateTranslateButton()
 
-        // Track WebView width changes (orientation / split-screen) for viewport scale & adaptive keypad
-        webView.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+        topBar.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             val w = right - left
-            if (w > 0 && w != lastWebViewWidthPx) {
-                lastWebViewWidthPx = w
-                if (isSupportedUrl(webView.url)) {
-                    applyPageScale(prefs.pageScale)
+            if (w > 0 && w != lastTopBarW) {
+                lastTopBarW = w
+                topBar.post { if (!activityDestroyed) applyResponsiveTopBar(w) }
+            }
+        }
+
+        // Track canvasContainer width + height (IME open/close, rotation, MathPad, fullscreen) for Gemini panel
+        canvasContainer.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+            val cw = right - left
+            val ch = bottom - top
+            if (cw > 0 && ch > 0 && (cw != lastCanvasW || ch != lastCanvasH)) {
+                lastCanvasW = cw
+                lastCanvasH = ch
+                if (geminiPanelOpen) {
+                    canvasContainer.post { if (!activityDestroyed && geminiPanelOpen) updateGeminiPanelSize() }
                 }
-                if (geminiPanel.visibility == View.VISIBLE) {
-                    updateGeminiPanelSize()
-                    clampGeminiTranslation()
-                }
-                val newBucket = currentMathPadBucket()
-                if (mathPadBuilt && newBucket != lastMathPadBucket) {
-                    rebuildMathPadKeys()
-                }
+            }
+        }
+        // Clamp Gemini translation strictly POST-layout when actual left/top/right/bottom are committed
+        geminiPanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (geminiPanel.visibility == View.VISIBLE) {
+                clampGeminiTranslation()
             }
         }
 
@@ -327,10 +404,10 @@ class MainActivity : AppCompatActivity() {
             if (h != lastMathPadHeight) {
                 lastMathPadHeight = h
                 if (isSupportedUrl(webView.url)) {
-                    webView.post {
-                        if (!isDestroyed) {
+                    mainHandler.post {
+                        if (!activityDestroyed) {
                             webView.evaluateJavascript(
-                                "window.__matDraw && window.__matDraw.pushMetrics && window.__matDraw.pushMetrics();" +
+                                "window.__matDraw && window.__matDraw.pushMetrics && window.__matDraw.pushMetrics(true);" +
                                     if (mathPadVisible) "window.__matMqEnsureVisible && window.__matMqEnsureVisible();" else "",
                                 null
                             )
@@ -344,13 +421,15 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 when {
                     geminiPopupWebView != null -> {
-                        closeGeminiPopup()
+                        val pop = geminiPopupWebView
+                        if (pop != null && pop.canGoBack()) pop.goBack()
+                        else closeGeminiPopup()
                     }
                     mathPadVisible -> {
                         sendMathAction("blur", "")
-                        setMathPadVisible(false, false)
+                        setMathPadVisible(false, false, false)
                     }
-                    geminiPanel.visibility == View.VISIBLE -> {
+                    geminiPanelOpen -> {
                         val gwv = geminiWebView
                         if (gwv != null && gwv.canGoBack()) gwv.goBack()
                         else toggleGeminiPanel(false)
@@ -359,7 +438,8 @@ class MainActivity : AppCompatActivity() {
                         prefs.immersiveMode = false
                         applyImmersiveMode(false)
                     }
-                    webView.canGoBack() -> {
+                    !mainWebViewDead && webView.canGoBack() -> {
+                        setMathPadVisible(false, false, false)
                         inkHost.clearOverlayForRouteChange()
                         webView.goBack()
                         schedulePostNavigationSync()
@@ -369,7 +449,11 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        val startUrl = intent?.dataString?.takeIf { it.startsWith("https://") } ?: prefs.lastUrl
+        // Restrict external-intent startUrl strictly to supported HTTPS MathAcademy/arXiv URLs
+        val startUrl = intent?.dataString?.takeIf { isSupportedUrl(it) }
+            ?: prefs.lastUrl.takeIf { isSupportedUrl(it) }
+            ?: Prefs.HOME_URL
+        mainFrameUrl = startUrl
         webView.loadUrl(startUrl)
     }
 
@@ -381,34 +465,71 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         requestMaxRefreshRate()
-        webView.onResume()
-        if (geminiPanel.visibility == View.VISIBLE) {
+        pendingDeferredReloadUrl?.let { url ->
+            pendingDeferredReloadUrl = null
+            if (mainWebViewDead) ensureLiveMainWebView()
+            webView.onResume()
+            webView.loadUrl(url)
+        } ?: run {
+            if (!mainWebViewDead) webView.onResume()
+        }
+        if (geminiPanelOpen) {
             geminiWebView?.onResume()
+            geminiPopupWebView?.onResume()
+        }
+        if (pendingGeminiReload) {
+            pendingGeminiReload = false
+            if (geminiPanelOpen) {
+                val fresh = ensureGeminiWebView()
+                geminiLoaded = true
+                fresh.loadUrl(GEMINI_URL)
+            }
+        }
+        if (pendingManualRecoveryToast && manualRecoveryUrl != null) {
+            pendingManualRecoveryToast = false
+            Toast.makeText(this, "WebView перезапущен — нажмите Обновить", Toast.LENGTH_LONG).show()
         }
     }
 
     override fun onPause() {
         cancelKeyRepeat()
-        // Never call pauseTimers() — it's process-global and would freeze MathAcademy!
+        if (geminiShotBusy) cancelInFlightGeminiShot()
+        // Never call pauseTimers() — it is process-global and would freeze MathAcademy!
+        geminiPopupWebView?.onPause()
         geminiWebView?.onPause()
-        webView.onPause()
+        if (!mainWebViewDead) webView.onPause()
         super.onPause()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         requestMaxRefreshRate()
-        if (geminiPanel.visibility == View.VISIBLE) {
-            canvasContainer.post {
-                if (!isDestroyed) {
-                    updateGeminiPanelSize()
-                    clampGeminiTranslation()
-                }
-            }
-        }
+        if (geminiShotBusy) cancelInFlightGeminiShot()
+        scalePopup?.dismiss()
+        scalePopup = null
+        lastTopBarW = 0
+        lastCanvasW = 0
+        lastCanvasH = 0
+        cachedWebViewWidthPx = 0
+        applyChromeTheme(prefs.darkMode)
         val bucket = currentMathPadBucket()
         if (mathPadBuilt && bucket != lastMathPadBucket) {
             rebuildMathPadKeys()
+        }
+        rootLayout.post {
+            if (activityDestroyed) return@post
+            applyResponsiveTopBar(topBar.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels)
+            if (geminiPanelOpen) updateGeminiPanelSize()
+            if (!mainWebViewDead && isSupportedUrl(webView.url)) applyPageScale(prefs.pageScale)
+            settingsResizeCallback?.invoke()
+        }
+    }
+
+    private fun safeExecute(exec: ExecutorService, block: () -> Unit) {
+        if (activityDestroyed || exec.isShutdown) return
+        try {
+            exec.execute(block)
+        } catch (_: RejectedExecutionException) {
         }
     }
 
@@ -436,6 +557,7 @@ class MainActivity : AppCompatActivity() {
             registerPenReceiver()
             if (prefs.immersiveMode) applyImmersiveMode(true)
         } else {
+            cancelKeyRepeat()
             unregisterPenReceiver()
             inkHost.onWindowFocusLost()
         }
@@ -465,10 +587,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun flushCookiesAsync() {
-        fastExecutor.execute {
+        safeExecute(fastExecutor) {
             try { CookieManager.getInstance().flush() } catch (_: Throwable) {}
         }
     }
+
+    private fun openExternalSafe(uri: Uri) {
+        val scheme = uri.scheme?.lowercase() ?: return
+        if (scheme != "https" && scheme != "http" && scheme != "mailto" && scheme != "tel") return
+        try {
+            val ext = Intent(Intent.ACTION_VIEW, uri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                component = null
+                selector = null
+            }
+            startActivity(ext)
+        } catch (_: Throwable) {
+        }
+    }
+
+    // ==================== MAIN WEBVIEW ====================
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupWebView() {
@@ -477,10 +615,10 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureMainWebView(wv: MathWebView) {
+        (application as MatApplication).ensureServiceWorkerClient()
         val ws = wv.settings
         ws.javaScriptEnabled = true
         ws.domStorageEnabled = true
-        ws.databaseEnabled = true
         ws.loadWithOverviewMode = true
         ws.useWideViewPort = true
         ws.builtInZoomControls = true
@@ -489,6 +627,8 @@ class MainActivity : AppCompatActivity() {
         ws.setSupportMultipleWindows(false)
         ws.javaScriptCanOpenWindowsAutomatically = true
         ws.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        ws.allowFileAccess = false
+        ws.allowContentAccess = false
         ws.cacheMode = WebSettings.LOAD_DEFAULT
         ws.safeBrowsingEnabled = false
         ws.textZoom = prefs.textZoom
@@ -501,16 +641,28 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Throwable) {
         }
 
-        // Keep WebView on Chromium's native GPU tile compositor (LAYER_TYPE_NONE)
         wv.setLayerType(View.LAYER_TYPE_NONE, null)
-        wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+        wv.setBackgroundColor(chromePalette(prefs.darkMode).bg)
+        wv.addOnLayoutChangeListener(webViewLayoutListener)
 
         val cm = CookieManager.getInstance()
         cm.setAcceptCookie(true)
         cm.setAcceptThirdPartyCookies(wv, true)
 
-        wv.addJavascriptInterface(NativeBridge(), "MatNative")
+        // Expose under private raw name; top-frame DOCUMENT_START_SCRIPT wraps it with per-process secret token!
+        wv.addJavascriptInterface(NativeBridge(), "_MatNativeRaw")
         installDocumentStartScripts(wv)
+
+        wv.setDownloadListener { url, _, _, _, _ ->
+            // Uncommitted downloads (e.g. arxiv.org/pdf/...) keep the previous document active -> restore state & open externally
+            val activeUrl = runCatching { wv.url }.getOrNull()
+            if (!activeUrl.isNullOrBlank()) {
+                mainFrameUrl = activeUrl
+                inkHost.inkEnabledForPage = isSupportedUrl(activeUrl)
+            }
+            if (!url.isNullOrBlank()) openExternalSafe(Uri.parse(url))
+        }
 
         wv.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
@@ -523,7 +675,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onReceivedTitle(view: WebView?, title: String?) {
-                if (!title.isNullOrBlank() && lastError.isBlank()) {
+                if (!title.isNullOrBlank() && !(translateEnabled && lastError.isNotBlank())) {
                     tvTitle.text = title
                 }
             }
@@ -543,30 +695,54 @@ class MainActivity : AppCompatActivity() {
             ): Boolean {
                 val req = request ?: return false
                 if (!req.isForMainFrame) return false
+                val now = SystemClock.uptimeMillis()
+                if (req.hasGesture()) lastUserNavGestureAt = now
+                val recentGesture = req.hasGesture() || (now - lastUserNavGestureAt in 0L..2500L)
                 val uri = req.url ?: return false
-                val scheme = uri.scheme?.lowercase() ?: return false
-                if (scheme == "about" || scheme == "javascript" || scheme == "blob" || scheme == "data") {
+                val scheme = uri.scheme?.lowercase() ?: return true
+                if (scheme == "about" || scheme == "blob") return false
+                if (scheme == "data" || scheme == "javascript") return true
+                if (scheme != "http" && scheme != "https") {
+                    if (recentGesture) openExternalSafe(uri)
+                    return true
+                }
+                val host = uri.host?.lowercase() ?: return true
+                if (isInAppHost(host)) {
+                    if (host == "mathacademy.com" || host.endsWith(".mathacademy.com") || host == "arxiv.org" || host.endsWith(".arxiv.org")) {
+                        stripeCheckoutFlow = false
+                    }
+                    if (scheme == "http") {
+                        view?.loadUrl(uri.buildUpon().scheme("https").build().toString())
+                        return true
+                    }
                     return false
                 }
-                if (scheme != "http" && scheme != "https") {
-                    if (req.hasGesture()) {
-                        try { startActivity(Intent(Intent.ACTION_VIEW, uri)) } catch (_: Exception) {}
-                    }
-                    return true
+                // Allow bounded Stripe 3DS1/ACS HTTPS redirects initiated from stripe.com (across multi-hop ACS challenges)
+                val curHost = Uri.parse(view?.url ?: "").host?.lowercase()
+                if (scheme == "https" && (stripeCheckoutFlow || (curHost != null && (curHost == "stripe.com" || curHost.endsWith(".stripe.com"))))) {
+                    stripeCheckoutFlow = true
+                    return false
                 }
-                val host = uri.host?.lowercase() ?: return false
-                if (isInAppHost(host)) return false
-                if (req.hasGesture()) {
-                    try { startActivity(Intent(Intent.ACTION_VIEW, uri)) } catch (_: Exception) {}
-                    return true
+                if (recentGesture) openExternalSafe(uri)
+                // Always block untrusted external hosts from loading inside main WebView; restore active page URL if redirect was intercepted
+                val curUrl = view?.url
+                if (!curUrl.isNullOrBlank()) {
+                    mainFrameUrl = curUrl
+                    inkHost.inkEnabledForPage = isSupportedUrl(curUrl)
                 }
-                return false
+                return true
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                pageNavGen.incrementAndGet()
+                docStartPendingGen = -1L
+                mainFrameUrl = url
+                manualRecoveryUrl = null
+                pendingDeferredReloadUrl = null
+                pendingManualRecoveryToast = false
                 inFlightCount = 0
                 lastError = ""
-                setMathPadVisible(false, false)
+                setMathPadVisible(false, false, false)
                 inkHost.resetForNavigation()
                 inkHost.inkEnabledForPage = isSupportedUrl(url)
                 updateTranslateButton()
@@ -575,7 +751,27 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                super.onReceivedError(view, request, error)
+                if (request?.isForMainFrame == true && view != null) {
+                    val activeUrl = view.url
+                    mainFrameUrl = activeUrl
+                    inkHost.inkEnabledForPage = isSupportedUrl(activeUrl)
+                }
+            }
+
+            override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
+                handler?.cancel()
+                if (view != null) {
+                    val activeUrl = view.url
+                    mainFrameUrl = activeUrl
+                    inkHost.inkEnabledForPage = isSupportedUrl(activeUrl)
+                }
+            }
+
             override fun onPageCommitVisible(view: WebView?, url: String?) {
+                mainFrameUrl = url ?: view?.url
+                if (isSupportedUrl(mainFrameUrl)) stripeCheckoutFlow = false
                 if (view != null && isSupportedUrl(url)) {
                     applyPageScale(prefs.pageScale, view)
                 }
@@ -584,65 +780,133 @@ class MainActivity : AppCompatActivity() {
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
                 if (view == null) return
-                btnBack.alpha = if (view.canGoBack()) 1.0f else 0.32f
                 val targetUrl = url ?: view.url
+                mainFrameUrl = targetUrl
+                if (isSupportedUrl(targetUrl)) stripeCheckoutFlow = false
+                updateBackButton(view.canGoBack())
                 val supported = isSupportedUrl(targetUrl)
                 inkHost.inkEnabledForPage = supported
                 inkHost.clearOverlayForRouteChange()
                 if (supported) {
-                    applyPageScale(prefs.pageScale, view)
-                    view.evaluateJavascript(
-                        "window.__matDraw && window.__matDraw.syncNative && window.__matDraw.syncNative();",
-                        null
-                    )
+                    // Sync theme, scale, sysIme, XP & suite on BFCache / SPA route changes
+                    injectSharedSuite(view, targetUrl)
                 }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 flushCookiesAsync()
                 if (view == null) return
-                btnBack.alpha = if (view.canGoBack()) 1.0f else 0.32f
                 val targetUrl = url ?: view.url
+                mainFrameUrl = targetUrl
+                if (isSupportedUrl(targetUrl)) stripeCheckoutFlow = false
+                updateBackButton(view.canGoBack())
                 val supported = isSupportedUrl(targetUrl)
                 inkHost.inkEnabledForPage = supported
                 if (supported) {
-                    applyPageScale(prefs.pageScale, view)
                     injectSharedSuite(view, targetUrl)
                 }
             }
 
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
-                if (view !== webView || isDestroyed) return true
-                recoverMainWebView()
+                if (mainWebViewDead || view !== webView || activityDestroyed || isFinishing) return true
+                recoverMainWebView(didCrash = detail?.didCrash() == true)
                 return true
             }
         }
     }
 
-    private fun recoverMainWebView() {
-        val lastUrl = webView.url?.takeIf { it.startsWith("https://") } ?: prefs.lastUrl
-        val parent = webView.parent as? ViewGroup ?: return
-        val idx = parent.indexOfChild(webView)
-        val lp = webView.layoutParams
-        try {
-            parent.removeView(webView)
-            webView.destroy()
-        } catch (_: Throwable) {
-        }
+    private fun ensureLiveMainWebView() {
+        if (!mainWebViewDead) return
+        val idx = savedWebViewIdx.coerceIn(0, inkHost.childCount)
+        val lp = savedWebViewLp ?: FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
         val fresh = MathWebView(this).apply {
             id = R.id.webView
             isFocusable = true
             isFocusableInTouchMode = true
-            setBackgroundColor(chromePalette(prefs.darkMode).bg)
         }
-        parent.addView(fresh, idx, lp)
+        inkHost.addView(fresh, idx, lp)
         webView = fresh
+        mainWebViewDead = false
         inkHost.attach(webView, inkOverlay)
         configureMainWebView(webView)
-        webView.loadUrl(lastUrl)
+        updateTranslateButton()
+    }
+
+    private fun recoverMainWebView(didCrash: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        if (now - rendererCrashWindowStart > 30_000L) {
+            rendererCrashWindowStart = now
+            rendererCrashCount = 0
+        }
+        val resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        if (didCrash || resumed) {
+            rendererCrashCount++
+        }
+
+        val lastUrl = listOf(
+            runCatching { webView.url }.getOrNull(),
+            pendingDeferredReloadUrl,
+            manualRecoveryUrl,
+            mainFrameUrl,
+            prefs.lastUrl
+        ).firstOrNull { isSupportedUrl(it) } ?: Prefs.HOME_URL
+
+        cancelInFlightGeminiShot()
+        docStartPendingGen = -1L
+        stripeCheckoutFlow = false
+        pageNavGen.incrementAndGet()
+        mainFrameUrl = lastUrl
+        inFlightCount = 0
+        lastError = ""
+        pendingDeferredReloadUrl = null
+        cachedWebViewWidthPx = 0
+        progressBar.visibility = View.GONE
+        inkHost.resetForNavigation()
+        inkHost.inkEnabledForPage = false
+        setMathPadVisible(false, false, false)
+        updateBackButton(false)
+
+        val parent = webView.parent as? ViewGroup ?: inkHost
+        val idx = parent.indexOfChild(webView)
+        if (idx >= 0) savedWebViewIdx = idx
+        savedWebViewLp = webView.layoutParams
+        val oldWebView = webView
+        mainWebViewDead = true
+        runCatching { oldWebView.removeOnLayoutChangeListener(webViewLayoutListener) }
+        runCatching { oldWebView.removeJavascriptInterface("_MatNativeRaw") }
+        runCatching { oldWebView.webChromeClient = null }
+        runCatching { oldWebView.webViewClient = WebViewClient() }
+        runCatching { parent.removeView(oldWebView) }
+        runCatching { oldWebView.destroy() }
+
+        if (rendererCrashCount > 3) {
+            manualRecoveryUrl = lastUrl
+            updateTranslateButton()
+            if (resumed) {
+                pendingManualRecoveryToast = false
+                Toast.makeText(this, "WebView перезапущен — нажмите Обновить", Toast.LENGTH_LONG).show()
+            } else {
+                pendingManualRecoveryToast = true
+            }
+            return
+        }
+        manualRecoveryUrl = null
+        pendingManualRecoveryToast = false
+        if (resumed) {
+            ensureLiveMainWebView()
+            webView.loadUrl(lastUrl)
+        } else {
+            // Defer WebView instantiation until onResume() to prevent background OOM recreation loops
+            pendingDeferredReloadUrl = lastUrl
+            updateTranslateButton()
+        }
     }
 
     private fun installDocumentStartScripts(wv: WebView) {
+        docStartInstalled = false
         try {
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
             val maScript = MatAssetStore.getDocStartScriptMathAcademy()
@@ -651,33 +915,32 @@ class MainActivity : AppCompatActivity() {
                 WebViewCompat.addDocumentStartJavaScript(
                     wv,
                     maScript,
-                    setOf("https://mathacademy.com", "https://www.mathacademy.com")
+                    setOf("https://mathacademy.com", "https://www.mathacademy.com", "https://*.mathacademy.com")
                 )
             }
             if (arxivScript.isNotEmpty()) {
                 WebViewCompat.addDocumentStartJavaScript(
                     wv,
                     arxivScript,
-                    setOf("https://arxiv.org", "https://www.arxiv.org")
+                    setOf("https://arxiv.org", "https://www.arxiv.org", "https://*.arxiv.org")
                 )
             }
+            docStartInstalled = maScript.isNotEmpty() && arxivScript.isNotEmpty()
         } catch (_: Throwable) {
+            docStartInstalled = false
         }
     }
 
-    /**
-     * Tiny (~750 byte) virtual-URL loader: Chromium serves pre-bundled CSS/JS from RAM via
-     * shouldInterceptRequest with Cache-Control: immutable -> V8 bytecode cache hits on reload!
-     */
     private fun injectSharedSuite(view: WebView, url: String?) {
         val isArxiv = isArxivUrl(url)
         val isMathAcademy = isMathAcademyUrl(url)
         if (!isMathAcademy && !isArxiv) return
 
         val ver = MatAssetStore.getAssetVersionTag()
-        val base = "${MatAssetStore.VIRTUAL_PREFIX}$ver/"
+        val relBase = "${MatAssetStore.VIRTUAL_PREFIX}$ver/"
         val cssBundle = if (isMathAcademy) "bundle-ma.css" else "bundle-arxiv.css"
         val jsBundle = if (isMathAcademy) "bundle-ma.js" else "bundle-arxiv.js"
+        val hasSavedXp = prefs.hasSavedXp()
         val xpCount = prefs.xpCount
         val xpGoal = prefs.xpGoal
         val scale = prefs.pageScale
@@ -685,52 +948,101 @@ class MainActivity : AppCompatActivity() {
         val sysIme = prefs.mathPadSystemIme
         val themeName = prefs.currentThemeName()
         val darkVal = if (prefs.darkMode) "1" else "0"
+        val autoVal = if (prefs.autoTranslate) "1" else "0"
+        val langQuoted = JSONObject.quote(prefs.targetLang)
 
+        val xpSyncJs = if (!isMathAcademy) "" else if (hasSavedXp) {
+            "if (window.__matCheat && window.__matCheat.syncXpFromNative) window.__matCheat.syncXpFromNative($xpCount, $xpGoal);"
+        } else {
+            "if (window.__matCheat && window.__matCheat.getXp && window.MatNative && window.MatNative.onXpChanged) { var _x = window.__matCheat.getXp(); window.MatNative.onXpChanged(_x.count, _x.goal); }"
+        }
+
+        val hostCheck = if (isMathAcademy) "/(^|\\.)mathacademy\\.com\$/i" else "/(^|\\.)arxiv\\.org\$/i"
         val loader = """
             (function(){
-              var head = document.head || document.documentElement;
-              if (!head) return;
+              if (location.protocol !== 'https:' || !$hostCheck.test(location.hostname)) return;
               try {
                 localStorage.setItem('mat-theme', '$themeName');
                 localStorage.setItem('mat-dark', '$darkVal');
+                localStorage.setItem('mat-auto', '$autoVal');
+                localStorage.setItem('mat-lang', $langQuoted);
               } catch(e) {}
               if (window.__matDark && window.__matDark.setTheme) window.__matDark.setTheme('$themeName');
               if (window.__matSetPageScale) window.__matSetPageScale($scale, $dpW);
               if (window.__matMqSetSystemIme) window.__matMqSetSystemIme($sysIme);
-              var base = '$base';
-              function addCss(id, path) {
-                if (document.getElementById(id)) return;
-                var l = document.createElement('link');
-                l.id = id; l.rel = 'stylesheet'; l.href = base + path;
-                head.appendChild(l);
+              function mountSuite() {
+                if (!document.body) return;
+                var head = document.head || document.documentElement;
+                if (!head) return;
+                var base = location.origin + '$relBase';
+                function addCss(id, path) {
+                  if (document.getElementById(id)) return;
+                  var l = document.createElement('link');
+                  l.id = id; l.rel = 'stylesheet'; l.href = base + path;
+                  head.appendChild(l);
+                }
+                function addJs(id, path, onload) {
+                  var ex = document.getElementById(id);
+                  if (ex) { if (onload && ex.dataset.loaded === '1') onload(); return; }
+                  var s = document.createElement('script');
+                  s.id = id; s.async = false; s.src = base + path;
+                  s.onload = function(){ s.dataset.loaded = '1'; if (onload) onload(); };
+                  s.onerror = function(){ s.remove(); };
+                  head.appendChild(s);
+                }
+                addCss('mat-suite-css', '$cssBundle');
+                addCss('mat-katex-css', 'mat/katex/katex.min.css');
+                addJs('mat-katex-js', 'mat/katex.min.js');
+                ${if (isArxiv) "addJs('mat-arxiv-cats-js', 'mat/arxiv-cats.js');" else ""}
+                addJs('mat-suite-js', '$jsBundle', function(){
+                  $xpSyncJs
+                  if (window.__matDraw && window.__matDraw.syncNative) window.__matDraw.syncNative();
+                  if (window.__matPushState) window.__matPushState(true);
+                });
               }
-              function addJs(id, path, onload) {
-                var ex = document.getElementById(id);
-                if (ex) { if (onload && ex.dataset.loaded === '1') onload(); return; }
-                var s = document.createElement('script');
-                s.id = id; s.async = false; s.src = base + path;
-                s.onload = function(){ s.dataset.loaded = '1'; if (onload) onload(); };
-                head.appendChild(s);
+              if (!window.__matDomReady && document.readyState !== 'complete') {
+                if (!window.__matSuiteDeferred) {
+                  window.__matSuiteDeferred = true;
+                  document.addEventListener('DOMContentLoaded', function(){
+                    window.__matSuiteDeferred = false;
+                    mountSuite();
+                  }, { once: true });
+                }
+              } else {
+                mountSuite();
               }
-              addCss('mat-suite-css', '$cssBundle');
-              addCss('mat-katex-css', 'mat/katex/katex.min.css');
-              addJs('mat-katex-js', 'mat/katex.min.js');
-              ${if (isArxiv) "addJs('mat-arxiv-cats-js', 'mat/arxiv-cats.js');" else ""}
-              addJs('mat-suite-js', '$jsBundle', function(){
-                ${if (isMathAcademy) "if (window.__matCheat && window.__matCheat.syncXpFromNative) window.__matCheat.syncXpFromNative($xpCount, $xpGoal);" else ""}
-                if (window.__matDraw && window.__matDraw.syncNative) window.__matDraw.syncNative();
-                if (window.__matPushState) window.__matPushState();
-              });
             })();
         """.trimIndent()
+        // Fallback for older HarmonyOS WebViews without DOCUMENT_START_SCRIPT: serialize probe so onPageFinished never races loader before bridge.js
+        val curGen = pageNavGen.get()
+        if (!docStartInstalled && lastDocStartNavGen != curGen) {
+            if (docStartPendingGen == curGen) return
+            val docStart = if (isMathAcademy) {
+                MatAssetStore.getDocStartScriptMathAcademy()
+            } else {
+                MatAssetStore.getDocStartScriptArxiv()
+            }
+            if (docStart.isNotEmpty()) {
+                docStartPendingGen = curGen
+                view.evaluateJavascript("window.__matBridge ? '1' : '0'") { raw ->
+                    if (docStartPendingGen == curGen) docStartPendingGen = -1L
+                    if (activityDestroyed || mainWebViewDead || view !== webView || pageNavGen.get() != curGen) return@evaluateJavascript
+                    lastDocStartNavGen = curGen
+                    if (raw != "\"1\"") {
+                        view.evaluateJavascript(docStart, null)
+                    }
+                    view.evaluateJavascript(loader, null)
+                }
+                return
+            }
+        }
         view.evaluateJavascript(loader, null)
     }
 
-    // ==================== GEMINI FLOATING PORTAL (LAZY + FULL GOOGLE OAUTH FIX) ====================
+    // ==================== GEMINI FLOATING PORTAL ====================
 
     @SuppressLint("ClickableViewAccessibility")
     private fun setupGeminiPanelChrome() {
-        // Prevent M-Pencil hover events over Gemini panel from leaking to InkHostLayout underneath
         geminiPanel.setOnHoverListener { _, _ -> true }
 
         sbGemZoom.max = 11
@@ -749,6 +1061,10 @@ class MainActivity : AppCompatActivity() {
 
         btnGemShot.setOnClickListener { captureTaskIntoGemini() }
         btnGemReload.setOnClickListener {
+            if (geminiShotBusy) cancelInFlightGeminiShot()
+            pendingGeminiReload = false
+            geminiCrashCount = 0
+            closeGeminiPopup()
             val gwv = ensureGeminiWebView()
             geminiLoaded = true
             gwv.loadUrl(GEMINI_URL)
@@ -757,28 +1073,63 @@ class MainActivity : AppCompatActivity() {
         btnGemWide.setOnClickListener {
             geminiWide = !geminiWide
             btnGemWide.setImageResource(if (geminiWide) R.drawable.ic_minimize else R.drawable.ic_expand)
+            btnGemWide.contentDescription = if (geminiWide) "Уменьшить окно Gemini" else "Развернуть окно Gemini"
             updateGeminiPanelSize()
-            canvasContainer.post { if (!isDestroyed) clampGeminiTranslation() }
         }
 
-        // Drag Gemini window by header bar
-        var downRawX = 0f
-        var downRawY = 0f
-        var startTx = 0f
-        var startTy = 0f
+        // Multi-touch-safe single-pointer drag on Gemini header
+        var dragPtrId = MotionEvent.INVALID_POINTER_ID
+        var lastRawX = 0f
+        var lastRawY = 0f
+        val hdrLoc = IntArray(2)
+        fun pointerRawX(ev: MotionEvent, idx: Int): Float {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return ev.getRawX(idx)
+            geminiHeader.getLocationOnScreen(hdrLoc)
+            return ev.getX(idx) + hdrLoc[0]
+        }
+        fun pointerRawY(ev: MotionEvent, idx: Int): Float {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return ev.getRawY(idx)
+            geminiHeader.getLocationOnScreen(hdrLoc)
+            return ev.getY(idx) + hdrLoc[1]
+        }
         geminiHeader.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    downRawX = ev.rawX
-                    downRawY = ev.rawY
-                    startTx = geminiPanel.translationX
-                    startTy = geminiPanel.translationY
+                    dragPtrId = ev.getPointerId(0)
+                    lastRawX = pointerRawX(ev, 0)
+                    lastRawY = pointerRawY(ev, 0)
                     true
                 }
+                MotionEvent.ACTION_POINTER_DOWN -> true
                 MotionEvent.ACTION_MOVE -> {
-                    geminiPanel.translationX = startTx + (ev.rawX - downRawX)
-                    geminiPanel.translationY = startTy + (ev.rawY - downRawY)
+                    if (dragPtrId == MotionEvent.INVALID_POINTER_ID) return@setOnTouchListener false
+                    val idx = ev.findPointerIndex(dragPtrId)
+                    if (idx < 0) return@setOnTouchListener false
+                    val rx = pointerRawX(ev, idx)
+                    val ry = pointerRawY(ev, idx)
+                    geminiPanel.translationX += (rx - lastRawX)
+                    geminiPanel.translationY += (ry - lastRawY)
+                    lastRawX = rx
+                    lastRawY = ry
                     clampGeminiTranslation()
+                    true
+                }
+                MotionEvent.ACTION_POINTER_UP -> {
+                    val upIdx = ev.actionIndex
+                    if (ev.getPointerId(upIdx) == dragPtrId) {
+                        val nextIdx = if (upIdx == 0 && ev.pointerCount > 1) 1 else 0
+                        if (nextIdx != upIdx && nextIdx < ev.pointerCount) {
+                            dragPtrId = ev.getPointerId(nextIdx)
+                            lastRawX = pointerRawX(ev, nextIdx)
+                            lastRawY = pointerRawY(ev, nextIdx)
+                        } else {
+                            dragPtrId = MotionEvent.INVALID_POINTER_ID
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    dragPtrId = MotionEvent.INVALID_POINTER_ID
                     true
                 }
                 else -> false
@@ -800,35 +1151,39 @@ class MainActivity : AppCompatActivity() {
             setLayerType(View.LAYER_TYPE_NONE, null)
             setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         }
-        configureGeminiSettings(wv)
+        configureGeminiSettings(wv, allowMultipleWindows = true)
+        wv.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus && mathPadVisible) {
+                sendMathAction("blur", "")
+                setMathPadVisible(false, false, false)
+            }
+        }
         wv.webChromeClient = createGeminiChromeClient(isPopup = false)
         wv.webViewClient = createGeminiWebViewClient(isPopup = false)
 
-        // Add at index 0 so geminiProgress stays on top
         geminiWebViewContainer.addView(wv, 0)
         geminiWebView = wv
         return wv
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun configureGeminiSettings(wv: WebView) {
+    private fun configureGeminiSettings(wv: WebView, allowMultipleWindows: Boolean) {
         val ws = wv.settings
         ws.javaScriptEnabled = true
         ws.domStorageEnabled = true
-        ws.databaseEnabled = true
         ws.loadWithOverviewMode = true
         ws.useWideViewPort = true
         ws.setSupportZoom(false)
         ws.builtInZoomControls = false
         ws.displayZoomControls = false
-        ws.setSupportMultipleWindows(true)
-        ws.javaScriptCanOpenWindowsAutomatically = true
+        ws.setSupportMultipleWindows(allowMultipleWindows)
+        ws.javaScriptCanOpenWindowsAutomatically = allowMultipleWindows
         ws.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        ws.allowFileAccess = false
+        ws.allowContentAccess = false
         ws.cacheMode = WebSettings.LOAD_DEFAULT
         ws.safeBrowsingEnabled = false
-        // Always keep WebView textZoom at 100 — CSS zoom handles Gemini scaling without breaking auth hit-targets!
         ws.textZoom = 100
-        // Clean Chrome UA (strip "; wv" & "Version/x.y") so Google OAuth & Wiz dialogs work reliably
         ws.userAgentString = ws.userAgentString
             .replace("; wv", "")
             .replace(Regex("""Version/\d+\.\d+\s*"""), "")
@@ -840,6 +1195,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun createGeminiChromeClient(isPopup: Boolean): WebChromeClient = object : WebChromeClient() {
         override fun onProgressChanged(view: WebView?, newProgress: Int) {
+            if (isPopup && view !== geminiPopupWebView) return
+            val showingPopup = geminiPopupWebView != null
+            if (showingPopup != isPopup) return
             if (newProgress in 1..99) {
                 geminiProgress.visibility = View.VISIBLE
                 geminiProgress.progress = newProgress
@@ -848,12 +1206,21 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        override fun onGeolocationPermissionsShowPrompt(
+            origin: String?,
+            callback: GeolocationPermissions.Callback?
+        ) {
+            // Immediately decline so Google's "Set a home address" geolocation button never hangs
+            callback?.invoke(origin, false, false)
+        }
+
         override fun onCreateWindow(
             view: WebView?,
             isDialog: Boolean,
             isUserGesture: Boolean,
             resultMsg: Message?
         ): Boolean {
+            if (isPopup || !geminiPanelOpen || activityDestroyed) return false
             val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
             closeGeminiPopup()
             val popup = WebView(this@MainActivity).apply {
@@ -865,11 +1232,16 @@ class MainActivity : AppCompatActivity() {
                 isFocusableInTouchMode = true
                 setBackgroundColor(chromePalette(prefs.darkMode).surface)
             }
-            configureGeminiSettings(popup)
+            configureGeminiSettings(popup, allowMultipleWindows = false)
+            popup.setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus && mathPadVisible) {
+                    sendMathAction("blur", "")
+                    setMathPadVisible(false, false, false)
+                }
+            }
             popup.webChromeClient = createGeminiChromeClient(isPopup = true)
-            popup.webViewClient = createGeminiWebViewClient(isPopup = true)
+            popup.webViewClient = createGeminiWebViewClient(isPopup = true, openedByGesture = isUserGesture)
             geminiPopupWebView = popup
-            // Insert just below geminiProgress
             val insertIdx = (geminiWebViewContainer.childCount - 1).coerceAtLeast(0)
             geminiWebViewContainer.addView(popup, insertIdx)
             transport.webView = popup
@@ -879,7 +1251,9 @@ class MainActivity : AppCompatActivity() {
 
         override fun onCloseWindow(window: WebView?) {
             if (isPopup || window === geminiPopupWebView) {
-                closeGeminiPopup()
+                flushCookiesAsync()
+                closeGeminiPopupDeferred(window ?: geminiPopupWebView)
+                geminiWebView?.requestFocus()
             }
         }
 
@@ -904,91 +1278,186 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun createGeminiWebViewClient(isPopup: Boolean): WebViewClient = object : WebViewClient() {
+    private fun createGeminiWebViewClient(isPopup: Boolean, openedByGesture: Boolean = false): WebViewClient = object : WebViewClient() {
+        private fun isBlankOrRedirectorUrl(rawUrl: String?): Boolean {
+            if (rawUrl.isNullOrBlank() || rawUrl == "about:blank") return true
+            val u = Uri.parse(rawUrl)
+            val h = u.host?.lowercase() ?: return true
+            if (h == "g.co" || h == "goo.gl") return true
+            if (h == "vertexaisearch.cloud.google.com" && u.path?.startsWith("/grounding-api-redirect") == true) return true
+            return GOOGLE_TLD_REGEX.matches(h) && (u.path == "/url" || u.path == "/imgres")
+        }
+
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+            if (isPopup && view !== geminiPopupWebView) return true
             val req = request ?: return false
-            // Never intercept subframes (Google auth / consent / reCAPTCHA iframes)
             if (!req.isForMainFrame) return false
             val uri = req.url ?: return false
-            val scheme = uri.scheme?.lowercase() ?: return false
+            val scheme = uri.scheme?.lowercase() ?: return true
 
-            if (scheme == "about" || scheme == "javascript" || scheme == "blob" || scheme == "data") {
-                return false
-            }
+            if (scheme == "about" || scheme == "blob") return false
+            if (scheme == "data" || scheme == "javascript") return true
+
+            val now = SystemClock.uptimeMillis()
+            if (req.hasGesture()) lastGeminiNavGestureAt = now
+            val recentGesture = req.hasGesture() || (now - lastGeminiNavGestureAt in 0L..2500L)
+            val currentIsRedirector = isBlankOrRedirectorUrl(view?.url)
+            val blankOrRedirector = isPopup && currentIsRedirector
+            val allowExternal = recentGesture || (isPopup && openedByGesture && (blankOrRedirector || req.isRedirect))
 
             if (scheme == "intent") {
                 try {
                     val parsed = Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
                     val fallback = parsed.getStringExtra("browser_fallback_url")
                     if (!fallback.isNullOrBlank()) {
-                        val fbHost = Uri.parse(fallback).host?.lowercase()
-                        if (fbHost != null && isAllowedGoogleOrGeminiHost(fbHost)) {
-                            view?.loadUrl(fallback)
+                        val fbUri = Uri.parse(fallback)
+                        val fbScheme = fbUri.scheme?.lowercase()
+                        val fbHost = fbUri.host?.lowercase()
+                        if (fbScheme == "https" && fbHost != null && isAllowedGoogleOrGeminiHost(fbHost)) {
+                            view?.loadUrl(fbUri.toString())
                             return true
                         }
                     }
                 } catch (_: Throwable) {
                 }
+                if (isPopup && (blankOrRedirector || req.isRedirect)) closeGeminiPopupDeferred(view)
                 return true
             }
 
             if (scheme != "http" && scheme != "https") {
-                if (req.hasGesture()) {
-                    try { startActivity(Intent(Intent.ACTION_VIEW, uri)) } catch (_: Exception) {}
+                if (allowExternal) openExternalSafe(uri)
+                if (isPopup && (blankOrRedirector || req.isRedirect)) closeGeminiPopupDeferred(view)
+                return true
+            }
+
+            val host = uri.host?.lowercase() ?: return true
+            val httpsUriStr = if (scheme == "http") uri.buildUpon().scheme("https").build().toString() else uri.toString()
+
+            // If OAuth popup finished by redirecting back into Gemini app, hand back to main Gemini WebView
+            if (isPopup && isGeminiAppUrl(httpsUriStr)) {
+                flushCookiesAsync()
+                closeGeminiPopupDeferred(view)
+                geminiWebView?.loadUrl(httpsUriStr)
+                return true
+            }
+
+            if (isAllowedGoogleOrGeminiHost(host)) {
+                if (scheme == "http") {
+                    view?.loadUrl(httpsUriStr)
+                    return true
                 }
-                return true
+                return false
             }
 
-            val host = uri.host?.lowercase() ?: return false
-            if (isAllowedGoogleOrGeminiHost(host)) return false
-
-            // Only leave the app on explicit user tap — never hijack programmatic OAuth/onboarding hops!
-            if (req.hasGesture()) {
-                try { startActivity(Intent(Intent.ACTION_VIEW, uri)) } catch (_: Exception) {}
-                return true
+            if (allowExternal) {
+                openExternalSafe(uri)
+                if (!isPopup && currentIsRedirector && view?.canGoBack() == true) {
+                    view.goBack()
+                }
             }
-            return false
+            if (isPopup && (blankOrRedirector || req.isRedirect)) closeGeminiPopupDeferred(view)
+            return true
         }
 
-        override fun onPageFinished(view: WebView?, url: String?) {
-            flushCookiesAsync()
+        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+            if (isPopup && view !== geminiPopupWebView) return
+            if (isPopup && isGeminiAppUrl(url)) {
+                flushCookiesAsync()
+                closeGeminiPopupDeferred(view)
+                if (url != null) geminiWebView?.loadUrl(url)
+            }
+        }
+
+        override fun onPageCommitVisible(view: WebView?, url: String?) {
             if (!isPopup && view != null) {
                 applyGeminiZoomToView(view, url, prefs.geminiZoom)
             }
         }
 
+        override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+            super.doUpdateVisitedHistory(view, url, isReload)
+            if (!isPopup && view != null) {
+                applyGeminiZoomToView(view, url ?: view.url, prefs.geminiZoom)
+            }
+        }
+
+        override fun onPageFinished(view: WebView?, url: String?) {
+            flushCookiesAsync()
+            if (!isPopup && view != null) {
+                applyGeminiZoomToView(view, url ?: view.url, prefs.geminiZoom)
+            }
+        }
+
         override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
-            if (isDestroyed) return true
+            if (activityDestroyed || isFinishing) return true
             if (isPopup || view === geminiPopupWebView) {
-                closeGeminiPopup()
+                closeGeminiPopupDeferred(view)
                 return true
             }
+            if (view !== geminiWebView) return true
+            val now = SystemClock.uptimeMillis()
+            if (now - geminiCrashWindowStart > 30_000L) {
+                geminiCrashWindowStart = now
+                geminiCrashCount = 0
+            }
+            geminiCrashCount++
+            cancelInFlightGeminiShot()
             destroyGeminiWebView()
-            if (geminiPanel.visibility == View.VISIBLE) {
-                val fresh = ensureGeminiWebView()
-                geminiLoaded = true
-                fresh.loadUrl(GEMINI_URL)
+            if (geminiPanelOpen && geminiCrashCount <= 3) {
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    val fresh = ensureGeminiWebView()
+                    geminiLoaded = true
+                    fresh.loadUrl(GEMINI_URL)
+                } else {
+                    pendingGeminiReload = true
+                }
             }
             return true
         }
     }
 
+    private fun closeGeminiPopupDeferred(target: WebView?) {
+        val popup = target ?: geminiPopupWebView ?: return
+        if (geminiPopupWebView === popup) {
+            geminiPopupWebView = null
+            geminiProgress.visibility = View.GONE
+        }
+        popup.visibility = View.GONE
+        if (!pendingDestroyPopups.add(popup)) return
+        mainHandler.post { destroyPopupInstance(popup) }
+    }
+
+    private fun destroyPopupInstance(popup: WebView) {
+        pendingDestroyPopups.remove(popup)
+        runCatching { popup.stopLoading() }
+        runCatching { popup.webChromeClient = null }
+        runCatching { popup.webViewClient = WebViewClient() }
+        runCatching { (popup.parent as? ViewGroup)?.removeView(popup) }
+        runCatching { popup.destroy() }
+    }
+
     private fun closeGeminiPopup() {
         val popup = geminiPopupWebView ?: return
         geminiPopupWebView = null
-        try {
-            geminiWebViewContainer.removeView(popup)
-            popup.destroy()
-        } catch (_: Throwable) {
-        }
+        geminiProgress.visibility = View.GONE
+        pendingDestroyPopups.remove(popup)
+        destroyPopupInstance(popup)
     }
 
     private fun destroyGeminiWebView() {
         closeGeminiPopup()
+        val deferred = pendingDestroyPopups.toList()
+        pendingDestroyPopups.clear()
+        for (p in deferred) destroyPopupInstance(p)
+        geminiFileUploadCallback?.onReceiveValue(null)
+        geminiFileUploadCallback = null
         val gwv = geminiWebView ?: return
         geminiWebView = null
         geminiLoaded = false
         try {
+            gwv.stopLoading()
+            gwv.webChromeClient = null
+            gwv.webViewClient = WebViewClient()
             geminiWebViewContainer.removeView(gwv)
             gwv.destroy()
         } catch (_: Throwable) {
@@ -999,12 +1468,13 @@ class MainActivity : AppCompatActivity() {
         val cw = canvasContainer.width.toFloat()
         val ch = canvasContainer.height.toFloat()
         if (cw <= 0f || ch <= 0f || geminiPanel.width <= 0 || geminiPanel.height <= 0) return
-        val minTx = -(geminiPanel.left - 12f)
-        val maxTx = cw - geminiPanel.right - 12f
-        val minTy = -(geminiPanel.top - 12f)
-        val maxTy = ch - geminiPanel.bottom - 12f
-        geminiPanel.translationX = if (minTx <= maxTx) geminiPanel.translationX.coerceIn(minTx, maxTx) else 0f
-        geminiPanel.translationY = if (minTy <= maxTy) geminiPanel.translationY.coerceIn(minTy, maxTy) else 0f
+        val marginPx = 8f * resources.displayMetrics.density
+        val minTx = -(geminiPanel.left - marginPx)
+        val maxTx = cw - geminiPanel.right - marginPx
+        val minTy = -(geminiPanel.top - marginPx)
+        val maxTy = ch - geminiPanel.bottom - marginPx
+        geminiPanel.translationX = if (minTx <= maxTx) geminiPanel.translationX.coerceIn(minTx, maxTx) else (minTx + maxTx) * 0.5f
+        geminiPanel.translationY = if (minTy <= maxTy) geminiPanel.translationY.coerceIn(minTy, maxTy) else (minTy + maxTy) * 0.5f
     }
 
     private fun updateGeminiPanelSize() {
@@ -1013,14 +1483,24 @@ class MainActivity : AppCompatActivity() {
         val ch = canvasContainer.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
         val targetW = ((if (geminiWide) 560 else 420) * d).toInt().coerceAtMost((cw * 0.92f).toInt())
         val targetH = ((if (geminiWide) 680 else 560) * d).toInt().coerceAtMost((ch * 0.88f).toInt())
-        val lp = geminiPanel.layoutParams
-        lp.width = targetW
-        lp.height = targetH
-        geminiPanel.layoutParams = lp
+        val lp = geminiPanel.layoutParams as? FrameLayout.LayoutParams ?: return
+        val desiredMarginEnd = if (cw >= (targetW + (72 * d).toInt())) (62 * d).toInt() else (10 * d).toInt()
+        val desiredMarginBottom = (12 * d).toInt().coerceAtMost((ch - targetH).coerceAtLeast(0))
+        if (lp.width != targetW || lp.height != targetH || lp.marginEnd != desiredMarginEnd || lp.bottomMargin != desiredMarginBottom) {
+            lp.width = targetW
+            lp.height = targetH
+            lp.marginEnd = desiredMarginEnd
+            lp.bottomMargin = desiredMarginBottom
+            geminiPanel.layoutParams = lp
+        }
+        sbGemZoom.visibility = if (targetW < (360 * d).toInt()) View.GONE else View.VISIBLE
+        tvGemTitle.visibility = if (targetW < (310 * d).toInt()) View.GONE else View.VISIBLE
     }
 
     private fun isGeminiAppUrl(url: String?): Boolean {
-        val host = Uri.parse(url ?: return false).host?.lowercase() ?: return false
+        val uri = Uri.parse(url ?: return false)
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val host = uri.host?.lowercase() ?: return false
         return host == "gemini.google.com" || host == "bard.google.com"
     }
 
@@ -1036,8 +1516,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyGeminiZoomToView(wv: WebView, url: String?, pct: Int) {
         wv.settings.textZoom = 100
-        if (!isGeminiAppUrl(url)) {
-            // Never zoom Google OAuth / Set-a-home-address onboarding pages (preserves touch hit-testing)
+        if (!isGeminiAppUrl(url) || pct == 100) {
             wv.evaluateJavascript("var s=document.getElementById('mat-gem-android-zoom');if(s)s.remove();", null)
             return
         }
@@ -1058,20 +1537,28 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun toggleGeminiPanel(show: Boolean = geminiPanel.visibility != View.VISIBLE) {
+    private fun toggleGeminiPanel(show: Boolean = !geminiPanelOpen) {
+        pendingGeminiReload = false
         if (show) {
+            if (!mainWebViewDead && isSupportedUrl(webView.url)) sendMathAction("blur", "")
+            if (mathPadVisible) setMathPadVisible(false, false, false)
+            geminiPanelOpen = true
             val gwv = ensureGeminiWebView()
             gwv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
             gwv.onResume()
+            geminiPopupWebView?.onResume()
             if (!geminiLoaded) {
                 geminiLoaded = true
                 gwv.loadUrl(GEMINI_URL)
             }
             updateGeminiPanelSize()
-            geminiPanel.visibility = View.VISIBLE
-            geminiPanel.bringToFront()
-            canvasContainer.post { if (!isDestroyed) clampGeminiTranslation() }
+            if (!geminiShotBusy) {
+                geminiPanel.visibility = View.VISIBLE
+                geminiPanel.bringToFront()
+            }
         } else {
+            geminiPanelOpen = false
+            cancelInFlightGeminiShot()
             closeGeminiPopup()
             geminiPanel.visibility = View.GONE
             geminiWebView?.let { gwv ->
@@ -1082,10 +1569,48 @@ class MainActivity : AppCompatActivity() {
         updateGeminiToggleStyle()
     }
 
+    private val cleanupGeminiPendingJs = """
+        (function(){
+          try {
+            var z = document.querySelector('input-area-v2, .input-area-container, rich-textarea, [role="textbox"][contenteditable="true"]') || document.body;
+            z && z.dispatchEvent(new DragEvent('dragleave', { bubbles: true, cancelable: true }));
+          } catch (e) {}
+          delete window.__matPendingGemFile;
+        })();
+    """.trimIndent()
+
+    private fun cancelInFlightGeminiShot() {
+        geminiShotGen++
+        geminiShotWatchdog?.let { mainHandler.removeCallbacks(it) }
+        geminiShotWatchdog = null
+        gemShotResetRunnable?.let { mainHandler.removeCallbacks(it) }
+        gemShotResetRunnable = null
+        geminiShotBusy = false
+        geminiShotFeedbackActive = false
+        val restore = geminiShotRestoreOverlays
+        geminiShotRestoreOverlays = null
+        restore?.invoke()
+        if (!activityDestroyed) {
+            runCatching { geminiWebView?.evaluateJavascript(cleanupGeminiPendingJs, null) }
+            btnGemShot.setImageResource(R.drawable.ic_camera)
+            btnGemShot.imageTintList = ColorStateList.valueOf(chromePalette(prefs.darkMode).accent)
+        }
+        btnGemShot.alpha = 1f
+    }
+
     private fun captureTaskIntoGemini() {
         val gwv = geminiWebView ?: return
-        if (geminiShotBusy) return
+        if (geminiShotBusy || !geminiPanelOpen || geminiPopupWebView != null || !isGeminiAppUrl(gwv.url)) {
+            if (!geminiShotBusy) finishGemShot(false)
+            return
+        }
+        gemShotResetRunnable?.let { mainHandler.removeCallbacks(it) }
+        gemShotResetRunnable = null
+        geminiShotFeedbackActive = false
+        btnGemShot.setImageResource(R.drawable.ic_camera)
+        btnGemShot.imageTintList = ColorStateList.valueOf(chromePalette(prefs.darkMode).accent)
         geminiShotBusy = true
+        val shotGen = ++geminiShotGen
         btnGemShot.alpha = 0.45f
 
         val findCropJs = """
@@ -1093,26 +1618,36 @@ class MainActivity : AppCompatActivity() {
               var vv = window.visualViewport;
               var vw = (vv && vv.width) || window.innerWidth || 1;
               var vh = (vv && vv.height) || window.innerHeight || 1;
+              var ox = (vv && vv.offsetLeft) || 0;
+              var oy = (vv && vv.offsetTop) || 0;
+              var toVis = function(r){
+                return { left: r.left - ox, right: r.right - ox, top: r.top - oy, bottom: r.bottom - oy, width: r.width, height: r.height };
+              };
               var vis = function(el){
-                var r = el.getBoundingClientRect();
+                if (!el) return false;
+                var r = toVis(el.getBoundingClientRect());
                 if (r.width < 80 || r.height < 40) return false;
                 var cs = getComputedStyle(el);
                 if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return false;
-                return r.bottom > 40 && r.top < vh - 20;
+                return r.bottom > 40 && r.top < vh - 20 && r.right > 20 && r.left < vw - 20;
               };
               var pick = function(sel){
                 var arr = Array.prototype.slice.call(document.querySelectorAll(sel)).filter(vis);
                 return arr.length ? arr[arr.length - 1] : null;
               };
-              var target = pick('#stepsFrame div.step') || pick('div.step') || pick('div.questionWidget') || pick('div.question') || document.querySelector('#stepsFrame') || document.querySelector('#content');
+              var fallbackEl = document.querySelector('#stepsFrame') || document.querySelector('#content');
+              var target = pick('#stepsFrame div.step') || pick('div.step') || pick('div.questionWidget') || pick('div.question') || (vis(fallbackEl) ? fallbackEl : null);
               var left = 0, top = 0, right = vw, bottom = vh;
               if (target) {
-                var tr = target.getBoundingClientRect();
-                left = tr.left; top = Math.max(0, tr.top); right = tr.right; bottom = Math.min(vh, tr.bottom);
+                var tr = toVis(target.getBoundingClientRect());
+                left = Math.max(0, Math.min(vw, tr.left));
+                top = Math.max(0, Math.min(vh, tr.top));
+                right = Math.max(0, Math.min(vw, tr.right));
+                bottom = Math.max(0, Math.min(vh, tr.bottom));
                 var strokes = document.querySelectorAll('#mat-draw-pen-layer path, #mat-draw-hl-layer path');
                 for (var i = 0; i < strokes.length; i++) {
-                  var sr = strokes[i].getBoundingClientRect();
-                  if ((sr.width <= 0 && sr.height <= 0) || sr.bottom < 0 || sr.top > vh) continue;
+                  var sr = toVis(strokes[i].getBoundingClientRect());
+                  if ((sr.width <= 0 && sr.height <= 0) || sr.bottom < 0 || sr.top > vh || sr.right < 0 || sr.left > vw) continue;
                   if (sr.bottom >= top - 160 && sr.top <= bottom + 220) {
                     if (sr.left < left) left = sr.left;
                     if (sr.right > right) right = sr.right;
@@ -1124,6 +1659,9 @@ class MainActivity : AppCompatActivity() {
                 top = Math.max(0, top - 20);
                 right = Math.min(vw, right + 20);
                 bottom = Math.min(vh, bottom + 20);
+                if (right - left < 40 || bottom - top < 40) {
+                  left = 0; top = 0; right = vw; bottom = vh;
+                }
               }
               ['#mat-draw-ui', '#mat-calc-ui', '#mat-cheat-ui', '#mat-badge'].forEach(function(s){
                 var el = document.querySelector(s);
@@ -1140,21 +1678,43 @@ class MainActivity : AppCompatActivity() {
             });
         """.trimIndent()
 
-        val wasGemVisible = geminiPanel.visibility == View.VISIBLE
+        val wasExitFsVisible = btnExitFullscreen.visibility == View.VISIBLE
+        var overlaysRestored = false
+        val restoreOverlaysOnce: () -> Unit = {
+            if (!overlaysRestored) {
+                overlaysRestored = true
+                if (!activityDestroyed) {
+                    webView.evaluateJavascript(restoreUiJs, null)
+                }
+                geminiPanel.visibility = if (geminiPanelOpen) View.VISIBLE else View.GONE
+                if (geminiPanelOpen) clampGeminiTranslation()
+                if (wasExitFsVisible && prefs.immersiveMode) {
+                    btnExitFullscreen.visibility = View.VISIBLE
+                }
+            }
+        }
+        geminiShotRestoreOverlays = restoreOverlaysOnce
+
         geminiPanel.visibility = View.INVISIBLE
+        if (wasExitFsVisible) btnExitFullscreen.visibility = View.INVISIBLE
 
         geminiShotWatchdog?.let { mainHandler.removeCallbacks(it) }
         val watchdog = Runnable {
-            if (geminiShotBusy && !isDestroyed) {
-                webView.evaluateJavascript(restoreUiJs, null)
-                geminiPanel.visibility = if (wasGemVisible) View.VISIBLE else View.GONE
+            if (geminiShotBusy && shotGen == geminiShotGen && !activityDestroyed) {
+                geminiShotGen++
+                geminiShotRestoreOverlays = null
+                restoreOverlaysOnce()
+                runCatching { gwv.evaluateJavascript("delete window.__matPendingGemFile;", null) }
                 finishGemShot(false)
             }
         }
         geminiShotWatchdog = watchdog
-        mainHandler.postDelayed(watchdog, 4000L)
+        mainHandler.postDelayed(watchdog, 4500L)
 
         webView.evaluateJavascript(findCropJs) { rawCrop ->
+            if (activityDestroyed || shotGen != geminiShotGen || !geminiShotBusy) {
+                return@evaluateJavascript
+            }
             var nx = 0f; var ny = 0f; var nw = 1f; var nh = 1f
             try {
                 if (rawCrop != null && rawCrop != "null") {
@@ -1167,8 +1727,10 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {
             }
 
-            webView.postDelayed({
-                if (isDestroyed || !geminiShotBusy) return@postDelayed
+            fun runPixelCopy() {
+                if (activityDestroyed || shotGen != geminiShotGen || !geminiShotBusy) {
+                    return
+                }
                 val loc = IntArray(2)
                 inkHost.getLocationInWindow(loc)
                 val fullW = inkHost.width.coerceAtLeast(1)
@@ -1183,92 +1745,233 @@ class MainActivity : AppCompatActivity() {
                 val srcRect = Rect(loc[0] + cx, loc[1] + cy, loc[0] + cx + cw, loc[1] + cy + ch)
                 val clamped = srcRect.intersect(0, 0, winW, winH)
                 if (!clamped || srcRect.width() < 2 || srcRect.height() < 2) {
-                    webView.evaluateJavascript(restoreUiJs, null)
-                    geminiPanel.visibility = if (wasGemVisible) View.VISIBLE else View.GONE
+                    geminiShotRestoreOverlays = null
+                    restoreOverlaysOnce()
                     finishGemShot(false)
-                    return@postDelayed
+                    return
                 }
 
                 val bmp = Bitmap.createBitmap(srcRect.width(), srcRect.height(), Bitmap.Config.ARGB_8888)
                 try {
                     PixelCopy.request(window, srcRect, bmp, { copyResult ->
-                        webView.evaluateJavascript(restoreUiJs, null)
-                        geminiPanel.visibility = if (wasGemVisible) View.VISIBLE else View.GONE
+                        if (activityDestroyed || isFinishing) {
+                            try { bmp.recycle() } catch (_: Throwable) {}
+                            return@request
+                        }
+                        if (shotGen != geminiShotGen || !geminiShotBusy) {
+                            try { bmp.recycle() } catch (_: Throwable) {}
+                            return@request
+                        }
+                        geminiShotRestoreOverlays = null
+                        restoreOverlaysOnce()
                         if (copyResult != PixelCopy.SUCCESS) {
                             bmp.recycle()
                             finishGemShot(false)
                             return@request
                         }
-                        netExecutor.execute {
-                            try {
-                                val maxSide = 1800
-                                val scale = minOf(1f, maxSide.toFloat() / maxOf(bmp.width, bmp.height).coerceAtLeast(1))
-                                val outBmp = if (scale < 0.999f) {
-                                    Bitmap.createScaledBitmap(
-                                        bmp,
-                                        (bmp.width * scale).toInt().coerceAtLeast(1),
-                                        (bmp.height * scale).toInt().coerceAtLeast(1),
-                                        true
-                                    )
-                                } else bmp
-                                val baos = ByteArrayOutputStream()
-                                outBmp.compress(Bitmap.CompressFormat.PNG, 100, baos)
-                                if (outBmp !== bmp) outBmp.recycle()
-                                bmp.recycle()
-                                val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-                                runOnUiThread {
-                                    if (!isDestroyed) attachBase64PngToGemini(gwv, b64)
+                        try {
+                            netExecutor.execute {
+                                try {
+                                    val maxSide = 1800
+                                    val scale = minOf(1f, maxSide.toFloat() / maxOf(bmp.width, bmp.height).coerceAtLeast(1))
+                                    val outBmp = if (scale < 0.999f) {
+                                        Bitmap.createScaledBitmap(
+                                            bmp,
+                                            (bmp.width * scale).toInt().coerceAtLeast(1),
+                                            (bmp.height * scale).toInt().coerceAtLeast(1),
+                                            true
+                                        )
+                                    } else bmp
+                                    val baos = ByteArrayOutputStream()
+                                    outBmp.compress(Bitmap.CompressFormat.PNG, 100, baos)
+                                    if (outBmp !== bmp) outBmp.recycle()
+                                    bmp.recycle()
+                                    val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                                    runOnUiThread {
+                                        if (!activityDestroyed && geminiShotBusy && shotGen == geminiShotGen) {
+                                            attachBase64PngToGemini(gwv, b64, shotGen)
+                                        }
+                                    }
+                                } catch (_: Throwable) {
+                                    try { bmp.recycle() } catch (_: Throwable) {}
+                                    runOnUiThread {
+                                        if (!activityDestroyed && geminiShotBusy && shotGen == geminiShotGen) finishGemShot(false)
+                                    }
                                 }
-                            } catch (_: Throwable) {
-                                try { bmp.recycle() } catch (_: Throwable) {}
-                                runOnUiThread { if (!isDestroyed) finishGemShot(false) }
                             }
+                        } catch (_: RejectedExecutionException) {
+                            try { bmp.recycle() } catch (_: Throwable) {}
+                            finishGemShot(false)
                         }
                     }, mainHandler)
                 } catch (_: Throwable) {
-                    webView.evaluateJavascript(restoreUiJs, null)
-                    geminiPanel.visibility = if (wasGemVisible) View.VISIBLE else View.GONE
+                    geminiShotRestoreOverlays = null
+                    restoreOverlaysOnce()
                     try { bmp.recycle() } catch (_: Throwable) {}
                     finishGemShot(false)
                 }
-            }, 60L)
+            }
+
+            val scheduleCapture = Runnable {
+                if (activityDestroyed || shotGen != geminiShotGen || !geminiShotBusy) return@Runnable
+                webView.postVisualStateCallback(shotGen, object : WebView.VisualStateCallback() {
+                    override fun onComplete(requestId: Long) {
+                        if (activityDestroyed || requestId != geminiShotGen || !geminiShotBusy) return
+                        // Double postOnAnimation guarantees CALLBACK_TRAVERSAL + RenderThread buffer swap completed
+                        rootLayout.invalidate()
+                        rootLayout.postOnAnimation {
+                            rootLayout.postOnAnimation { runPixelCopy() }
+                        }
+                    }
+                })
+            }
+            if (inkOverlay.hasPendingOrActiveStrokes()) {
+                mainHandler.postDelayed(scheduleCapture, 140L)
+            } else {
+                scheduleCapture.run()
+            }
         }
     }
 
-    private fun attachBase64PngToGemini(gwv: WebView, b64: String) {
+    private fun attachBase64PngToGemini(gwv: WebView, b64: String, shotGen: Long) {
+        if (gwv !== geminiWebView || geminiPopupWebView != null || !geminiPanelOpen || !isGeminiAppUrl(gwv.url)) {
+            finishGemShot(false)
+            return
+        }
+        // Reset watchdog deadline for the multi-stage attach polling phase
+        geminiShotWatchdog?.let { mainHandler.removeCallbacks(it) }
+        val attachWatchdog = Runnable {
+            if (geminiShotBusy && shotGen == geminiShotGen && !activityDestroyed) {
+                geminiShotGen++
+                runCatching { gwv.evaluateJavascript(cleanupGeminiPendingJs, null) }
+                finishGemShot(false)
+            }
+        }
+        geminiShotWatchdog = attachWatchdog
+        mainHandler.postDelayed(attachWatchdog, 4500L)
+
         val quoted = JSONObject.quote(b64)
-        val js = """
+        val countJs = "document.querySelectorAll('img[src^=\"blob:\"], img[src^=\"data:image/\"], [class*=\"file-preview\"], [class*=\"image-preview\"], uploader-file-preview').length"
+        val step1Js = """
             (function(){
               try {
                 var bin = atob($quoted);
                 var u8 = new Uint8Array(bin.length);
                 for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
                 var file = new File([new Blob([u8], { type: 'image/png' })], 'mathacademy-task.png', { type: 'image/png' });
-                var dt = new DataTransfer();
-                dt.items.add(file);
+                window.__matPendingGemFile = file;
+                var before = $countJs;
                 var ed = document.querySelector('rich-textarea .ql-editor[contenteditable="true"]')
                   || document.querySelector('div.ql-editor[contenteditable="true"]')
                   || document.querySelector('[role="textbox"][contenteditable="true"]')
                   || document.querySelector('[contenteditable="true"]');
                 if (ed) {
+                  var dt = new DataTransfer();
+                  dt.items.add(file);
                   ed.focus();
-                  ed.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }));
-                  try { ed.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); } catch(e) {}
-                  return 'paste';
+                  var pasteEv = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt });
+                  ed.dispatchEvent(pasteEv);
                 }
+                return JSON.stringify({ ok: true, before: before });
+              } catch (e) { return JSON.stringify({ ok: false }); }
+            })();
+        """.trimIndent()
+
+        val step2DropJs = """
+            (function(){
+              try {
+                var file = window.__matPendingGemFile;
+                if (!file) return 'none';
+                var zone = document.querySelector('input-area-v2, .input-area-container, rich-textarea, [role="textbox"][contenteditable="true"]') || document.body;
+                var dt = new DataTransfer();
+                dt.items.add(file);
+                zone.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                zone.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                zone.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+                return 'dropped';
+              } catch (e) { return 'err'; }
+            })()
+        """.trimIndent()
+
+        val step3InputJs = """
+            (function(){
+              try {
+                var zone = document.querySelector('input-area-v2, .input-area-container, rich-textarea, [role="textbox"][contenteditable="true"]') || document.body;
+                try { zone.dispatchEvent(new DragEvent('dragleave', { bubbles: true, cancelable: true })); } catch (e) {}
+                var file = window.__matPendingGemFile;
+                delete window.__matPendingGemFile;
+                if (!file) return 'none';
                 var inp = document.querySelector('input[type="file"]');
                 if (inp) {
+                  var dt = new DataTransfer();
+                  dt.items.add(file);
                   inp.files = dt.files;
+                  inp.dispatchEvent(new Event('input', { bubbles: true }));
                   inp.dispatchEvent(new Event('change', { bubbles: true }));
                   return 'input';
                 }
                 return 'none';
-              } catch (e) { return 'err:' + e; }
-            })();
+              } catch (e) { return 'err'; }
+            })()
         """.trimIndent()
-        gwv.evaluateJavascript(js) { res ->
-            val ok = res != null && (res.contains("paste") || res.contains("input"))
-            finishGemShot(ok)
+
+        fun pollPreviewIncreased(before: Int, checksLeft: Int, onResult: (Boolean) -> Unit) {
+            mainHandler.postDelayed({
+                if (activityDestroyed || shotGen != geminiShotGen || !geminiShotBusy || gwv !== geminiWebView) return@postDelayed
+                gwv.evaluateJavascript("($countJs) > $before") { raw ->
+                    if (activityDestroyed || shotGen != geminiShotGen || !geminiShotBusy || gwv !== geminiWebView) return@evaluateJavascript
+                    if (raw == "true") {
+                        gwv.evaluateJavascript("delete window.__matPendingGemFile;", null)
+                        onResult(true)
+                    } else if (checksLeft > 1) {
+                        pollPreviewIncreased(before, checksLeft - 1, onResult)
+                    } else {
+                        onResult(false)
+                    }
+                }
+            }, 220L)
+        }
+
+        gwv.evaluateJavascript(step1Js) { raw1 ->
+            if (activityDestroyed || shotGen != geminiShotGen || !geminiShotBusy) return@evaluateJavascript
+            var ok1 = false
+            var before = 0
+            try {
+                val j = JSONObject(JSONTokenerUnquote.unquote(raw1 ?: ""))
+                ok1 = j.optBoolean("ok", false)
+                before = j.optInt("before", 0)
+            } catch (_: Exception) {
+            }
+            if (!ok1) {
+                finishGemShot(false)
+                return@evaluateJavascript
+            }
+            // Poll up to 3 * 220ms = 660ms after paste before escalating to drop
+            pollPreviewIncreased(before, 3) { pasted ->
+                if (pasted) {
+                    finishGemShot(true)
+                    return@pollPreviewIncreased
+                }
+                gwv.evaluateJavascript(step2DropJs) {
+                    if (activityDestroyed || shotGen != geminiShotGen || !geminiShotBusy) return@evaluateJavascript
+                    pollPreviewIncreased(before, 3) { dropped ->
+                        if (dropped) {
+                            finishGemShot(true)
+                            return@pollPreviewIncreased
+                        }
+                        gwv.evaluateJavascript(step3InputJs) { raw3 ->
+                            if (activityDestroyed || shotGen != geminiShotGen || !geminiShotBusy) return@evaluateJavascript
+                            if (raw3 != "\"input\"") {
+                                finishGemShot(false)
+                                return@evaluateJavascript
+                            }
+                            pollPreviewIncreased(before, 3) { uploaded ->
+                                finishGemShot(uploaded)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1278,21 +1981,77 @@ class MainActivity : AppCompatActivity() {
         geminiShotBusy = false
         btnGemShot.alpha = 1f
         val p = chromePalette(prefs.darkMode)
+        geminiShotFeedbackActive = true
         btnGemShot.setImageResource(if (ok) R.drawable.ic_check else R.drawable.ic_alert)
         btnGemShot.imageTintList = ColorStateList.valueOf(if (ok) p.dotOk else p.dotErr)
-        btnGemShot.postDelayed({
-            if (!isDestroyed) {
+
+        gemShotResetRunnable?.let { mainHandler.removeCallbacks(it) }
+        val reset = Runnable {
+            gemShotResetRunnable = null
+            geminiShotFeedbackActive = false
+            if (!activityDestroyed) {
                 btnGemShot.setImageResource(R.drawable.ic_camera)
                 btnGemShot.imageTintList = ColorStateList.valueOf(chromePalette(prefs.darkMode).accent)
             }
-        }, 1200L)
+        }
+        gemShotResetRunnable = reset
+        mainHandler.postDelayed(reset, 1200L)
     }
 
-    // ==================== TOOLBAR & MONOCHROME CHROME THEME ====================
+    // ==================== TOOLBAR & MONOCHROME CHROME ====================
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun setupToolbar() {
+        btnExitFullscreen.setOnHoverListener { _, _ -> true }
+        run {
+            val touchSlop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
+            var startRawX = 0f
+            var startRawY = 0f
+            var startTx = 0f
+            var startTy = 0f
+            var dragged = false
+            btnExitFullscreen.setOnTouchListener { v, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startRawX = ev.rawX
+                        startRawY = ev.rawY
+                        startTx = v.translationX
+                        startTy = v.translationY
+                        dragged = false
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = ev.rawX - startRawX
+                        val dy = ev.rawY - startRawY
+                        if (!dragged && (dx * dx + dy * dy) > touchSlop * touchSlop) {
+                            dragged = true
+                        }
+                        if (dragged) {
+                            val cw = canvasContainer.width.toFloat()
+                            val ch = canvasContainer.height.toFloat()
+                            val m = 4f * resources.displayMetrics.density
+                            val minTx = -(v.left - m)
+                            val maxTx = (cw - v.right - m).coerceAtLeast(minTx)
+                            val minTy = -(v.top - m)
+                            val maxTy = (ch - v.bottom - m).coerceAtLeast(minTy)
+                            v.translationX = (startTx + dx).coerceIn(minTx, maxTx)
+                            v.translationY = (startTy + dy).coerceIn(minTy, maxTy)
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (!dragged) v.performClick()
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> true
+                    else -> false
+                }
+            }
+        }
+
         btnBack.setOnClickListener {
-            if (webView.canGoBack()) {
+            if (!mainWebViewDead && webView.canGoBack()) {
+                setMathPadVisible(false, false, false)
                 inkHost.clearOverlayForRouteChange()
                 webView.goBack()
                 schedulePostNavigationSync()
@@ -1300,27 +2059,40 @@ class MainActivity : AppCompatActivity() {
         }
         btnReload.setOnClickListener {
             inkHost.resetForNavigation()
-            webView.reload()
+            val recovery = manualRecoveryUrl
+            if (mainWebViewDead || recovery != null) {
+                val targetUrl = recovery ?: mainFrameUrl ?: Prefs.HOME_URL
+                manualRecoveryUrl = null
+                pendingDeferredReloadUrl = null
+                pendingManualRecoveryToast = false
+                rendererCrashCount = 0
+                ensureLiveMainWebView()
+                webView.loadUrl(targetUrl)
+            } else {
+                webView.reload()
+            }
         }
         btnHome.setOnClickListener {
+            manualRecoveryUrl = null
+            pendingDeferredReloadUrl = null
+            pendingManualRecoveryToast = false
+            rendererCrashCount = 0
+            stripeCheckoutFlow = false
             inkHost.resetForNavigation()
+            if (mainWebViewDead) ensureLiveMainWebView()
             webView.loadUrl(Prefs.HOME_URL)
         }
         tvTitle.setOnClickListener {
-            if (lastError.isNotBlank()) {
-                val themeRes = if (prefs.darkMode) R.style.ThemeOverlay_MathAcademy_Dialog_Dark else R.style.ThemeOverlay_MathAcademy_Dialog_Light
-                AlertDialog.Builder(ContextThemeWrapper(this, themeRes))
-                    .setTitle("Ошибка перевода")
-                    .setMessage(lastError)
-                    .setPositiveButton("OK", null)
-                    .setNeutralButton("Настройки") { _, _ -> showSettingsDialog() }
-                    .show()
-            }
+            if (translateEnabled && lastError.isNotBlank()) showErrorDialog()
         }
         btnGemini.setOnClickListener { toggleGeminiPanel() }
         btnScale.setOnClickListener { showScalePopup() }
         btnTranslate.setOnClickListener {
-            if (isSupportedUrl(webView.url)) {
+            if (translateEnabled && lastError.isNotBlank() && tvTitle.visibility != View.VISIBLE) {
+                showErrorDialog()
+                return@setOnClickListener
+            }
+            if (!mainWebViewDead && isSupportedUrl(webView.url)) {
                 dispatchToPage(JSONObject().put("type", "toggle"))
             } else {
                 translateEnabled = !translateEnabled
@@ -1332,7 +2104,7 @@ class MainActivity : AppCompatActivity() {
             val next = !prefs.darkMode
             prefs.darkMode = next
             applyChromeTheme(next)
-            if (isSupportedUrl(webView.url)) {
+            if (!mainWebViewDead && isSupportedUrl(webView.url)) {
                 dispatchToPage(JSONObject().put("type", "setDark").put("on", next))
                 webView.evaluateJavascript(
                     "window.__matDark && window.__matDark.set ? window.__matDark.set($next) : null;",
@@ -1350,6 +2122,89 @@ class MainActivity : AppCompatActivity() {
             applyImmersiveMode(false)
         }
         btnSettings.setOnClickListener { showSettingsDialog() }
+    }
+
+    private fun updateBackButton(canGoBack: Boolean) {
+        btnBack.isEnabled = canGoBack
+        btnBack.alpha = if (canGoBack) 1.0f else 0.32f
+    }
+
+    private fun applyResponsiveTopBar(widthPx: Int) {
+        val d = resources.displayMetrics.density.coerceAtLeast(1f)
+        val dpW = widthPx / d
+        tvGeminiLabel.visibility = if (dpW < 540f) View.GONE else View.VISIBLE
+        // Keep INVISIBLE (not GONE) so tvTitle's layout_weight=1 spacer preserves left/right anchoring!
+        tvTitle.visibility = if (dpW < 420f) View.INVISIBLE else View.VISIBLE
+        val ultraNarrow = dpW < 325f
+        val veryNarrow = dpW < 385f
+        val narrow = dpW < 400f
+        val compact = dpW < 440f
+
+        btnHome.visibility = if (ultraNarrow) View.GONE else View.VISIBLE
+        navSep2.visibility = if (ultraNarrow) View.GONE else View.VISIBLE
+        btnFullscreen.visibility = if (ultraNarrow) View.GONE else View.VISIBLE
+        topBarSep.visibility = if (narrow) View.GONE else View.VISIBLE
+
+        val barPad = ((if (veryNarrow) 4 else if (narrow) 6 else 10) * d).toInt()
+        topBar.setPadding(barPad, 0, barPad, 0)
+
+        val iconW = ((if (veryNarrow) 26 else 32) * d).toInt()
+        for (ib in listOf(btnBack, btnReload, btnHome, btnDark, btnFullscreen, btnSettings)) {
+            val lp = ib.layoutParams
+            if (lp != null && lp.width != iconW) {
+                lp.width = iconW
+                ib.layoutParams = lp
+            }
+        }
+
+        val chipGap = ((if (veryNarrow) 3 else 6) * d).toInt()
+        (btnGemini.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
+            if (it.marginEnd != chipGap) { it.marginEnd = chipGap; btnGemini.layoutParams = it }
+        }
+        (btnScale.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
+            if (it.marginEnd != chipGap) { it.marginEnd = chipGap; btnScale.layoutParams = it }
+        }
+        val transEnd = if (narrow) chipGap else 0
+        (btnTranslate.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
+            if (it.marginEnd != transEnd) { it.marginEnd = transEnd; btnTranslate.layoutParams = it }
+        }
+
+        val chipPad = ((if (veryNarrow) 4 else if (narrow) 5 else if (compact) 6 else 9) * d).toInt()
+        btnGemini.setPadding(chipPad, 0, chipPad, 0)
+        btnScale.setPadding(chipPad, 0, chipPad, 0)
+        val scaleMinW = ((if (veryNarrow) 32 else if (narrow) 36 else 46) * d).toInt()
+        btnScale.minWidth = scaleMinW
+        btnScale.minimumWidth = scaleMinW
+        btnTranslate.setPadding(chipPad, 0, chipPad, 0)
+        btnTranslate.minimumWidth = ((if (veryNarrow) 34 else if (narrow) 38 else 48) * d).toInt()
+        updateTranslateButton()
+    }
+
+    private fun showErrorDialog() {
+        if (isFinishing || activityDestroyed) return
+        if (!mainWebViewDead && isSupportedUrl(webView.url)) sendMathAction("blur", "")
+        if (mathPadVisible) setMathPadVisible(false, false, false)
+        activeDialog?.dismiss()
+        val themeRes = if (prefs.darkMode) R.style.Theme_MathAcademy_Dialog_Alert_Dark else R.style.Theme_MathAcademy_Dialog_Alert_Light
+        val dlg = AlertDialog.Builder(ContextThemeWrapper(this, themeRes))
+            .setTitle("Ошибка перевода")
+            .setMessage(lastError)
+            .setPositiveButton("OK", null)
+            .setNeutralButton("Настройки") { _, _ -> showSettingsDialog() }
+            .setNegativeButton("Выкл. перевод") { _, _ ->
+                lastError = ""
+                if (isSupportedUrl(webView.url)) {
+                    dispatchToPage(JSONObject().put("type", "setTranslate").put("on", false))
+                } else {
+                    translateEnabled = false
+                    prefs.autoTranslate = false
+                    updateTranslateButton()
+                }
+            }
+            .create()
+        dlg.setOnDismissListener { if (activeDialog === dlg) activeDialog = null }
+        activeDialog = dlg
+        dlg.show()
     }
 
     private fun applyImmersiveMode(immersive: Boolean) {
@@ -1382,11 +2237,14 @@ class MainActivity : AppCompatActivity() {
                 accent = Color.parseColor("#38BDF8"),
                 chipActiveBg = Color.parseColor("#F4F4F5"),
                 chipActiveFg = Color.parseColor("#09090B"),
+                chipActiveRipple = Color.parseColor("#26000000"),
                 dotOk = Color.parseColor("#22C55E"),
                 dotBusy = Color.parseColor("#38BDF8"),
                 dotErr = Color.parseColor("#EF4444"),
                 dotOff = Color.parseColor("#52525B"),
-                trackBg = Color.parseColor("#27272A")
+                trackBg = Color.parseColor("#3F3F46"),
+                switchOffThumb = Color.parseColor("#A1A1AA"),
+                ripple = Color.parseColor("#33FFFFFF")
             )
             winter && !dark -> ChromePalette(
                 bg = Color.parseColor("#FCFCFC"),
@@ -1400,11 +2258,14 @@ class MainActivity : AppCompatActivity() {
                 accent = Color.parseColor("#2563EB"),
                 chipActiveBg = Color.parseColor("#18181B"),
                 chipActiveFg = Color.parseColor("#FFFFFF"),
+                chipActiveRipple = Color.parseColor("#33FFFFFF"),
                 dotOk = Color.parseColor("#16A34A"),
                 dotBusy = Color.parseColor("#2563EB"),
                 dotErr = Color.parseColor("#DC2626"),
                 dotOff = Color.parseColor("#A1A1AA"),
-                trackBg = Color.parseColor("#E4E4E7")
+                trackBg = Color.parseColor("#D4D4D8"),
+                switchOffThumb = Color.parseColor("#FFFFFF"),
+                ripple = Color.parseColor("#1F000000")
             )
             dark -> ChromePalette(
                 bg = Color.parseColor("#111216"),
@@ -1418,11 +2279,14 @@ class MainActivity : AppCompatActivity() {
                 accent = Color.parseColor("#60A5FA"),
                 chipActiveBg = Color.parseColor("#3B82F6"),
                 chipActiveFg = Color.parseColor("#FFFFFF"),
+                chipActiveRipple = Color.parseColor("#33FFFFFF"),
                 dotOk = Color.parseColor("#22C55E"),
                 dotBusy = Color.parseColor("#60A5FA"),
                 dotErr = Color.parseColor("#F87171"),
                 dotOff = Color.parseColor("#6B7280"),
-                trackBg = Color.parseColor("#374151")
+                trackBg = Color.parseColor("#4B5563"),
+                switchOffThumb = Color.parseColor("#D1D5DB"),
+                ripple = Color.parseColor("#33FFFFFF")
             )
             else -> ChromePalette(
                 bg = Color.parseColor("#F4F5F7"),
@@ -1436,11 +2300,14 @@ class MainActivity : AppCompatActivity() {
                 accent = Color.parseColor("#2563EB"),
                 chipActiveBg = Color.parseColor("#2563EB"),
                 chipActiveFg = Color.parseColor("#FFFFFF"),
+                chipActiveRipple = Color.parseColor("#33FFFFFF"),
                 dotOk = Color.parseColor("#16A34A"),
                 dotBusy = Color.parseColor("#2563EB"),
                 dotErr = Color.parseColor("#DC2626"),
                 dotOff = Color.parseColor("#9CA3AF"),
-                trackBg = Color.parseColor("#D1D5DB")
+                trackBg = Color.parseColor("#CBD5E1"),
+                switchOffThumb = Color.parseColor("#FFFFFF"),
+                ripple = Color.parseColor("#1F000000")
             )
         }
     }
@@ -1454,56 +2321,62 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun makeRippleBox(fill: Int, stroke: Int, radiusDp: Float, rippleColor: Int): RippleDrawable {
+        val d = resources.displayMetrics.density
+        val content = makeBorderedBox(fill, stroke, radiusDp)
+        val mask = GradientDrawable().apply {
+            setColor(Color.WHITE)
+            cornerRadius = radiusDp * d
+        }
+        return RippleDrawable(ColorStateList.valueOf(rippleColor), content, mask)
+    }
+
     private fun applyChromeTheme(dark: Boolean) {
+        scalePopup?.dismiss()
+        scalePopup = null
         val p = chromePalette(dark)
         val iconTint = ColorStateList.valueOf(p.icon)
 
         rootLayout.setBackgroundColor(p.bg)
         topBar.setBackgroundColor(p.bg)
         divider.setBackgroundColor(p.border)
-        webView.setBackgroundColor(p.bg)
+        if (!mainWebViewDead) webView.setBackgroundColor(p.bg)
         progressBar.progressTintList = ColorStateList.valueOf(p.accent)
 
-        // Left segmented nav capsule
         navCluster.background = makeBorderedBox(p.surface, p.border, 8f)
         navSep1.setBackgroundColor(p.border)
         navSep2.setBackgroundColor(p.border)
         btnBack.imageTintList = iconTint
         btnReload.imageTintList = iconTint
         btnHome.imageTintList = iconTint
-        btnBack.alpha = if (webView.canGoBack()) 1.0f else 0.32f
+        updateBackButton(!mainWebViewDead && webView.canGoBack())
 
-        // Center title
-        tvTitle.setTextColor(if (lastError.isNotBlank()) p.dotErr else p.fgMuted)
-
-        // Monochrome chips
-        btnScale.background = makeBorderedBox(p.surface, p.border, 8f)
+        btnScale.background = makeRippleBox(p.surface, p.border, 8f, p.ripple)
         btnScale.setTextColor(p.fg)
-        btnTranslate.background = makeBorderedBox(p.surface, p.border, 8f)
+        btnTranslate.background = makeRippleBox(p.surface, p.border, 8f, p.ripple)
         tvTranslateLabel.setTextColor(p.fg)
         topBarSep.setBackgroundColor(p.border)
 
-        // Utility chrome buttons
         btnDark.setImageResource(if (dark) R.drawable.ic_sun else R.drawable.ic_moon)
         btnDark.imageTintList = iconTint
         btnFullscreen.imageTintList = iconTint
         btnSettings.imageTintList = iconTint
 
-        // Floating exit-fullscreen button
-        btnExitFullscreen.background = makeBorderedBox(p.surface, p.borderStrong, 9f)
+        btnExitFullscreen.background = makeRippleBox(p.surface, p.borderStrong, 12f, p.ripple)
         btnExitFullscreen.imageTintList = iconTint
 
         updateGeminiToggleStyle()
         updateTranslateButton()
 
-        // Floating Gemini portal panel
         geminiPanel.background = makeBorderedBox(p.surface, p.borderStrong, 14f)
         geminiDivider.setBackgroundColor(p.border)
         geminiHeaderSep.setBackgroundColor(p.border)
         ivGemTitleIcon.imageTintList = ColorStateList.valueOf(p.accent)
         tvGemTitle.setTextColor(p.fg)
         tvGemZoom.setTextColor(p.fgMuted)
-        btnGemShot.imageTintList = ColorStateList.valueOf(p.accent)
+        if (!geminiShotFeedbackActive) {
+            btnGemShot.imageTintList = ColorStateList.valueOf(p.accent)
+        }
         btnGemWide.imageTintList = iconTint
         btnGemReload.imageTintList = iconTint
         btnGemClose.imageTintList = iconTint
@@ -1512,9 +2385,9 @@ class MainActivity : AppCompatActivity() {
         sbGemZoom.progressBackgroundTintList = ColorStateList.valueOf(p.trackBg)
         geminiProgress.progressTintList = ColorStateList.valueOf(p.accent)
         geminiWebView?.setBackgroundColor(p.surface)
+        geminiPopupWebView?.setBackgroundColor(p.surface)
 
-        // Native MathQuill keypad theme
-        mathPadContainer.setBackgroundColor(if (dark) Color.parseColor("#070709") else Color.parseColor("#F4F4F5"))
+        mathPadContainer.setBackgroundColor(p.surface)
         mathPadDivider.setBackgroundColor(p.border)
         if (mathPadBuilt) rebuildMathPadKeys()
 
@@ -1529,13 +2402,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateGeminiToggleStyle() {
         val p = chromePalette(prefs.darkMode)
-        val open = geminiPanel.visibility == View.VISIBLE
-        if (open) {
-            btnGemini.background = makeBorderedBox(p.chipActiveBg, p.chipActiveBg, 8f)
+        if (geminiPanelOpen) {
+            btnGemini.background = makeRippleBox(p.chipActiveBg, p.chipActiveBg, 8f, p.chipActiveRipple)
             ivGeminiIcon.imageTintList = ColorStateList.valueOf(p.chipActiveFg)
             tvGeminiLabel.setTextColor(p.chipActiveFg)
         } else {
-            btnGemini.background = makeBorderedBox(p.surface, p.border, 8f)
+            btnGemini.background = makeRippleBox(p.surface, p.border, 8f, p.ripple)
             ivGeminiIcon.imageTintList = ColorStateList.valueOf(p.accent)
             tvGeminiLabel.setTextColor(p.fg)
         }
@@ -1543,34 +2415,46 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateTranslateButton() {
         val p = chromePalette(prefs.darkMode)
+        val showErr = translateEnabled && lastError.isNotBlank()
         val dotColor = when {
             !translateEnabled -> p.dotOff
-            lastError.isNotBlank() -> p.dotErr
+            showErr -> p.dotErr
             inFlightCount > 0 -> p.dotBusy
             else -> p.dotOk
         }
         viewTranslateDot.backgroundTintList = ColorStateList.valueOf(dotColor)
+        val compactLabel = (topBar.width.takeIf { it > 0 } ?: lastTopBarW.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) /
+            resources.displayMetrics.density.coerceAtLeast(1f) < 385f
         tvTranslateLabel.text = when {
             !translateEnabled -> "EN"
-            inFlightCount > 0 -> "RU · $inFlightCount"
-            lastError.isNotBlank() -> "RU !"
+            showErr -> "RU!"
+            inFlightCount > 0 && !compactLabel -> "RU·$inFlightCount"
             else -> "RU"
         }
         tvTranslateLabel.setTextColor(if (translateEnabled) p.fg else p.fgMuted)
-        if (lastError.isNotBlank()) {
+        if (showErr) {
             tvTitle.text = "Ошибка: $lastError"
             tvTitle.setTextColor(p.dotErr)
+            tvTitle.isClickable = true
+            tvTitle.setBackgroundResource(R.drawable.bg_chrome_icon_btn)
         } else {
             tvTitle.setTextColor(p.fgMuted)
-            val title = webView.title
-            if (!title.isNullOrBlank()) tvTitle.text = title
+            tvTitle.isClickable = false
+            tvTitle.background = null
+            tvTitle.text = (if (!mainWebViewDead) webView.title else null)?.takeIf { it.isNotBlank() } ?: "MathAcademy"
         }
     }
 
     private fun schedulePostNavigationSync() {
-        webView.postDelayed({
-            if (isDestroyed) return@postDelayed
-            btnBack.alpha = if (webView.canGoBack()) 1.0f else 0.32f
+        if (isSupportedUrl(webView.url)) {
+            webView.evaluateJavascript(
+                "window.__matDraw && window.__matDraw.syncNative && window.__matDraw.syncNative();",
+                null
+            )
+        }
+        mainHandler.postDelayed({
+            if (activityDestroyed) return@postDelayed
+            updateBackButton(webView.canGoBack())
             val u = webView.url
             val supported = isSupportedUrl(u)
             inkHost.inkEnabledForPage = supported
@@ -1585,7 +2469,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun webViewDpWidth(): Float {
-        val px = if (webView.width > 0) webView.width else resources.displayMetrics.widthPixels
+        val px = cachedWebViewWidthPx.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
         val density = resources.displayMetrics.density.coerceAtLeast(1f)
         return px / density
     }
@@ -1593,6 +2477,7 @@ class MainActivity : AppCompatActivity() {
     private fun applyPageScale(scalePercent: Int, target: WebView = webView) {
         val clamped = scalePercent.coerceIn(55, 140)
         btnScale.text = "$clamped%"
+        if (mainWebViewDead && target === webView) return
         val dpW = webViewDpWidth()
         target.evaluateJavascript(
             "window.__matSetPageScale && window.__matSetPageScale($clamped, $dpW);",
@@ -1601,6 +2486,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showScalePopup() {
+        if (isFinishing || activityDestroyed) return
+        if (!mainWebViewDead && isSupportedUrl(webView.url)) sendMathAction("blur", "")
+        if (mathPadVisible) setMathPadVisible(false, false, false)
         scalePopup?.let {
             if (it.isShowing) {
                 it.dismiss()
@@ -1612,11 +2500,12 @@ class MainActivity : AppCompatActivity() {
         val p = chromePalette(prefs.darkMode)
         val density = resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density + 0.5f).toInt()
+        val rootW = rootLayout.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val availW = (rootW - rootLayout.paddingLeft - rootLayout.paddingRight).coerceAtLeast(dp(180))
+        val popupW = minOf(dp(280), (availW - dp(16)).coerceAtLeast(dp(180)))
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = makeBorderedBox(p.surface, p.borderStrong, 12f)
-            elevation = dp(12).toFloat()
             setPadding(dp(14), dp(11), dp(14), dp(11))
         }
 
@@ -1674,7 +2563,7 @@ class MainActivity : AppCompatActivity() {
             progressTintList = ColorStateList.valueOf(p.accent)
             progressBackgroundTintList = ColorStateList.valueOf(p.trackBg)
             setPadding(dp(10), 0, dp(10), 0)
-            layoutParams = LinearLayout.LayoutParams(dp(188), dp(28))
+            layoutParams = LinearLayout.LayoutParams(0, dp(28), 1f)
         }
         val btnPlus = ImageButton(this).apply {
             setImageResource(R.drawable.ic_plus)
@@ -1712,26 +2601,40 @@ class MainActivity : AppCompatActivity() {
         container.addView(headerRow)
         container.addView(ctrlRow)
 
-        val popup = PopupWindow(
-            container,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            true
-        ).apply {
+        val popup = PopupWindow(container, popupW, ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
+            setBackgroundDrawable(makeBorderedBox(p.surface, p.borderStrong, 12f))
             isOutsideTouchable = true
             elevation = dp(14).toFloat()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setIsLaidOutInScreen(true)
             setOnDismissListener { scalePopup = null }
         }
         scalePopup = popup
-        popup.showAsDropDown(btnScale, -dp(120), dp(6))
+
+        // Position explicitly in screen coordinates on API 29+ (matching setIsLaidOutInScreen(true)) or window coordinates on API < 29
+        val anchorLoc = IntArray(2)
+        val rootLoc = IntArray(2)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            btnScale.getLocationOnScreen(anchorLoc)
+            rootLayout.getLocationOnScreen(rootLoc)
+        } else {
+            btnScale.getLocationInWindow(anchorLoc)
+            rootLayout.getLocationInWindow(rootLoc)
+        }
+        val minLeft = rootLoc[0] + rootLayout.paddingLeft + dp(8)
+        val maxLeft = (rootLoc[0] + rootW - rootLayout.paddingRight - popupW - dp(8)).coerceAtLeast(minLeft)
+        val idealLeft = anchorLoc[0] + btnScale.width / 2 - popupW / 2
+        val clampedLeft = idealLeft.coerceIn(minLeft, maxLeft)
+        val topY = anchorLoc[1] + btnScale.height + dp(6)
+        popup.showAtLocation(rootLayout, Gravity.TOP or Gravity.LEFT, clampedLeft, topY)
     }
 
     private fun dispatchToPage(msg: JSONObject) {
+        if (mainWebViewDead) return
         val arg = JSONObject.quote(msg.toString())
         webView.evaluateJavascript(
             "window.__matDispatch ? window.__matDispatch($arg) : '{}'"
         ) { raw ->
-            if (raw != null && raw != "null") {
+            if (raw != null && raw != "null" && !activityDestroyed) {
                 try {
                     val unquoted = JSONTokenerUnquote.unquote(raw)
                     applyPageState(JSONObject(unquoted))
@@ -1756,9 +2659,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSettingsDialog() {
+        if (isFinishing || activityDestroyed) return
+        if (!mainWebViewDead && isSupportedUrl(webView.url)) sendMathAction("blur", "")
+        if (mathPadVisible) setMathPadVisible(false, false, false)
+        activeDialog?.dismiss()
         val dark = prefs.darkMode
         val p = chromePalette(dark)
-        val themeRes = if (dark) R.style.ThemeOverlay_MathAcademy_Dialog_Dark else R.style.ThemeOverlay_MathAcademy_Dialog_Light
+        val themeRes = if (dark) R.style.Theme_MathAcademy_Dialog_Sheet_Dark else R.style.Theme_MathAcademy_Dialog_Sheet_Light
         val themedCtx = ContextThemeWrapper(this, themeRes)
         val view = LayoutInflater.from(themedCtx).inflate(R.layout.dialog_settings, null)
 
@@ -1794,7 +2701,6 @@ class MainActivity : AppCompatActivity() {
         val btnCancel = view.findViewById<TextView>(R.id.btnSettingsCancel)
         val btnSave = view.findViewById<TextView>(R.id.btnSettingsSave)
 
-        // Monochrome styling matching T3 OLED / Light palette
         root.background = makeBorderedBox(p.surface, p.borderStrong, 16f)
         tvTitleDlg.setTextColor(p.fg)
         btnClose.imageTintList = ColorStateList.valueOf(p.icon)
@@ -1807,17 +2713,33 @@ class MainActivity : AppCompatActivity() {
         listOf(lblGeneral, lblScale, lblApi, lblDsKey, lblDsModel, tvCache).forEach { it.setTextColor(p.fgMuted) }
         listOf(cardToggles, cardScale, cardApi).forEach { it.background = makeBorderedBox(p.surfaceAlt, p.border, 12f) }
 
-        val thumbTint = ColorStateList(
-            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-            intArrayOf(Color.WHITE, if (dark) Color.parseColor("#A1A1AA") else Color.WHITE)
-        )
+        fun makeSwitchThumbDrawable(): StateListDrawable {
+            val d = resources.displayMetrics.density
+            val sz = (22 * d + 0.5f).toInt()
+            val inset = (2 * d + 0.5f).toInt()
+            fun ovalLayer(color: Int): LayerDrawable {
+                val oval = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(color)
+                    setSize(sz - inset * 2, sz - inset * 2)
+                }
+                return LayerDrawable(arrayOf(oval)).apply {
+                    setLayerInset(0, inset, inset, inset, inset)
+                }
+            }
+            return StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_checked), ovalLayer(Color.WHITE))
+                addState(intArrayOf(), ovalLayer(p.switchOffThumb))
+            }
+        }
         val trackTint = ColorStateList(
             arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
             intArrayOf(p.accent, p.trackBg)
         )
         listOf(cbAuto, cbWinter, cbFrontBuffer, cbStylusOnly).forEach { sw ->
             sw.setTextColor(p.fg)
-            sw.thumbTintList = thumbTint
+            sw.thumbTintList = null
+            sw.thumbDrawable = makeSwitchThumbDrawable()
             sw.trackTintList = trackTint
         }
 
@@ -1835,11 +2757,11 @@ class MainActivity : AppCompatActivity() {
             et.setHintTextColor(p.fgMuted)
         }
 
-        btnClear.background = makeBorderedBox(p.surface, p.borderStrong, 8f)
+        btnClear.background = makeRippleBox(p.surface, p.borderStrong, 8f, p.ripple)
         btnClear.setTextColor(p.fg)
-        btnCancel.background = makeBorderedBox(p.surfaceAlt, p.border, 8f)
+        btnCancel.background = makeRippleBox(p.surfaceAlt, p.border, 8f, p.ripple)
         btnCancel.setTextColor(p.fgMuted)
-        btnSave.background = makeBorderedBox(p.chipActiveBg, p.chipActiveBg, 8f)
+        btnSave.background = makeRippleBox(p.chipActiveBg, p.chipActiveBg, 8f, p.chipActiveRipple)
         btnSave.setTextColor(p.chipActiveFg)
 
         cbAuto.isChecked = prefs.autoTranslate
@@ -1867,7 +2789,7 @@ class MainActivity : AppCompatActivity() {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 val z = 70 + progress * 5
                 tvZoom.text = "Масштаб текста: $z%"
-                if (fromUser) webView.settings.textZoom = z
+                if (fromUser && !mainWebViewDead) webView.settings.textZoom = z
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
             override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
@@ -1879,38 +2801,151 @@ class MainActivity : AppCompatActivity() {
         etDsModel.setText(prefs.deepseekModel)
 
         tvCache.text = "Кэш: …"
-        fastExecutor.execute {
+        safeExecute(fastExecutor) {
             val count = cacheDb.count()
-            runOnUiThread { if (!isDestroyed) tvCache.text = "Кэш: $count фрагментов" }
+            runOnUiThread { if (!activityDestroyed) tvCache.text = "Кэш: $count фрагментов" }
         }
         btnClear.setOnClickListener {
-            fastExecutor.execute {
+            safeExecute(fastExecutor) {
                 cacheDb.clear()
                 runOnUiThread {
-                    if (!isDestroyed) {
+                    if (!activityDestroyed) {
                         tvCache.text = "Кэш: 0 фрагментов"
+                        if (isSupportedUrl(webView.url)) {
+                            dispatchToPage(JSONObject().put("type", "clearCache"))
+                        }
                         Toast.makeText(this, "Кэш переводов очищен", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
         }
 
-        val dialog = AlertDialog.Builder(themedCtx)
-            .setView(view)
-            .create()
+        val dialog = AppCompatDialog(themedCtx, themeRes).apply {
+            supportRequestWindowFeature(Window.FEATURE_NO_TITLE)
+            setContentView(view)
+            setCanceledOnTouchOutside(true)
+        }
+        dialog.window?.let { win ->
+            win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            @Suppress("DEPRECATION")
+            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+
+        val scroll = view.findViewById<ScrollView>(R.id.settingsScroll)
+        val origScrollPadTop = scroll.paddingTop
+        val origScrollPadBottom = scroll.paddingBottom
+        val visFrame = Rect()
+        var dlgImeBottom = 0
+        fun resizeSettingsWindow() {
+            if (!dialog.isShowing || activityDestroyed) return
+            val win = dialog.window ?: return
+            val d = resources.displayMetrics.density
+            val availW: Int
+            val availH: Int
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val wm = windowManager.currentWindowMetrics
+                val b = wm.bounds
+                val sysIns = wm.windowInsets.getInsets(
+                    android.view.WindowInsets.Type.systemBars() or
+                        android.view.WindowInsets.Type.displayCutout()
+                )
+                val actImeBottom = wm.windowInsets.getInsets(android.view.WindowInsets.Type.ime()).bottom
+                val bottomInset = maxOf(sysIns.bottom, actImeBottom, dlgImeBottom)
+                availW = (b.width() - sysIns.left - sysIns.right).coerceAtLeast((200 * d).toInt())
+                availH = (b.height() - sysIns.top - bottomInset).coerceAtLeast((140 * d).toInt())
+            } else {
+                win.decorView.getWindowVisibleDisplayFrame(visFrame)
+                if (visFrame.width() <= 0 || visFrame.height() <= 0) {
+                    window.decorView.getWindowVisibleDisplayFrame(visFrame)
+                }
+                val baseW = visFrame.width().takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+                val baseH = visFrame.height().takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+                availW = baseW.coerceAtLeast((200 * d).toInt())
+                availH = baseH.coerceAtLeast((140 * d).toInt())
+            }
+            val tightH = availH < (280 * d).toInt()
+            val desiredPadV = if (tightH) (4 * d).toInt() else origScrollPadTop
+            val desiredPadB = if (tightH) (4 * d).toInt() else origScrollPadBottom
+            if (scroll.paddingTop != desiredPadV || scroll.paddingBottom != desiredPadB) {
+                scroll.setPadding(scroll.paddingLeft, desiredPadV, scroll.paddingRight, desiredPadB)
+            }
+            val maxW = (460 * d).toInt().coerceAtMost((availW * 0.92f).toInt())
+            val maxH = if (tightH) {
+                (availH - (8 * d).toInt()).coerceAtLeast((140 * d).toInt())
+            } else {
+                minOf((availH * 0.90f).toInt(), (availH - (16 * d).toInt()).coerceAtLeast((140 * d).toInt()))
+            }.coerceAtMost(availH)
+            val contentChild = scroll.getChildAt(0)
+            var desiredH = maxH
+            if (contentChild != null) {
+                val innerW = (maxW - scroll.paddingLeft - scroll.paddingRight).coerceAtLeast(0)
+                contentChild.measure(
+                    View.MeasureSpec.makeMeasureSpec(innerW, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                )
+                val chromeH = (104 * d).toInt() + scroll.paddingTop + scroll.paddingBottom
+                desiredH = minOf(maxH, contentChild.measuredHeight + chromeH)
+            }
+            val attrs = win.attributes
+            if (attrs.width != maxW || attrs.height != desiredH) {
+                win.setLayout(maxW, desiredH)
+            }
+        }
+
+        var lastRootW = rootLayout.width
+        var lastRootH = rootLayout.height
+        var lastRootPadL = rootLayout.paddingLeft
+        var lastRootPadT = rootLayout.paddingTop
+        var lastRootPadR = rootLayout.paddingRight
+        var lastRootPadB = rootLayout.paddingBottom
+        val rootResizeListener = View.OnLayoutChangeListener { v, left, top, right, bottom, _, _, _, _ ->
+            val w = right - left
+            val h = bottom - top
+            if (w != lastRootW || h != lastRootH ||
+                v.paddingLeft != lastRootPadL || v.paddingTop != lastRootPadT ||
+                v.paddingRight != lastRootPadR || v.paddingBottom != lastRootPadB
+            ) {
+                lastRootW = w
+                lastRootH = h
+                lastRootPadL = v.paddingLeft
+                lastRootPadT = v.paddingTop
+                lastRootPadR = v.paddingRight
+                lastRootPadB = v.paddingBottom
+                if (dialog.isShowing && !activityDestroyed) {
+                    rootLayout.post { resizeSettingsWindow() }
+                }
+            }
+        }
+        rootLayout.addOnLayoutChangeListener(rootResizeListener)
+        val cb = { resizeSettingsWindow() }
+        settingsResizeCallback = cb
 
         var saved = false
         dialog.setOnDismissListener {
-            if (!saved && !isDestroyed) {
+            rootLayout.removeOnLayoutChangeListener(rootResizeListener)
+            if (settingsResizeCallback === cb) settingsResizeCallback = null
+            if (activeDialog === dialog) activeDialog = null
+            if (!saved && !activityDestroyed) {
                 applyPageScale(prefs.pageScale)
-                webView.settings.textZoom = prefs.textZoom
+                if (!mainWebViewDead) webView.settings.textZoom = prefs.textZoom
             }
         }
         btnClose.setOnClickListener { dialog.dismiss() }
         btnCancel.setOnClickListener { dialog.dismiss() }
         btnSave.setOnClickListener {
             saved = true
+            val autoChanged = prefs.autoTranslate != cbAuto.isChecked
             prefs.autoTranslate = cbAuto.isChecked
+            if (autoChanged) {
+                translateEnabled = cbAuto.isChecked
+                updateTranslateButton()
+                if (!mainWebViewDead && isSupportedUrl(webView.url)) {
+                    val autoVal = if (cbAuto.isChecked) "1" else "0"
+                    webView.evaluateJavascript("try{localStorage.setItem('mat-auto','$autoVal');}catch(e){}", null)
+                    dispatchToPage(JSONObject().put("type", "setTranslate").put("on", cbAuto.isChecked))
+                }
+            }
+
             val winterChanged = prefs.winterMode != cbWinter.isChecked
             prefs.winterMode = cbWinter.isChecked
             prefs.frontBufferInk = cbFrontBuffer.isChecked
@@ -1919,7 +2954,7 @@ class MainActivity : AppCompatActivity() {
             inkHost.stylusOnlyMode = prefs.stylusOnlyMode
             if (winterChanged) {
                 applyChromeTheme(prefs.darkMode)
-                if (isSupportedUrl(webView.url)) {
+                if (!mainWebViewDead && isSupportedUrl(webView.url)) {
                     val tn = prefs.currentThemeName()
                     webView.evaluateJavascript(
                         "window.__matDark && window.__matDark.setTheme ? window.__matDark.setTheme('$tn') : null;",
@@ -1934,40 +2969,56 @@ class MainActivity : AppCompatActivity() {
 
             val newZoom = 70 + sbZoom.progress * 5
             prefs.textZoom = newZoom
-            webView.settings.textZoom = newZoom
+            if (!mainWebViewDead) webView.settings.textZoom = newZoom
 
+            val prevKey = prefs.deepseekKey
+            val prevModel = prefs.deepseekModel
             val dsKeyInput = etDsKey.text.toString().trim()
             if (dsKeyInput.isNotEmpty() || prefs.hasCustomDeepseekKey()) {
                 prefs.deepseekKey = dsKeyInput
             }
             prefs.deepseekModel = etDsModel.text.toString().trim().ifEmpty { "deepseek-chat" }
+            if (prefs.deepseekKey != prevKey || prefs.deepseekModel != prevModel) {
+                engine.onConfigChanged()
+            }
             dialog.dismiss()
         }
 
+        activeDialog = dialog
         dialog.show()
-        dialog.window?.let { win ->
-            win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            val d = resources.displayMetrics.density
-            val maxW = (460 * d).toInt().coerceAtMost((resources.displayMetrics.widthPixels * 0.92f).toInt())
-            win.setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT)
+        dialog.window?.decorView?.let { decor ->
+            ViewCompat.setOnApplyWindowInsetsListener(decor) { _, insets ->
+                val nextIme = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+                if (nextIme != dlgImeBottom) {
+                    dlgImeBottom = nextIme
+                    decor.post { resizeSettingsWindow() }
+                }
+                insets
+            }
         }
+        resizeSettingsWindow()
     }
 
-    // ==================== URL ALLOWLISTS ====================
+    // ==================== URL ALLOWLISTS (STRICT HTTPS) ====================
 
     private fun isMathAcademyUrl(url: String?): Boolean {
-        val host = Uri.parse(url ?: return false).host?.lowercase() ?: return false
+        val uri = Uri.parse(url ?: return false)
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val host = uri.host?.lowercase() ?: return false
         return host == "mathacademy.com" || host.endsWith(".mathacademy.com")
     }
 
     private fun isArxivUrl(url: String?): Boolean {
-        val host = Uri.parse(url ?: return false).host?.lowercase() ?: return false
+        val uri = Uri.parse(url ?: return false)
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val host = uri.host?.lowercase() ?: return false
         return host == "arxiv.org" || host.endsWith(".arxiv.org")
     }
 
     private fun isSupportedUrl(url: String?): Boolean = isMathAcademyUrl(url) || isArxivUrl(url)
 
     private fun isAllowedGoogleOrGeminiHost(host: String): Boolean {
+        if (host == "google" || host.endsWith(".google")) return true
         if (GOOGLE_TLD_REGEX.matches(host)) return true
         return GEMINI_EXTRA_HOSTS.any { host == it || host.endsWith(".$it") }
     }
@@ -1975,15 +3026,21 @@ class MainActivity : AppCompatActivity() {
     private fun isInAppHost(host: String): Boolean {
         if (host == "mathacademy.com" || host.endsWith(".mathacademy.com")) return true
         if (host == "arxiv.org" || host.endsWith(".arxiv.org")) return true
-        if (isAllowedGoogleOrGeminiHost(host)) return true
+        if (GOOGLE_TLD_REGEX.matches(host)) return true
         return MAIN_AUTH_HOSTS.any { host == it || host.endsWith(".$it") }
     }
 
-    // ==================== NATIVE JS BRIDGE (NON-PRIVATE FOR R8 FULL MODE) ====================
+    private fun isBridgeAuthorized(token: String?): Boolean {
+        if (token == null || activityDestroyed) return false
+        return MessageDigest.isEqual(token.toByteArray(Charsets.UTF_8), bridgeTokenBytes)
+    }
+
+    // ==================== NATIVE JS BRIDGE (TOKEN-AUTHENTICATED, NON-PRIVATE FOR R8) ====================
 
     inner class NativeBridge {
         @JavascriptInterface
-        fun getBootConfig(): String {
+        fun getBootConfig(token: String?): String {
+            if (!isBridgeAuthorized(token)) return ""
             return JSONObject()
                 .put("theme", prefs.currentThemeName())
                 .put("dark", prefs.darkMode)
@@ -1996,7 +3053,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun cacheGetMem(sourcesJson: String): String {
+        fun cacheGetMem(token: String?, sourcesJson: String): String {
+            if (!isBridgeAuthorized(token)) return "[]"
             return try {
                 val arr = JSONArray(sourcesJson)
                 val sources = List(arr.length()) { arr.optString(it) }
@@ -2007,54 +3065,73 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun postMessage(id: Int, msgJson: String) {
+        fun postMessage(token: String?, id: String, msgJson: String) {
+            if (!isBridgeAuthorized(token) || !isSupportedUrl(mainFrameUrl)) return
+            val navGen = pageNavGen.get()
             val type = try {
                 JSONObject(msgJson).optString("type")
             } catch (_: Exception) {
                 ""
             }
             val exec = if (type == "translate" || type == "explain") netExecutor else fastExecutor
-            exec.execute {
+            safeExecute(exec) {
                 val reply: JSONObject = try {
                     handleBridgeMessage(JSONObject(msgJson))
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     JSONObject().put("ok", false).put("error", e.message ?: e.toString())
                 }
-                val rawJson = reply.toString()
+                val safeJson = reply.toString()
+                    .replace("\u2028", "\\u2028")
+                    .replace("\u2029", "\\u2029")
+                val quotedId = JSONObject.quote(id)
                 runOnUiThread {
-                    if (!isDestroyed) {
-                        // Direct JS object literal avoids double JSON.parse overhead on every batch!
-                        webView.evaluateJavascript("window.__matResolveObj($id, $rawJson);", null)
+                    if (!activityDestroyed && !mainWebViewDead && pageNavGen.get() == navGen && isSupportedUrl(mainFrameUrl) && isSupportedUrl(webView.url)) {
+                        webView.evaluateJavascript(
+                            "window.__matResolveObj && window.__matResolveObj($quotedId, $safeJson);",
+                            null
+                        )
                     }
                 }
             }
         }
 
         @JavascriptInterface
-        fun onState(stateJson: String) {
+        fun onState(token: String?, stateJson: String) {
+            if (!isBridgeAuthorized(token) || !isSupportedUrl(mainFrameUrl)) return
+            val navGen = pageNavGen.get()
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
+                if (activityDestroyed || mainWebViewDead || pageNavGen.get() != navGen || !isSupportedUrl(mainFrameUrl) || !isSupportedUrl(webView.url)) return@runOnUiThread
                 try { applyPageState(JSONObject(stateJson)) } catch (_: Exception) {}
             }
         }
 
         @JavascriptInterface
-        fun onDrawState(stateJson: String) {
+        fun onDrawState(token: String?, stateJson: String) {
+            if (!isBridgeAuthorized(token) || !isSupportedUrl(mainFrameUrl)) return
+            val navGen = pageNavGen.get()
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
+                if (activityDestroyed || mainWebViewDead || pageNavGen.get() != navGen || !isSupportedUrl(mainFrameUrl) || !isSupportedUrl(webView.url)) return@runOnUiThread
                 try { inkHost.updateDrawState(JSONObject(stateJson)) } catch (_: Exception) {}
             }
         }
 
         @JavascriptInterface
-        fun onViewportMetrics(metricsJson: String) {
-            try { inkHost.updateViewportMetrics(JSONObject(metricsJson)) } catch (_: Exception) {}
+        fun onViewportMetrics(token: String?, metricsJson: String) {
+            if (!isBridgeAuthorized(token) || !isSupportedUrl(mainFrameUrl)) return
+            val navGen = pageNavGen.get()
+            val obj = try { JSONObject(metricsJson) } catch (_: Exception) { return }
+            runOnUiThread {
+                if (activityDestroyed || mainWebViewDead || pageNavGen.get() != navGen || !isSupportedUrl(mainFrameUrl) || !isSupportedUrl(webView.url)) return@runOnUiThread
+                inkHost.updateViewportMetrics(obj)
+            }
         }
 
         @JavascriptInterface
-        fun onDarkChanged(dark: Boolean) {
+        fun onDarkChanged(token: String?, dark: Boolean) {
+            if (!isBridgeAuthorized(token) || !isSupportedUrl(mainFrameUrl)) return
+            val navGen = pageNavGen.get()
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
+                if (activityDestroyed || mainWebViewDead || pageNavGen.get() != navGen || !isSupportedUrl(mainFrameUrl) || !isSupportedUrl(webView.url)) return@runOnUiThread
                 if (prefs.darkMode != dark) {
                     prefs.darkMode = dark
                     applyChromeTheme(dark)
@@ -2063,15 +3140,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun onXpChanged(count: Int, goal: Int) {
+        fun onXpChanged(token: String?, count: Int, goal: Int) {
+            if (!isBridgeAuthorized(token)) return
             prefs.xpCount = count
             if (goal > 0) prefs.xpGoal = goal
         }
 
         @JavascriptInterface
-        fun copyToClipboard(text: String) {
+        fun copyToClipboard(token: String?, text: String) {
+            if (!isBridgeAuthorized(token)) return
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
+                if (activityDestroyed || mainWebViewDead || !isSupportedUrl(webView.url)) return@runOnUiThread
                 try {
                     val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cm.setPrimaryClip(ClipData.newPlainText("MathAcademy Calc", text))
@@ -2081,47 +3160,87 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun onMathPreFocus(isMathQuill: Boolean) {
-            // Immediate volatile hint before Chromium calls onCreateInputConnection()
-            webView.hintSuppressSoftIme(isMathQuill && !mathPadSystemIme)
+        fun onMathPreFocus(token: String?, isMathQuill: Boolean) {
+            if (!isBridgeAuthorized(token) || !isSupportedUrl(mainFrameUrl)) return
+            if (!mainWebViewDead) webView.hintSuppressSoftIme(isMathQuill && !mathPadSystemIme)
         }
 
         @JavascriptInterface
-        fun onMathInputFocus(focused: Boolean, isMathQuill: Boolean) {
+        fun onMathInputFocus(token: String?, focused: Boolean, isMathQuill: Boolean, wantSystemIme: Boolean) {
+            if (!isBridgeAuthorized(token) || !isSupportedUrl(mainFrameUrl)) return
+            val navGen = pageNavGen.get()
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                setMathPadVisible(focused, isMathQuill)
+                if (activityDestroyed || mainWebViewDead || pageNavGen.get() != navGen || !isSupportedUrl(mainFrameUrl) || !isSupportedUrl(webView.url)) return@runOnUiThread
+                if (focused && (
+                    !hasWindowFocus() ||
+                        scalePopup?.isShowing == true ||
+                        activeDialog?.isShowing == true ||
+                        geminiWebView?.hasFocus() == true ||
+                        geminiPopupWebView?.hasFocus() == true
+                    )
+                ) {
+                    return@runOnUiThread
+                }
+                setMathPadVisible(focused, isMathQuill, wantSystemIme)
             }
         }
     }
 
-    // ==================== ADAPTIVE NATIVE MATH KEYPAD (2-ROW LANDSCAPE / 3-ROW PORTRAIT) ====================
+    // ==================== ADAPTIVE NATIVE MATH KEYPAD ====================
 
     private data class MathKeySpec(
         val label: CharSequence,
         val kind: String,
         val value: String,
         val weight: Float = 1f,
-        val style: Int = 0, // 0=normal, 1=subtle/op, 2=accent(Tab/Active), 3=cta(Enter)
+        val style: Int = 0, // 0=normal, 1=subtle/op, 2=accent, 3=cta
         val repeatable: Boolean = false
     )
 
-    private fun currentMathPadBucket(): Int = if (webViewDpWidth() >= 860f) 1 else 0
+    // 2 = landscape (>=980dp, 2 rows), 1 = portrait (560..979dp, 3 rows), 0 = compact (<560dp, 3 rows fewer keys)
+    private fun currentMathPadBucket(): Int {
+        val w = webViewDpWidth()
+        return when {
+            w >= 980f -> 2
+            w >= 560f -> 1
+            else -> 0
+        }
+    }
 
     private fun cancelKeyRepeat() {
         activeKeyRepeat?.let { mainHandler.removeCallbacks(it) }
         activeKeyRepeat = null
     }
 
-    private fun setMathPadVisible(visible: Boolean, isMathQuill: Boolean) {
+    private fun setMathPadVisible(visible: Boolean, isMathQuill: Boolean, wantSystemIme: Boolean) {
         val wasMq = mathPadIsMq
         mathPadVisible = visible
         mathPadIsMq = isMathQuill
-        webView.syncSoftImeState(visible && isMathQuill && !mathPadSystemIme)
+        val suppress = visible && isMathQuill && !mathPadSystemIme
+        if (!mainWebViewDead) {
+            webView.syncSoftImeState(suppress = suppress, requestShowIme = !suppress && wantSystemIme)
+        }
 
         if (!visible) {
             cancelKeyRepeat()
+            val wasVisible = mathPadContainer.visibility == View.VISIBLE
             mathPadContainer.visibility = View.GONE
+            if (!wantSystemIme && wasVisible && !mainWebViewDead && webView.hasFocus()) {
+                hideSoftKeyboard()
+            }
+            if (wasVisible || lastMathPadHeight != 0) {
+                lastMathPadHeight = 0
+                if (!mainWebViewDead && isSupportedUrl(webView.url)) {
+                    mainHandler.post {
+                        if (!activityDestroyed && !mainWebViewDead) {
+                            webView.evaluateJavascript(
+                                "window.__matDraw && window.__matDraw.pushMetrics && window.__matDraw.pushMetrics(true);",
+                                null
+                            )
+                        }
+                    }
+                }
+            }
             return
         }
 
@@ -2131,16 +3250,16 @@ class MainActivity : AppCompatActivity() {
             syncMathPadRowVisibility()
         }
         mathPadContainer.visibility = View.VISIBLE
-        if (!mathPadSystemIme && isMathQuill) {
+        if (suppress) {
             hideSoftKeyboard()
         }
     }
 
     private fun syncMathPadRowVisibility() {
         val showFull = !mathPadSystemIme && mathPadIsMq
-        val isPortrait = currentMathPadBucket() == 0
+        val isMultiRow = currentMathPadBucket() < 2
         mathPadRow2.visibility = if (showFull) View.VISIBLE else View.GONE
-        mathPadRow3.visibility = if (showFull && isPortrait) View.VISIBLE else View.GONE
+        mathPadRow3.visibility = if (showFull && isMultiRow) View.VISIBLE else View.GONE
     }
 
     private fun hideSoftKeyboard() {
@@ -2170,17 +3289,23 @@ class MainActivity : AppCompatActivity() {
             "toggle_ime" -> {
                 mathPadSystemIme = !mathPadSystemIme
                 prefs.mathPadSystemIme = mathPadSystemIme
-                webView.syncSoftImeState(mathPadVisible && mathPadIsMq && !mathPadSystemIme)
+                val useSys = mathPadSystemIme
+                val navGen = pageNavGen.get()
+                val toggleSeq = ++imeToggleSeq
+                webView.hintSuppressSoftIme(mathPadVisible && mathPadIsMq && !useSys)
                 rebuildMathPadKeys()
-                webView.evaluateJavascript("window.__matMqSetSystemIme && window.__matMqSetSystemIme($mathPadSystemIme);", null)
-                if (mathPadSystemIme) {
-                    webView.postDelayed({ if (!isDestroyed) showSoftKeyboard() }, 40L)
-                } else {
-                    hideSoftKeyboard()
+                webView.evaluateJavascript("window.__matMqSetSystemIme && window.__matMqSetSystemIme($useSys);") {
+                    if (activityDestroyed || pageNavGen.get() != navGen || toggleSeq != imeToggleSeq || useSys != mathPadSystemIme) return@evaluateJavascript
+                    webView.syncSoftImeState(
+                        suppress = mathPadVisible && mathPadIsMq && !useSys,
+                        requestShowIme = useSys && mathPadVisible && mathPadIsMq,
+                        forceRestart = true
+                    )
                 }
                 return
             }
         }
+        if (mainWebViewDead) return
         val kq = JSONObject.quote(kind)
         val vq = JSONObject.quote(value)
         webView.evaluateJavascript("window.__matMqAction && window.__matMqAction($kq, $vq);", null)
@@ -2218,31 +3343,38 @@ class MainActivity : AppCompatActivity() {
         mathPadBuilt = true
         val bucket = currentMathPadBucket()
         lastMathPadBucket = bucket
-        val isPortrait = (bucket == 0)
+        val isLandscape = (bucket == 2)
+        val isCompact = (bucket == 0)
 
         val d = resources.displayMetrics.density
         fun dp(v: Float): Int = (v * d + 0.5f).toInt()
         val dark = prefs.darkMode
+        val p = chromePalette(dark)
+        val winter = prefs.winterMode
 
-        val bgNormal = if (dark) Color.parseColor("#18181B") else Color.parseColor("#FFFFFF")
-        val bgNormalPress = if (dark) Color.parseColor("#27272A") else Color.parseColor("#E4E4E7")
-        val bdNormal = if (dark) Color.parseColor("#2A2A2E") else Color.parseColor("#D4D4D8")
-        val fgNormal = if (dark) Color.parseColor("#F4F4F5") else Color.parseColor("#18181B")
+        val bgNormal = if (winter) (if (dark) Color.parseColor("#18181B") else Color.parseColor("#FFFFFF"))
+        else (if (dark) Color.parseColor("#252932") else Color.parseColor("#FFFFFF"))
+        val bgNormalPress = if (winter) (if (dark) Color.parseColor("#27272A") else Color.parseColor("#E4E4E7"))
+        else (if (dark) Color.parseColor("#323846") else Color.parseColor("#E5E7EB"))
+        val bdNormal = p.borderStrong
+        val fgNormal = p.fg
 
-        val bgSubtle = if (dark) Color.parseColor("#111113") else Color.parseColor("#FAFAFA")
-        val bgSubtlePress = if (dark) Color.parseColor("#1F1F23") else Color.parseColor("#E4E4E7")
-        val bdSubtle = if (dark) Color.parseColor("#232327") else Color.parseColor("#E4E4E7")
+        val bgSubtle = p.surfaceAlt
+        val bgSubtlePress = if (winter) (if (dark) Color.parseColor("#1F1F23") else Color.parseColor("#E4E4E7"))
+        else (if (dark) Color.parseColor("#2E3340") else Color.parseColor("#DCE0E6"))
+        val bdSubtle = p.border
         val fgSubtle = if (dark) Color.parseColor("#D4D4D8") else Color.parseColor("#27272A")
 
         val bgAccent = if (dark) Color.parseColor("#0C2233") else Color.parseColor("#EFF6FF")
         val bgAccentPress = if (dark) Color.parseColor("#12344D") else Color.parseColor("#DBEAFE")
-        val bdAccent = if (dark) Color.parseColor("#38BDF8") else Color.parseColor("#2563EB")
+        val bdAccent = p.accent
         val fgAccent = if (dark) Color.parseColor("#7DD3FC") else Color.parseColor("#1D4ED8")
 
-        val bgCta = if (dark) Color.parseColor("#F4F4F5") else Color.parseColor("#18181B")
-        val bgCtaPress = if (dark) Color.parseColor("#D4D4D8") else Color.parseColor("#3F3F46")
+        val bgCta = p.chipActiveBg
+        val bgCtaPress = if (winter) (if (dark) Color.parseColor("#D4D4D8") else Color.parseColor("#3F3F46"))
+        else (if (dark) Color.parseColor("#2563EB") else Color.parseColor("#1D4ED8"))
         val bdCta = bgCta
-        val fgCta = if (dark) Color.parseColor("#09090B") else Color.parseColor("#FFFFFF")
+        val fgCta = p.chipActiveFg
 
         val xnSup = makePowerSpan("x", "n", isSub = false)
         val xnSub = makePowerSpan("x", "n", isSub = true)
@@ -2251,8 +3383,7 @@ class MainActivity : AppCompatActivity() {
         val row2Keys: List<MathKeySpec>
         val row3Keys: List<MathKeySpec>
 
-        if (!isPortrait) {
-            // Landscape (>= 860dp): crisp 2-row tablet deck
+        if (isLandscape) {
             row1Keys = buildList {
                 add(MathKeySpec("⇥ Tab", "key", "Tab", weight = 1.75f, style = 2))
                 add(MathKeySpec("←", "key", "Left", weight = 1.0f, style = 1, repeatable = true))
@@ -2269,67 +3400,39 @@ class MainActivity : AppCompatActivity() {
                 add(MathKeySpec("∞", "write", "\\infty", weight = 0.95f, style = 1))
                 add(MathKeySpec("±", "write", "\\pm", weight = 0.95f, style = 1))
                 if (!mathPadSystemIme && mathPadIsMq) {
-                    add(
-                        MathKeySpec(
-                            if (mathPadFxPage) "123" else "fx",
-                            "toggle_fx",
-                            "",
-                            weight = 1.15f,
-                            style = if (mathPadFxPage) 2 else 1
-                        )
-                    )
+                    add(MathKeySpec(if (mathPadFxPage) "123" else "fx", "toggle_fx", "", weight = 1.15f, style = if (mathPadFxPage) 2 else 1))
                 }
                 if (mathPadIsMq) {
-                    add(
-                        MathKeySpec(
-                            if (mathPadSystemIme) "123" else "ABC",
-                            "toggle_ime",
-                            "",
-                            weight = 1.2f,
-                            style = if (mathPadSystemIme) 2 else 1
-                        )
-                    )
+                    add(MathKeySpec(if (mathPadSystemIme) "123" else "ABC", "toggle_ime", "", weight = 1.2f, style = if (mathPadSystemIme) 2 else 1))
                 }
                 add(MathKeySpec("▾", "blur", "", weight = 0.9f, style = 1))
             }
 
             row2Keys = if (!mathPadFxPage) {
                 listOf(
-                    MathKeySpec("1", "typed", "1"),
-                    MathKeySpec("2", "typed", "2"),
-                    MathKeySpec("3", "typed", "3"),
-                    MathKeySpec("4", "typed", "4"),
-                    MathKeySpec("5", "typed", "5"),
-                    MathKeySpec("6", "typed", "6"),
-                    MathKeySpec("7", "typed", "7"),
-                    MathKeySpec("8", "typed", "8"),
-                    MathKeySpec("9", "typed", "9"),
+                    MathKeySpec("1", "typed", "1"), MathKeySpec("2", "typed", "2"), MathKeySpec("3", "typed", "3"),
+                    MathKeySpec("4", "typed", "4"), MathKeySpec("5", "typed", "5"), MathKeySpec("6", "typed", "6"),
+                    MathKeySpec("7", "typed", "7"), MathKeySpec("8", "typed", "8"), MathKeySpec("9", "typed", "9"),
                     MathKeySpec("0", "typed", "0"),
-                    MathKeySpec(".", "typed", ".", weight = 0.85f),
-                    MathKeySpec(",", "typed", ",", weight = 0.85f),
-                    MathKeySpec("−", "typed", "-", style = 1),
-                    MathKeySpec("+", "typed", "+", style = 1),
-                    MathKeySpec("=", "typed", "=", style = 1),
-                    MathKeySpec("x", "typed", "x", style = 1),
+                    MathKeySpec(".", "typed", ".", weight = 0.85f), MathKeySpec(",", "typed", ",", weight = 0.85f),
+                    MathKeySpec("−", "typed", "-", style = 1), MathKeySpec("+", "typed", "+", style = 1),
+                    MathKeySpec("=", "typed", "=", style = 1), MathKeySpec("x", "typed", "x", style = 1),
                     MathKeySpec("y", "typed", "y", style = 1),
                     MathKeySpec("⌫", "key", "Backspace", weight = 1.35f, style = 1, repeatable = true),
                     MathKeySpec("↵", "key", "Enter", weight = 1.45f, style = 3)
                 )
             } else {
                 listOf(
-                    MathKeySpec("sin", "typed", "sin(", weight = 1.15f, style = 1),
-                    MathKeySpec("cos", "typed", "cos(", weight = 1.15f, style = 1),
-                    MathKeySpec("tan", "typed", "tan(", weight = 1.15f, style = 1),
-                    MathKeySpec("ln", "typed", "ln(", weight = 1.0f, style = 1),
-                    MathKeySpec("log", "typed", "log(", weight = 1.1f, style = 1),
-                    MathKeySpec("e", "typed", "e"),
-                    MathKeySpec("i", "typed", "i"),
-                    MathKeySpec("t", "typed", "t"),
-                    MathKeySpec("n", "typed", "n"),
+                    MathKeySpec("sin", "fn", "\\sin", weight = 1.15f, style = 1),
+                    MathKeySpec("cos", "fn", "\\cos", weight = 1.15f, style = 1),
+                    MathKeySpec("tan", "fn", "\\tan", weight = 1.15f, style = 1),
+                    MathKeySpec("ln", "fn", "\\ln", weight = 1.0f, style = 1),
+                    MathKeySpec("log", "fn", "\\log", weight = 1.1f, style = 1),
+                    MathKeySpec("e", "typed", "e"), MathKeySpec("i", "typed", "i"),
+                    MathKeySpec("t", "typed", "t"), MathKeySpec("n", "typed", "n"),
                     MathKeySpec("θ", "write", "\\theta"),
                     MathKeySpec("·", "write", "\\cdot", style = 1),
-                    MathKeySpec("≤", "write", "\\le", style = 1),
-                    MathKeySpec("≥", "write", "\\ge", style = 1),
+                    MathKeySpec("≤", "write", "\\le", style = 1), MathKeySpec("≥", "write", "\\ge", style = 1),
                     MathKeySpec("≠", "write", "\\ne", style = 1),
                     MathKeySpec("[ ]", "typed", "[", weight = 1.05f, style = 1),
                     MathKeySpec("°", "write", "^{\\circ}", style = 1),
@@ -2338,8 +3441,8 @@ class MainActivity : AppCompatActivity() {
                 )
             }
             row3Keys = emptyList()
-        } else {
-            // Portrait / split-screen (< 860dp): roomy 3-row layout (~10-12 keys/row, >= 48dp hit targets)
+        } else if (!isCompact) {
+            // Portrait (560..979dp): roomy 3-row layout
             row1Keys = buildList {
                 add(MathKeySpec("⇥ Tab", "key", "Tab", weight = 1.6f, style = 2))
                 add(MathKeySpec("←", "key", "Left", weight = 1.0f, style = 1, repeatable = true))
@@ -2351,92 +3454,118 @@ class MainActivity : AppCompatActivity() {
                 add(MathKeySpec(xnSup, "cmd", "^", weight = 1.0f, style = 1))
                 add(MathKeySpec(xnSub, "cmd", "_", weight = 1.0f, style = 1))
                 if (!mathPadSystemIme && mathPadIsMq) {
-                    add(
-                        MathKeySpec(
-                            if (mathPadFxPage) "123" else "fx",
-                            "toggle_fx",
-                            "",
-                            weight = 1.15f,
-                            style = if (mathPadFxPage) 2 else 1
-                        )
-                    )
+                    add(MathKeySpec(if (mathPadFxPage) "123" else "fx", "toggle_fx", "", weight = 1.15f, style = if (mathPadFxPage) 2 else 1))
                 }
                 if (mathPadIsMq) {
-                    add(
-                        MathKeySpec(
-                            if (mathPadSystemIme) "123" else "ABC",
-                            "toggle_ime",
-                            "",
-                            weight = 1.2f,
-                            style = if (mathPadSystemIme) 2 else 1
-                        )
-                    )
+                    add(MathKeySpec(if (mathPadSystemIme) "123" else "ABC", "toggle_ime", "", weight = 1.2f, style = if (mathPadSystemIme) 2 else 1))
                 }
                 add(MathKeySpec("▾", "blur", "", weight = 0.9f, style = 1))
             }
 
             if (!mathPadFxPage) {
                 row2Keys = listOf(
-                    MathKeySpec("1", "typed", "1"),
-                    MathKeySpec("2", "typed", "2"),
-                    MathKeySpec("3", "typed", "3"),
-                    MathKeySpec("4", "typed", "4"),
-                    MathKeySpec("5", "typed", "5"),
-                    MathKeySpec("6", "typed", "6"),
-                    MathKeySpec("7", "typed", "7"),
-                    MathKeySpec("8", "typed", "8"),
-                    MathKeySpec("9", "typed", "9"),
+                    MathKeySpec("1", "typed", "1"), MathKeySpec("2", "typed", "2"), MathKeySpec("3", "typed", "3"),
+                    MathKeySpec("4", "typed", "4"), MathKeySpec("5", "typed", "5"), MathKeySpec("6", "typed", "6"),
+                    MathKeySpec("7", "typed", "7"), MathKeySpec("8", "typed", "8"), MathKeySpec("9", "typed", "9"),
                     MathKeySpec("0", "typed", "0"),
-                    MathKeySpec(".", "typed", ".", weight = 0.9f),
-                    MathKeySpec(",", "typed", ",", weight = 0.9f)
+                    MathKeySpec(".", "typed", ".", weight = 0.9f), MathKeySpec(",", "typed", ",", weight = 0.9f)
                 )
                 row3Keys = listOf(
-                    MathKeySpec("−", "typed", "-", style = 1),
-                    MathKeySpec("+", "typed", "+", style = 1),
+                    MathKeySpec("−", "typed", "-", style = 1), MathKeySpec("+", "typed", "+", style = 1),
                     MathKeySpec("=", "typed", "=", style = 1),
                     MathKeySpec("( )", "typed", "(", weight = 1.05f, style = 1),
                     MathKeySpec("|x|", "typed", "|", weight = 1.05f, style = 1),
-                    MathKeySpec("x", "typed", "x", style = 1),
-                    MathKeySpec("y", "typed", "y", style = 1),
-                    MathKeySpec("π", "write", "\\pi", style = 1),
-                    MathKeySpec("∞", "write", "\\infty", style = 1),
+                    MathKeySpec("x", "typed", "x", style = 1), MathKeySpec("y", "typed", "y", style = 1),
+                    MathKeySpec("π", "write", "\\pi", style = 1), MathKeySpec("∞", "write", "\\infty", style = 1),
                     MathKeySpec("±", "write", "\\pm", style = 1),
                     MathKeySpec("⌫", "key", "Backspace", weight = 1.35f, style = 1, repeatable = true),
                     MathKeySpec("↵", "key", "Enter", weight = 1.45f, style = 3)
                 )
             } else {
                 row2Keys = listOf(
-                    MathKeySpec("sin", "typed", "sin(", weight = 1.15f, style = 1),
-                    MathKeySpec("cos", "typed", "cos(", weight = 1.15f, style = 1),
-                    MathKeySpec("tan", "typed", "tan(", weight = 1.15f, style = 1),
-                    MathKeySpec("ln", "typed", "ln(", weight = 1.0f, style = 1),
-                    MathKeySpec("log", "typed", "log(", weight = 1.1f, style = 1),
-                    MathKeySpec("e", "typed", "e"),
-                    MathKeySpec("i", "typed", "i"),
-                    MathKeySpec("t", "typed", "t"),
-                    MathKeySpec("n", "typed", "n"),
+                    MathKeySpec("sin", "fn", "\\sin", weight = 1.15f, style = 1),
+                    MathKeySpec("cos", "fn", "\\cos", weight = 1.15f, style = 1),
+                    MathKeySpec("tan", "fn", "\\tan", weight = 1.15f, style = 1),
+                    MathKeySpec("ln", "fn", "\\ln", weight = 1.0f, style = 1),
+                    MathKeySpec("log", "fn", "\\log", weight = 1.1f, style = 1),
+                    MathKeySpec("e", "typed", "e"), MathKeySpec("i", "typed", "i"),
+                    MathKeySpec("t", "typed", "t"), MathKeySpec("n", "typed", "n"),
                     MathKeySpec("θ", "write", "\\theta")
                 )
                 row3Keys = listOf(
                     MathKeySpec("·", "write", "\\cdot", style = 1),
-                    MathKeySpec("≤", "write", "\\le", style = 1),
-                    MathKeySpec("≥", "write", "\\ge", style = 1),
+                    MathKeySpec("≤", "write", "\\le", style = 1), MathKeySpec("≥", "write", "\\ge", style = 1),
                     MathKeySpec("≠", "write", "\\ne", style = 1),
                     MathKeySpec("[ ]", "typed", "[", weight = 1.05f, style = 1),
                     MathKeySpec("°", "write", "^{\\circ}", style = 1),
-                    MathKeySpec("π", "write", "\\pi", style = 1),
-                    MathKeySpec("∞", "write", "\\infty", style = 1),
+                    MathKeySpec("π", "write", "\\pi", style = 1), MathKeySpec("∞", "write", "\\infty", style = 1),
                     MathKeySpec("⌫", "key", "Backspace", weight = 1.35f, style = 1, repeatable = true),
                     MathKeySpec("↵", "key", "Enter", weight = 1.45f, style = 3)
                 )
             }
+        } else {
+            // Compact split-screen / floating window (<560dp): <=10 keys/row so every key stays tappable
+            row1Keys = buildList {
+                add(MathKeySpec("⇥", "key", "Tab", weight = 1.35f, style = 2))
+                add(MathKeySpec("←", "key", "Left", weight = 1.0f, style = 1, repeatable = true))
+                add(MathKeySpec("→", "key", "Right", weight = 1.0f, style = 1, repeatable = true))
+                add(MathKeySpec("a/b", "typed", "/", weight = 1.1f, style = 1))
+                add(MathKeySpec("√", "cmd", "\\sqrt", weight = 1.0f, style = 1))
+                add(MathKeySpec(xnSup, "cmd", "^", weight = 1.0f, style = 1))
+                add(MathKeySpec(xnSub, "cmd", "_", weight = 1.0f, style = 1))
+                if (!mathPadSystemIme && mathPadIsMq) {
+                    add(MathKeySpec(if (mathPadFxPage) "123" else "fx", "toggle_fx", "", weight = 1.1f, style = if (mathPadFxPage) 2 else 1))
+                }
+                if (mathPadIsMq) {
+                    add(MathKeySpec(if (mathPadSystemIme) "123" else "ABC", "toggle_ime", "", weight = 1.15f, style = if (mathPadSystemIme) 2 else 1))
+                }
+                add(MathKeySpec("▾", "blur", "", weight = 0.9f, style = 1))
+            }
+            if (!mathPadFxPage) {
+                row2Keys = listOf(
+                    MathKeySpec("1", "typed", "1"), MathKeySpec("2", "typed", "2"), MathKeySpec("3", "typed", "3"),
+                    MathKeySpec("4", "typed", "4"), MathKeySpec("5", "typed", "5"), MathKeySpec("6", "typed", "6"),
+                    MathKeySpec("7", "typed", "7"), MathKeySpec("8", "typed", "8"), MathKeySpec("9", "typed", "9"),
+                    MathKeySpec("0", "typed", "0")
+                )
+                row3Keys = listOf(
+                    MathKeySpec(".", "typed", ".", weight = 0.85f),
+                    MathKeySpec("−", "typed", "-", style = 1), MathKeySpec("+", "typed", "+", style = 1),
+                    MathKeySpec("=", "typed", "=", style = 1), MathKeySpec("( )", "typed", "(", style = 1),
+                    MathKeySpec("x", "typed", "x", style = 1), MathKeySpec("y", "typed", "y", style = 1),
+                    MathKeySpec("π", "write", "\\pi", style = 1),
+                    MathKeySpec("⌫", "key", "Backspace", weight = 1.3f, style = 1, repeatable = true),
+                    MathKeySpec("↵", "key", "Enter", weight = 1.35f, style = 3)
+                )
+            } else {
+                row2Keys = listOf(
+                    MathKeySpec("sin", "fn", "\\sin", style = 1), MathKeySpec("cos", "fn", "\\cos", style = 1),
+                    MathKeySpec("tan", "fn", "\\tan", style = 1), MathKeySpec("ln", "fn", "\\ln", style = 1),
+                    MathKeySpec("log", "fn", "\\log", style = 1), MathKeySpec("e", "typed", "e"),
+                    MathKeySpec("i", "typed", "i"), MathKeySpec("n", "typed", "n"), MathKeySpec("θ", "write", "\\theta")
+                )
+                row3Keys = listOf(
+                    MathKeySpec("↑", "key", "Up", style = 1), MathKeySpec("↓", "key", "Down", style = 1),
+                    MathKeySpec("∞", "write", "\\infty", style = 1), MathKeySpec("±", "write", "\\pm", style = 1),
+                    MathKeySpec("|x|", "typed", "|", style = 1), MathKeySpec(",", "typed", ","),
+                    MathKeySpec("≤", "write", "\\le", style = 1), MathKeySpec("≥", "write", "\\ge", style = 1),
+                    MathKeySpec("⌫", "key", "Backspace", weight = 1.3f, style = 1, repeatable = true),
+                    MathKeySpec("↵", "key", "Enter", weight = 1.35f, style = 3)
+                )
+            }
         }
+
+        val rowPadH = dp(if (isCompact) 4f else 8f)
+        mathPadRow1.setPadding(rowPadH, dp(5f), rowPadH, dp(3f))
+        mathPadRow2.setPadding(rowPadH, dp(2f), rowPadH, dp(5f))
+        mathPadRow3.setPadding(rowPadH, dp(2f), rowPadH, dp(6f))
 
         fun populateRow(row: LinearLayout, keys: List<MathKeySpec>, textDip: Float) {
             row.removeAllViews()
-            val gap = dp(2.5f)
+            val gap = dp(if (isCompact) 1.5f else 2.5f)
             val rad = dp(8f).toFloat()
             val strokePx = dp(1f).coerceAtLeast(1)
+            val slopPx = dp(8f).toFloat()
 
             for (spec in keys) {
                 val bgC: Int
@@ -2449,9 +3578,14 @@ class MainActivity : AppCompatActivity() {
                     1 -> { bgC = bgSubtle; pressC = bgSubtlePress; bdC = bdSubtle; fgC = fgSubtle }
                     else -> { bgC = bgNormal; pressC = bgNormalPress; bdC = bdNormal; fgC = fgNormal }
                 }
+                val btnSize = when {
+                    spec.label.length >= 4 -> textDip - 2.0f
+                    spec.label.length == 3 -> textDip - 1.5f
+                    else -> textDip
+                }
                 val btn = TextView(this).apply {
                     text = spec.label
-                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, if (spec.label.length >= 4) textDip - 1.5f else textDip)
+                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, btnSize)
                     setTextColor(fgC)
                     gravity = Gravity.CENTER
                     includeFontPadding = false
@@ -2477,7 +3611,7 @@ class MainActivity : AppCompatActivity() {
                             if (spec.repeatable) {
                                 val r = object : Runnable {
                                     override fun run() {
-                                        if (!isDestroyed && v.isPressed) {
+                                        if (!activityDestroyed && v.isPressed) {
                                             sendMathAction(spec.kind, spec.value)
                                             mainHandler.postDelayed(this, 65L)
                                         }
@@ -2485,6 +3619,15 @@ class MainActivity : AppCompatActivity() {
                                 }
                                 activeKeyRepeat = r
                                 mainHandler.postDelayed(r, 340L)
+                            }
+                            true
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            val inside = ev.x >= -slopPx && ev.x <= v.width + slopPx &&
+                                ev.y >= -slopPx && ev.y <= v.height + slopPx
+                            if (!inside && v.isPressed) {
+                                v.isPressed = false
+                                cancelKeyRepeat()
                             }
                             true
                         }
@@ -2500,9 +3643,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        populateRow(mathPadRow1, row1Keys, 13.5f)
-        populateRow(mathPadRow2, row2Keys, 14.5f)
-        if (isPortrait) populateRow(mathPadRow3, row3Keys, 14.5f) else mathPadRow3.removeAllViews()
+        populateRow(mathPadRow1, row1Keys, if (isCompact) 12.5f else 13.5f)
+        populateRow(mathPadRow2, row2Keys, if (isCompact) 13.5f else 14.5f)
+        if (!isLandscape) populateRow(mathPadRow3, row3Keys, if (isCompact) 13.0f else 14.5f) else mathPadRow3.removeAllViews()
         syncMathPadRowVisibility()
     }
 
@@ -2541,7 +3684,7 @@ class MainActivity : AppCompatActivity() {
                 JSONObject().put("ok", true)
             }
             "openOptions" -> {
-                runOnUiThread { if (!isDestroyed) showSettingsDialog() }
+                runOnUiThread { if (!activityDestroyed && !isFinishing) showSettingsDialog() }
                 JSONObject().put("ok", true)
             }
             else -> JSONObject().put("ok", false).put("error", "Unknown message type")
@@ -2549,19 +3692,34 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        activityDestroyed = true
+        pageNavGen.incrementAndGet()
         cancelKeyRepeat()
-        geminiShotWatchdog?.let { mainHandler.removeCallbacks(it) }
-        geminiShotWatchdog = null
-        geminiFileUploadCallback?.onReceiveValue(null)
-        geminiFileUploadCallback = null
+        cancelInFlightGeminiShot()
+        mainHandler.removeCallbacksAndMessages(null)
+        activeDialog?.dismiss()
+        activeDialog = null
         scalePopup?.dismiss()
         scalePopup = null
         unregisterPenReceiver()
+
+        // Detach & destroy WebViews BEFORE shutting down executors (prevents RejectedExecutionException & attached-WebView crash)
+        destroyGeminiWebView()
+        if (!mainWebViewDead) {
+            try {
+                webView.removeOnLayoutChangeListener(webViewLayoutListener)
+                webView.stopLoading()
+                webView.removeJavascriptInterface("_MatNativeRaw")
+                webView.webChromeClient = null
+                webView.webViewClient = WebViewClient()
+                (webView.parent as? ViewGroup)?.removeView(webView)
+                webView.destroy()
+            } catch (_: Throwable) {
+            }
+        }
+
         fastExecutor.shutdownNow()
         netExecutor.shutdownNow()
-        cacheDb.shutdown()
-        destroyGeminiWebView()
-        webView.destroy()
         super.onDestroy()
     }
 
@@ -2569,27 +3727,32 @@ class MainActivity : AppCompatActivity() {
         private const val HUAWEI_PEN_DOUBLE_TAP = "com.huawei.stylus.action.BUTTON_DOUBLE_PRESSED"
         private const val GEMINI_URL = "https://gemini.google.com/app"
 
-        // Matches google.com, accounts.google.ru, myaccount.google.nl, gemini.google.com, etc.
-        private val GOOGLE_TLD_REGEX = Regex("""^(?:[a-z0-9-]+\.)*google(?:\.[a-z]{2,3}){1,2}$""")
+        // Complete official Google ccTLD allowlist (blocks spoofed domains like google.xyz / google.io)
+        private val GOOGLE_TLD_REGEX = Regex(
+            """^(?:[a-z0-9-]+\.)*google\.(?:com|ac|ad|ae|al|am|as|at|az|ba|be|bf|bg|bi|bj|bs|bt|by|ca|cat|cd|cf|cg|ch|ci|cl|cm|cn|cv|cz|de|dj|dk|dm|dz|ee|es|fi|fm|fr|ga|ge|gg|gl|gm|gp|gr|gy|hn|hr|ht|hu|ie|im|iq|is|it|je|jo|kg|ki|kz|la|li|lk|lt|lu|lv|md|me|mg|mk|ml|mn|ms|mu|mv|mw|ne|nl|no|nr|nu|pl|pn|ps|pt|ro|rs|ru|rw|sc|se|sh|si|sk|sm|sn|so|sr|st|td|tg|tk|tl|tm|tn|to|tt|vg|vu|ws|co\.(?:ao|bw|ck|cr|id|il|in|jp|ke|kr|ls|ma|mz|nz|th|tz|ug|uk|uz|ve|vi|za|zm|zw)|com\.(?:af|ag|ai|ar|au|bd|bh|bn|bo|br|bz|co|cu|cy|do|ec|eg|et|fj|gh|gi|gt|hk|jm|kh|kw|lb|ly|mm|mt|mx|my|na|ng|ni|np|om|pa|pe|pg|ph|pk|pr|py|qa|sa|sb|sg|sl|sv|tj|tr|tw|ua|uy|vc|vn))$"""
+        )
 
         private val GEMINI_EXTRA_HOSTS = listOf(
+            "g.co",
+            "goo.gl",
             "accounts.youtube.com",
-            "youtube.com",
             "gstatic.com",
-            "googleusercontent.com",
             "googleapis.com",
             "ggpht.com",
             "gvt1.com",
             "gvt2.com",
             "withgoogle.com",
-            "deepmind.google",
-            "labs.google",
             "recaptcha.net"
         )
 
         private val MAIN_AUTH_HOSTS = listOf(
+            "accounts.youtube.com",
+            "gstatic.com",
+            "googleapis.com",
+            "recaptcha.net",
             "appleid.apple.com",
             "stripe.com",
+            "link.com",
             "hcaptcha.com",
             "cloudflare.com"
         )

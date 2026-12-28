@@ -59,7 +59,7 @@
 #mat-draw-ui {
   position: fixed;
   inset: 0;
-  z-index: 2147483641;
+  z-index: 2147483640;
   pointer-events: none;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   user-select: none;
@@ -78,6 +78,10 @@
   align-items: center;
   gap: 5px;
   padding: 7px 6px;
+  box-sizing: border-box;
+  max-height: calc(100vh - 76px);
+  overflow-y: auto;
+  scrollbar-width: none;
   border-radius: 16px;
   background: rgba(28, 30, 36, 0.84);
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -85,6 +89,10 @@
   backdrop-filter: blur(18px) saturate(160%);
   -webkit-backdrop-filter: blur(18px) saturate(160%);
   color: #f3f4f6;
+}
+
+#mat-draw-bar::-webkit-scrollbar {
+  display: none;
 }
 
 #mat-draw-ui[data-theme="light"] #mat-draw-bar {
@@ -96,6 +104,12 @@
 
 #mat-draw-bar.mat-bar-collapsed .mat-bar-extra {
   display: none !important;
+}
+
+#mat-draw-bar > *,
+#mat-draw-bar .mat-swatch,
+#mat-draw-bar .mat-wbtn {
+  flex-shrink: 0;
 }
 
 #mat-draw-bar .mat-drag-grip {
@@ -254,10 +268,25 @@ html.mat-android #mat-draw-bar button[data-tool="cursor"] {
 html.mat-android #mat-draw-bar {
   gap: 4px;
   padding: 6px 5px;
-  touch-action: none;
-  max-height: calc(100vh - 16px);
+  top: 12px;
+  transform: none;
+  touch-action: pan-y;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(17, 17, 19, 0.96) !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.34) !important;
+  max-height: calc(100vh - 76px);
   overflow-y: auto;
   scrollbar-width: none;
+}
+
+html.mat-android #mat-draw-ui[data-theme="light"] #mat-draw-bar {
+  background: rgba(252, 252, 253, 0.96) !important;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12) !important;
+}
+
+html.mat-android.mat-keypad-open #mat-draw-bar {
+  max-height: calc(100vh - 64px);
 }
 
 html.mat-android #mat-draw-bar::-webkit-scrollbar {
@@ -267,20 +296,29 @@ html.mat-android #mat-draw-bar::-webkit-scrollbar {
 html.mat-android #mat-draw-bar button {
   width: 32px;
   height: 32px;
+  touch-action: manipulation;
 }
 
 html.mat-android #mat-draw-bar .mat-swatch {
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
 }
 
 html.mat-android #mat-draw-bar .mat-wbtn {
-  width: 28px;
-  height: 22px;
+  width: 30px;
+  height: 26px;
 }
 
 html.mat-android #mat-draw-bar .mat-drag-grip {
+  position: relative;
   width: 24px;
   height: 6px;
+  margin: 4px 0 5px;
   touch-action: none;
+}
+
+html.mat-android #mat-draw-bar .mat-drag-grip::after {
+  content: "";
+  position: absolute;
+  inset: -8px -6px;
 }

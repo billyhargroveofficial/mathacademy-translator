@@ -16,20 +16,19 @@ import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
 import androidx.graphics.lowlatency.CanvasFrontBufferedRenderer
+import androidx.graphics.surface.SurfaceControlCompat
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Low-latency wet-stroke overlay sitting on top of WebView.
+ * Zero-allocation 144Hz/240Hz wet-stroke overlay sitting on top of WebView.
  *
- * Optimizations vs v1:
- * - Parameterizes CanvasFrontBufferedRenderer<Unit> (0 O(N^2) per-move heap retention in mParams).
- * - Coalesces 240Hz bursts with AtomicBoolean so render thread always draws the newest snapshot.
- * - Strict layer separation: front buffer draws ONLY the active wet stroke; multi-buffered layer
- *   draws ONLY pre-baked pending strokes (eliminates triple-compositing highlighter flash).
- * - Always syncs multi-buffered layer on clearPendingStroke even while a next stroke is active.
- * - Dedicated render-thread vs UI-thread Paint/Path instances (zero data races).
- * - Propagates actual max display refresh rate (120/144Hz) onto both Surface and SurfaceControl.
+ * Wave 2 Hardening:
+ * - Primitive double-buffered WetBuffer swap under a tiny lock: 0 object allocations & 0 data races per move.
+ * - Reusable renderScratch / uiScratch passed into InkGeometry for zero GC pressure during rapid strokes.
+ * - onMultiBufferedLayerRenderComplete re-kicks front buffer when a new wet stroke is already active,
+ *   allowing urgent pending-stroke clears (highlighter / rejected strokes) without wedging frontRenderQueued.
+ * - Clean fallbackToSoftwareView() on any CanvasFrontBufferedRenderer failure path.
  */
 class NativeInkOverlayView @JvmOverloads constructor(
     context: Context,
@@ -42,12 +41,52 @@ class NativeInkOverlayView @JvmOverloads constructor(
         val strokeWidthPx: Float
     )
 
-    data class WetFrame(
-        val strokeId: Long,
-        val style: StrokeStyle,
-        val samples: List<InkGeometry.Sample>,
-        val predicted: InkGeometry.Sample?
-    )
+    private class WetBuffer(initialCap: Int = 256) {
+        var strokeId: Long = 0L
+        var style: StrokeStyle = DEFAULT_STYLE
+        var xPx = FloatArray(initialCap)
+        var yPx = FloatArray(initialCap)
+        var rPx = FloatArray(initialCap)
+        var count: Int = 0
+        var hasPred: Boolean = false
+        var predX: Float = 0f
+        var predY: Float = 0f
+        var predR: Float = 0f
+        var scaleK: Float = 2f
+
+        fun copyFrom(
+            strokeId: Long,
+            style: StrokeStyle,
+            srcX: FloatArray,
+            srcY: FloatArray,
+            srcR: FloatArray,
+            count: Int,
+            hasPred: Boolean,
+            predX: Float,
+            predY: Float,
+            predR: Float,
+            scaleK: Float
+        ) {
+            if (count > xPx.size) {
+                var next = xPx.size.coerceAtLeast(256)
+                while (next < count) next = next shl 1
+                xPx = FloatArray(next)
+                yPx = FloatArray(next)
+                rPx = FloatArray(next)
+            }
+            this.strokeId = strokeId
+            this.style = style
+            System.arraycopy(srcX, 0, xPx, 0, count)
+            System.arraycopy(srcY, 0, yPx, 0, count)
+            System.arraycopy(srcR, 0, rPx, 0, count)
+            this.count = count
+            this.hasPred = hasPred
+            this.predX = predX
+            this.predY = predY
+            this.predR = predR
+            this.scaleK = scaleK
+        }
+    }
 
     private data class BakedPendingStroke(
         val strokeId: Long,
@@ -67,28 +106,24 @@ class NativeInkOverlayView @JvmOverloads constructor(
         isFocusable = false
     }
 
+    @Volatile
     private var frontRenderer: CanvasFrontBufferedRenderer<Unit>? = null
     private var useFrontBuffer: Boolean = true
     private var surfaceReady: Boolean = false
     private val frontRenderQueued = AtomicBoolean(false)
 
+    // Wet stroke stage (UI writes frontStage under wetLock; each CanvasFrontBufferedRenderer callback copies into its own private WetBuffer)
+    private val wetLock = Any()
+    private val frontStage = WetBuffer(256)
+
     @Volatile
-    private var activeFrame: WetFrame? = null
+    private var hasActiveWet = false
 
     private val pendingStrokes = ConcurrentHashMap<Long, BakedPendingStroke>()
     private val pendingOrder = ArrayList<Long>()
     private val pendingLock = Any()
 
-    // Dedicated render-thread Paints/Path (used ONLY inside CanvasFrontBufferedRenderer callbacks)
-    private val renderPenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val renderHlPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-    private val renderActivePath = Path()
-
-    // Dedicated UI-thread Paints/Path (used ONLY inside FallbackCanvasView.onDraw & bakePath)
+    // Dedicated UI-thread Paints/Path/Scratch (used ONLY inside FallbackCanvasView.onDraw & moveActiveToPending)
     private val uiPenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val uiHlPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -96,6 +131,7 @@ class NativeInkOverlayView @JvmOverloads constructor(
         strokeJoin = Paint.Join.ROUND
     }
     private val uiScratchPath = Path()
+    private val uiScratch = InkGeometry.Scratch(512)
 
     init {
         isClickable = false
@@ -113,6 +149,7 @@ class NativeInkOverlayView @JvmOverloads constructor(
             }
 
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                frontRenderQueued.set(false)
                 requestMaxSurfaceFrameRate(holder.surface)
             }
 
@@ -120,6 +157,7 @@ class NativeInkOverlayView @JvmOverloads constructor(
                 surfaceReady = false
                 frontRenderQueued.set(false)
                 releaseFrontRenderer()
+                updateModeVisibility()
             }
         })
 
@@ -171,6 +209,16 @@ class NativeInkOverlayView @JvmOverloads constructor(
         }
     }
 
+    private fun fallbackToSoftwareView() {
+        frontRenderQueued.set(false)
+        useFrontBuffer = false
+        releaseFrontRenderer()
+        post {
+            updateModeVisibility()
+            fallbackView.invalidate()
+        }
+    }
+
     private fun initFrontRenderer() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             useFrontBuffer = false
@@ -181,6 +229,17 @@ class NativeInkOverlayView @JvmOverloads constructor(
             frontRenderer = CanvasFrontBufferedRenderer(
                 surfaceView,
                 object : CanvasFrontBufferedRenderer.Callback<Unit> {
+                    // Callback-private Skia state so concurrent old/new renderers after releaseFrontRenderer() never race on Path/Paint/Scratch
+                    private val cbPenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+                    private val cbHlPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE
+                        strokeCap = Paint.Cap.ROUND
+                        strokeJoin = Paint.Join.ROUND
+                    }
+                    private val cbActivePath = Path()
+                    private val cbScratch = InkGeometry.Scratch(512)
+                    private val cbRenderBuf = WetBuffer(256)
+
                     override fun onDrawFrontBufferedLayer(
                         canvas: Canvas,
                         bufferWidth: Int,
@@ -188,10 +247,30 @@ class NativeInkOverlayView @JvmOverloads constructor(
                         param: Unit
                     ) {
                         frontRenderQueued.set(false)
-                        // Strict separation: front buffer renders ONLY the active wet stroke
                         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-                        val frame = activeFrame ?: return
-                        drawWetOnCanvas(canvas, frame, renderActivePath, renderPenPaint, renderHlPaint)
+                        val hasData = synchronized(wetLock) {
+                            if (!hasActiveWet || frontStage.count <= 0) {
+                                false
+                            } else {
+                                cbRenderBuf.copyFrom(
+                                    frontStage.strokeId,
+                                    frontStage.style,
+                                    frontStage.xPx,
+                                    frontStage.yPx,
+                                    frontStage.rPx,
+                                    frontStage.count,
+                                    frontStage.hasPred,
+                                    frontStage.predX,
+                                    frontStage.predY,
+                                    frontStage.predR,
+                                    frontStage.scaleK
+                                )
+                                true
+                            }
+                        }
+                        if (hasData) {
+                            drawWetBufferOnCanvas(canvas, cbRenderBuf, cbActivePath, cbScratch, cbPenPaint, cbHlPaint)
+                        }
                     }
 
                     override fun onDrawMultiBufferedLayer(
@@ -200,7 +279,6 @@ class NativeInkOverlayView @JvmOverloads constructor(
                         bufferHeight: Int,
                         params: Collection<Unit>
                     ) {
-                        // Strict separation: multi-buffered layer renders ONLY pre-baked pending strokes
                         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
                         val pendingSnapshot: List<BakedPendingStroke>
                         synchronized(pendingLock) {
@@ -211,7 +289,30 @@ class NativeInkOverlayView @JvmOverloads constructor(
                             }
                         }
                         for (p in pendingSnapshot) {
-                            drawBakedOnCanvas(canvas, p, renderPenPaint, renderHlPaint)
+                            drawBakedOnCanvas(canvas, p, cbPenPaint, cbHlPaint)
+                        }
+                    }
+
+                    override fun onMultiBufferedLayerRenderComplete(
+                        frontBufferedLayerSurfaceControl: SurfaceControlCompat,
+                        multiBufferedLayerSurfaceControl: SurfaceControlCompat,
+                        transaction: SurfaceControlCompat.Transaction
+                    ) {
+                        // Dispatch re-kick on UI thread so it runs AFTER transaction.commit()
+                        // and serialized with flushPendingLayer/renderWet (zero frontRenderQueued wedge).
+                        if (hasActiveWet) {
+                            post {
+                                val fr = frontRenderer
+                                if (hasActiveWet && useFrontBuffer && surfaceReady && fr != null && fr.isValid()) {
+                                    if (frontRenderQueued.compareAndSet(false, true)) {
+                                        try {
+                                            fr.renderFrontBufferedLayer(Unit)
+                                        } catch (_: Throwable) {
+                                            frontRenderQueued.set(false)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -235,29 +336,34 @@ class NativeInkOverlayView @JvmOverloads constructor(
     }
 
     private fun updateModeVisibility() {
-        val fbActive = useFrontBuffer && frontRenderer != null
+        val fbActive = useFrontBuffer && surfaceReady && frontRenderer != null
         surfaceView.visibility = if (useFrontBuffer) View.VISIBLE else View.GONE
         fallbackView.visibility = if (fbActive) View.GONE else View.VISIBLE
         if (!fbActive) fallbackView.invalidate()
     }
 
-    private fun drawWetOnCanvas(
+    private fun drawWetBufferOnCanvas(
         canvas: Canvas,
-        frame: WetFrame,
+        buf: WetBuffer,
         path: Path,
+        scratch: InkGeometry.Scratch,
         penPaint: Paint,
         hlPaint: Paint
     ) {
-        if (frame.samples.isEmpty()) return
-        if (frame.style.isHighlighter) {
-            InkGeometry.buildHighlighterPath(frame.samples, frame.predicted, path)
-            hlPaint.color = frame.style.colorInt
+        if (buf.count <= 0) return
+        if (buf.style.isHighlighter) {
+            InkGeometry.buildHighlighterPath(buf.xPx, buf.yPx, buf.count, buf.hasPred, buf.predX, buf.predY, path)
+            hlPaint.color = buf.style.colorInt
             hlPaint.alpha = 82
-            hlPaint.strokeWidth = frame.style.strokeWidthPx
+            hlPaint.strokeWidth = buf.style.strokeWidthPx
             canvas.drawPath(path, hlPaint)
         } else {
-            InkGeometry.buildPenPath(frame.samples, frame.predicted, path)
-            penPaint.color = frame.style.colorInt
+            InkGeometry.buildPenPath(
+                buf.xPx, buf.yPx, buf.rPx, buf.count,
+                buf.hasPred, buf.predX, buf.predY, buf.predR,
+                buf.scaleK, scratch, path
+            )
+            penPaint.color = buf.style.colorInt
             penPaint.alpha = 255
             canvas.drawPath(path, penPaint)
         }
@@ -281,24 +387,35 @@ class NativeInkOverlayView @JvmOverloads constructor(
         }
     }
 
-    fun renderWet(frame: WetFrame) {
-        activeFrame = frame
+    fun renderWet(
+        strokeId: Long,
+        style: StrokeStyle,
+        xPx: FloatArray,
+        yPx: FloatArray,
+        rPx: FloatArray,
+        count: Int,
+        hasPred: Boolean,
+        predX: Float,
+        predY: Float,
+        predR: Float,
+        scaleK: Float
+    ) {
+        if (count <= 0) return
+        synchronized(wetLock) {
+            frontStage.copyFrom(strokeId, style, xPx, yPx, rPx, count, hasPred, predX, predY, predR, scaleK)
+            hasActiveWet = true
+        }
         if (useFrontBuffer && surfaceReady && (frontRenderer == null || frontRenderer?.isValid() == false)) {
             releaseFrontRenderer()
             initFrontRenderer()
         }
         val fr = frontRenderer
         if (useFrontBuffer && fr != null && surfaceReady && fr.isValid()) {
-            // Coalesce 240Hz bursts: if a front draw is already queued, it will read our updated activeFrame!
             if (frontRenderQueued.compareAndSet(false, true)) {
                 try {
                     fr.renderFrontBufferedLayer(Unit)
                 } catch (_: Throwable) {
-                    frontRenderQueued.set(false)
-                    useFrontBuffer = false
-                    releaseFrontRenderer()
-                    updateModeVisibility()
-                    fallbackView.invalidate()
+                    fallbackToSoftwareView()
                 }
             }
             return
@@ -306,55 +423,89 @@ class NativeInkOverlayView @JvmOverloads constructor(
         fallbackView.invalidate()
     }
 
-    fun moveActiveToPending(finalFrame: WetFrame) {
-        // Pre-bake Path once so onDrawMultiBufferedLayer never re-tessellates this stroke
+    fun moveActiveToPending(
+        strokeId: Long,
+        style: StrokeStyle,
+        xPx: FloatArray,
+        yPx: FloatArray,
+        rPx: FloatArray,
+        count: Int,
+        scaleK: Float
+    ) {
         val bakedPath = Path()
-        if (finalFrame.style.isHighlighter) {
-            InkGeometry.buildHighlighterPath(finalFrame.samples, null, bakedPath)
-        } else {
-            InkGeometry.buildPenPath(finalFrame.samples, null, bakedPath)
+        if (count > 0) {
+            if (style.isHighlighter) {
+                InkGeometry.buildHighlighterPath(xPx, yPx, count, false, 0f, 0f, bakedPath)
+            } else {
+                InkGeometry.buildPenPath(xPx, yPx, rPx, count, false, 0f, 0f, 0f, scaleK, uiScratch, bakedPath)
+            }
         }
-        val baked = BakedPendingStroke(finalFrame.strokeId, finalFrame.style, bakedPath)
+        val baked = BakedPendingStroke(strokeId, style, bakedPath)
         synchronized(pendingLock) {
-            pendingStrokes[finalFrame.strokeId] = baked
-            pendingOrder.add(finalFrame.strokeId)
+            pendingStrokes[strokeId] = baked
+            pendingOrder.add(strokeId)
         }
-        activeFrame = null
-        frontRenderQueued.set(false)
+        val otherWetActive: Boolean
+        synchronized(wetLock) {
+            val isSameStroke = hasActiveWet && frontStage.strokeId == strokeId
+            if (isSameStroke) {
+                hasActiveWet = false
+                otherWetActive = false
+            } else {
+                otherWetActive = hasActiveWet
+            }
+        }
+        if (!otherWetActive) {
+            frontRenderQueued.set(false)
+        }
         val fr = frontRenderer
         if (useFrontBuffer && fr != null && surfaceReady && fr.isValid()) {
             try {
-                fr.commit()
+                if (otherWetActive) {
+                    fr.renderMultiBufferedLayer(emptyList())
+                    frontRenderQueued.set(false)
+                } else {
+                    fr.commit()
+                }
                 return
             } catch (_: Throwable) {
+                fallbackToSoftwareView()
+                return
             }
         }
         fallbackView.invalidate()
     }
 
     fun cancelActive() {
-        activeFrame = null
+        synchronized(wetLock) {
+            hasActiveWet = false
+        }
         frontRenderQueued.set(false)
         val fr = frontRenderer
         if (useFrontBuffer && fr != null && surfaceReady && fr.isValid()) {
             try {
                 fr.cancel()
-                flushPendingLayer()
+                flushPendingLayer(allowDuringActive = false)
                 return
             } catch (_: Throwable) {
+                fallbackToSoftwareView()
+                return
             }
         }
         fallbackView.invalidate()
     }
 
-    fun clearPendingStroke(strokeId: Long) {
-        val removed: Boolean
+    fun clearPendingStroke(strokeId: Long, urgent: Boolean = false) {
+        val removedStroke: BakedPendingStroke?
         synchronized(pendingLock) {
-            removed = pendingStrokes.remove(strokeId) != null
-            if (removed) pendingOrder.remove(strokeId)
+            removedStroke = pendingStrokes.remove(strokeId)
+            if (removedStroke != null) pendingOrder.remove(strokeId)
         }
-        if (removed) {
-            flushPendingLayer()
+        if (removedStroke != null) {
+            // Highlighter strokes double-darken over dry SVG if left in multi-buffered layer;
+            // rejected/urgent clears must also flush immediately.
+            val mustFlush = urgent || removedStroke.style.isHighlighter
+            flushPendingLayer(allowDuringActive = mustFlush)
         }
     }
 
@@ -363,7 +514,9 @@ class NativeInkOverlayView @JvmOverloads constructor(
             pendingStrokes.clear()
             pendingOrder.clear()
         }
-        activeFrame = null
+        synchronized(wetLock) {
+            hasActiveWet = false
+        }
         frontRenderQueued.set(false)
         val fr = frontRenderer
         if (useFrontBuffer && fr != null && surfaceReady && fr.isValid()) {
@@ -372,24 +525,34 @@ class NativeInkOverlayView @JvmOverloads constructor(
                 fr.clear()
                 return
             } catch (_: Throwable) {
+                fallbackToSoftwareView()
+                return
             }
         }
         fallbackView.invalidate()
     }
 
-    private fun flushPendingLayer() {
+    fun hasPendingOrActiveStrokes(): Boolean {
+        if (hasActiveWet) return true
+        return synchronized(pendingLock) { pendingOrder.isNotEmpty() }
+    }
+
+    private fun flushPendingLayer(allowDuringActive: Boolean) {
         val fr = frontRenderer
         if (useFrontBuffer && fr != null && surfaceReady && fr.isValid()) {
+            if (hasActiveWet && !allowDuringActive) return
             try {
                 val hasPending = synchronized(pendingLock) { pendingOrder.isNotEmpty() }
-                if (!hasPending && activeFrame == null) {
+                if (!hasPending) {
                     fr.clear()
                 } else {
-                    // Always refresh multi-buffered layer even if a new wet stroke is already active!
                     fr.renderMultiBufferedLayer(emptyList())
                 }
+                frontRenderQueued.set(false)
                 return
             } catch (_: Throwable) {
+                fallbackToSoftwareView()
+                return
             }
         }
         fallbackView.invalidate()
@@ -420,7 +583,15 @@ class NativeInkOverlayView @JvmOverloads constructor(
             for (p in pendingSnapshot) {
                 drawBakedOnCanvas(canvas, p, uiPenPaint, uiHlPaint)
             }
-            activeFrame?.let { drawWetOnCanvas(canvas, it, uiScratchPath, uiPenPaint, uiHlPaint) }
+            synchronized(wetLock) {
+                if (hasActiveWet && frontStage.count > 0) {
+                    drawWetBufferOnCanvas(canvas, frontStage, uiScratchPath, uiScratch, uiPenPaint, uiHlPaint)
+                }
+            }
         }
+    }
+
+    companion object {
+        private val DEFAULT_STYLE = StrokeStyle(false, Color.WHITE, 4f)
     }
 }

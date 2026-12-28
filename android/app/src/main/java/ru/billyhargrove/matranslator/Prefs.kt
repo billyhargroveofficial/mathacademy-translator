@@ -4,11 +4,12 @@ import android.content.Context
 import android.content.SharedPreferences
 
 class Prefs(context: Context) {
+    private val appContext = context.applicationContext
     private val sp: SharedPreferences =
-        context.getSharedPreferences("mat_prefs", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("mat_prefs", Context.MODE_PRIVATE)
 
     private val localDefaults: Map<String, String> by lazy {
-        loadLocalDefaults(context)
+        loadLocalDefaults(appContext)
     }
 
     var deepseekKey: String
@@ -83,6 +84,8 @@ class Prefs(context: Context) {
     var xpGoal: Int
         get() = sp.getInt("xpGoal", 120).coerceAtLeast(1)
         set(v) = sp.edit().putInt("xpGoal", v.coerceAtLeast(1)).apply()
+
+    fun hasSavedXp(): Boolean = sp.contains("xpCount") || sp.contains("xpGoal")
 
     fun hasCustomDeepseekKey(): Boolean = !sp.getString("deepseekKey", "").isNullOrBlank()
 

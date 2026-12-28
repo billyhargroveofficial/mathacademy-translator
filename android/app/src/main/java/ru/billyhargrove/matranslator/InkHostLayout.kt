@@ -11,18 +11,21 @@ import android.widget.FrameLayout
 import androidx.input.motionprediction.MotionEventPredictor
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
- * Unified input router + palm rejection + low-latency 144Hz stylus ink controller wrapping WebView.
+ * Unified input router + palm rejection + zero-alloc 144Hz stylus ink controller wrapping WebView.
  *
- * Optimizations (v2.0):
- * - Zero MotionEvent.obtain() per finger scroll frame (4 primitive fields instead of JNI clone).
- * - Hover hit-test gated by !penDown, 10px movement deadzone, 75ms throttle, and 250ms watchdog.
- * - Pre-allocated PointerProperties/PointerCoords arrays and StringBuilder for stroke commit.
- * - Zero premature erase during PENDING_HIT; proper snapshot on quick-tap erase.
- * - Direct VisualStateCallback handoff (no extra post{}) + 450ms pending-stroke safety watchdog.
+ * Wave 2 Hardening:
+ * - Primitive FloatArray StrokeBuffer (0 per-sample boxing, 0 O(N^2) ArrayList copies per move).
+ * - Cached StrokeStyle once per stroke.
+ * - Synthetic ACTION_CANCEL (deviceId == 0) properly cancels activePenMode (prevents touch wedge).
+ * - resetForNavigation() resets metrics.epoch = 0; rebaseActiveStrokeToMetrics(fresh) prevents stale-epoch drop.
+ * - trackFingerEvent excludes departing actionIndex on ACTION_POINTER_UP.
+ * - navSeq guards async quick-tap hit-test against cross-navigation leaks.
+ * - Explicitly swallows TOOL_TYPE_PALM on Android 14+ (API 34+).
  */
 class InkHostLayout @JvmOverloads constructor(
     context: Context,
@@ -44,7 +47,7 @@ class InkHostLayout @JvmOverloads constructor(
 
     data class DrawState(
         val visible: Boolean = true,
-        val tool: String = "pen",        // cursor | pen | highlighter | eraser
+        val tool: String = "pen",
         val colorId: String = "auto",
         val colorHex: String = "#f4f5f7",
         val widthIdx: Int = 0,
@@ -53,12 +56,68 @@ class InkHostLayout @JvmOverloads constructor(
         val epoch: Int = 1
     )
 
+    private class StrokeBuffer(initialCap: Int = 256) {
+        var xPx = FloatArray(initialCap)
+        var yPx = FloatArray(initialCap)
+        var rPx = FloatArray(initialCap)
+        var xCss = FloatArray(initialCap)
+        var yCss = FloatArray(initialCap)
+        var rCss = FloatArray(initialCap)
+        var size = 0
+
+        fun clear() {
+            size = 0
+        }
+
+        fun add(xp: Float, yp: Float, rp: Float, xc: Float, yc: Float, rc: Float) {
+            val i = size
+            if (i >= xPx.size) {
+                val next = xPx.size shl 1
+                xPx = xPx.copyOf(next)
+                yPx = yPx.copyOf(next)
+                rPx = rPx.copyOf(next)
+                xCss = xCss.copyOf(next)
+                yCss = yCss.copyOf(next)
+                rCss = rCss.copyOf(next)
+            }
+            xPx[i] = xp
+            yPx[i] = yp
+            rPx[i] = rp
+            xCss[i] = xc
+            yCss[i] = yc
+            rCss[i] = rc
+            size = i + 1
+        }
+
+        fun snapshot(): StrokeBuffer {
+            val n = size
+            val copy = StrokeBuffer(max(1, n))
+            if (n > 0) {
+                System.arraycopy(xPx, 0, copy.xPx, 0, n)
+                System.arraycopy(yPx, 0, copy.yPx, 0, n)
+                System.arraycopy(rPx, 0, copy.rPx, 0, n)
+                System.arraycopy(xCss, 0, copy.xCss, 0, n)
+                System.arraycopy(yCss, 0, copy.yCss, 0, n)
+                System.arraycopy(rCss, 0, copy.rCss, 0, n)
+                copy.size = n
+            }
+            return copy
+        }
+    }
+
     private var webView: WebView? = null
     private var inkOverlay: NativeInkOverlayView? = null
     private var predictor: MotionEventPredictor? = null
 
     @Volatile
     var inkEnabledForPage: Boolean = false
+        set(value) {
+            field = value
+            if (!value) {
+                navSeq++
+                if (activePenMode != null) cancelActivePen(discard = true)
+            }
+        }
 
     @Volatile
     var stylusOnlyMode: Boolean = false
@@ -69,12 +128,12 @@ class InkHostLayout @JvmOverloads constructor(
     @Volatile
     private var drawState = DrawState()
 
-    // Last non-cursor stylus tool (so M-Pencil always writes even if finger is in cursor mode)
     private var lastStylusInkTool: String = "pen"
     private var previousNonEraserTool: String = "pen"
     private var pendingDoubleTapToggle: Boolean = false
+    private var navSeq = 0L
 
-    // Palm rejection state (API 31 safe, zero JNI MotionEvent clones per scroll frame)
+    // Palm rejection state (zero JNI MotionEvent clones per scroll frame)
     private var penDown = false
     private var hoverActive = false
     private var lastHoverAt = -1L
@@ -85,8 +144,11 @@ class InkHostLayout @JvmOverloads constructor(
     private var lastFingerX = 0f
     private var lastFingerY = 0f
     private var lastFingerSource = 0
+    private var lastFingerDeviceId = 0
+    private var lastFingerPointerId = 0
+    private var lastFingerToolType = MotionEvent.TOOL_TYPE_FINGER
 
-    // Hover interactive hit-test cache (so stylus taps on buttons pass straight to WebView)
+    // Hover interactive hit-test cache
     private var hoverHitInFlight = false
     private var lastHoverHitAt = 0L
     private var lastHoverQueryX = -1000f
@@ -103,11 +165,12 @@ class InkHostLayout @JvmOverloads constructor(
     private val tmpPtrCoords = arrayOf(MotionEvent.PointerCoords())
     private val strokeJsBuilder = StringBuilder(2048)
 
-    // Active stylus gesture state
     private enum class PenMode { DRAWING, ERASING, PASS_TO_WEB, PENDING_HIT }
 
     private var activePenDeviceId = -1
     private var activePenPointerId = -1
+    private var activePenSource = 0
+    private var activePenToolType = MotionEvent.TOOL_TYPE_STYLUS
     private var activePenMode: PenMode? = null
     private var activeStrokeId = 0L
     private var activeStrokeTool = "pen"
@@ -115,7 +178,8 @@ class InkHostLayout @JvmOverloads constructor(
     private var activeStrokeColorInt = Color.WHITE
     private var activeStrokeWidthCss = 2.0f
     private var activeStrokeMetrics = ViewportMetrics()
-    private val activeSamples = ArrayList<InkGeometry.Sample>(128)
+    private var activeStrokeStyle = NativeInkOverlayView.StrokeStyle(false, Color.WHITE, 4f)
+    private val activeBuf = StrokeBuffer(256)
     private var smoothVelCss = 0f
     private var lastRawTimeMs = 0L
     private var lastRawCssX = 0f
@@ -132,6 +196,10 @@ class InkHostLayout @JvmOverloads constructor(
     private val pendingEraseSegs = ArrayList<FloatArray>(16)
     private var eraseFlushScheduled = false
     private var nativeEraseStarted = false
+    private val eraseFlushRunnable = Runnable {
+        eraseFlushScheduled = false
+        flushEraseNow()
+    }
 
     private var nextStrokeId = 1L
 
@@ -169,8 +237,9 @@ class InkHostLayout @JvmOverloads constructor(
             lastStylusInkTool = tool
             if (tool != "eraser") previousNonEraserTool = tool
         }
+        val visible = json.optBoolean("visible", drawState.visible)
         drawState = DrawState(
-            visible = json.optBoolean("visible", drawState.visible),
+            visible = visible,
             tool = tool,
             colorId = json.optString("colorId", drawState.colorId),
             colorHex = json.optString("colorHex", drawState.colorHex),
@@ -179,6 +248,11 @@ class InkHostLayout @JvmOverloads constructor(
             dark = json.optBoolean("dark", drawState.dark),
             epoch = json.optInt("epoch", drawState.epoch)
         )
+        if (!visible) {
+            navSeq++
+            if (activePenMode != null) cancelActivePen(discard = true)
+            inkOverlay?.clearAll()
+        }
     }
 
     fun togglePenEraserFromDoubleTap() {
@@ -203,37 +277,46 @@ class InkHostLayout @JvmOverloads constructor(
     }
 
     fun resetForNavigation() {
+        navSeq++
         cancelActivePen(discard = true)
+        val wasFinger = fingerStreamActive
         cancelActiveFingerStream()
         removeCallbacks(hoverHitWatchdog)
+        hitTestSeq++
+        metrics = metrics.copy(epoch = 0)
         penDown = false
         hoverActive = false
         hoverCachedInteractive = false
         hoverHitInFlight = false
-        rejectedFingerStream = false
+        if (!wasFinger) rejectedFingerStream = false
         rejectFingersUntil = -1L
         inkOverlay?.clearAll()
     }
 
     fun clearOverlayForRouteChange() {
+        navSeq++
         cancelActivePen(discard = true)
         removeCallbacks(hoverHitWatchdog)
+        hitTestSeq++
+        metrics = metrics.copy(epoch = 0)
         penDown = false
         hoverActive = false
         hoverCachedInteractive = false
         hoverHitInFlight = false
-        rejectedFingerStream = false
         inkOverlay?.clearAll()
     }
 
     fun onWindowFocusLost() {
+        navSeq++
         cancelActivePen(discard = true)
+        val wasFinger = fingerStreamActive
         cancelActiveFingerStream()
         removeCallbacks(hoverHitWatchdog)
+        hitTestSeq++
         penDown = false
         hoverActive = false
         hoverHitInFlight = false
-        rejectedFingerStream = false
+        if (!wasFinger) rejectedFingerStream = false
         rejectFingersUntil = -1L
     }
 
@@ -315,9 +398,9 @@ class InkHostLayout @JvmOverloads constructor(
         val v = (yPx / height.toFloat()).coerceIn(0f, 1f)
         val seq = ++hitTestSeq
         wv.evaluateJavascript("window.__matHitTest ? !!window.__matHitTest($u, $v) : false") { raw ->
+            if (seq != hitTestSeq) return@evaluateJavascript
             removeCallbacks(hoverHitWatchdog)
             hoverHitInFlight = false
-            if (seq != hitTestSeq) return@evaluateJavascript
             hoverCachedInteractive = (raw == "true")
             hoverCachedX = xPx
             hoverCachedY = yPx
@@ -327,19 +410,36 @@ class InkHostLayout @JvmOverloads constructor(
 
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
         if (!inkEnabledForPage || !drawState.visible || webView == null || inkOverlay == null) {
+            if (activePenMode != null) {
+                cancelActivePen(discard = true)
+                return true
+            }
             return super.dispatchTouchEvent(e)
         }
 
         val action = e.actionMasked
         val actionIdx = e.actionIndex
 
+        // Device-scoped ACTION_CANCEL: ignore touchscreen hardware palm-rejection (deviceId > 0 != activePen),
+        // but ALWAYS honor synthetic framework ACTION_CANCEL (deviceId <= 0) or matching pen device!
         if (action == MotionEvent.ACTION_CANCEL) {
             if (activePenMode != null) {
+                if (e.deviceId > 0 && e.deviceId != activePenDeviceId && !e.isPenAt(0)) {
+                    rejectedFingerStream = false
+                    if (fingerStreamActive) {
+                        clearFingerTracking()
+                        return super.dispatchTouchEvent(e)
+                    }
+                    return true
+                }
                 predictor?.record(e)
                 cancelActivePen(discard = true)
+                return true
             }
-            penDown = false
-            rejectedFingerStream = false
+            if (rejectedFingerStream) {
+                rejectedFingerStream = false
+                return true
+            }
             if (fingerStreamActive) {
                 clearFingerTracking()
             }
@@ -361,7 +461,6 @@ class InkHostLayout @JvmOverloads constructor(
         // 2. Active stylus gesture in progress
         if (activePenMode != null) {
             if (e.deviceId != activePenDeviceId) {
-                // Separate touch screen device touching while stylus is down = resting palm -> swallow!
                 if (action == MotionEvent.ACTION_DOWN) rejectedFingerStream = true
                 else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) rejectedFingerStream = false
                 return true
@@ -386,21 +485,39 @@ class InkHostLayout @JvmOverloads constructor(
                     movePenGesture(e, j)
                 }
                 else -> {
-                    // Other pointer on same device while pen is down -> ignore
+                    if (action == MotionEvent.ACTION_POINTER_DOWN) rejectedFingerStream = true
                 }
             }
             return true
         }
 
         // 3. Finger / Palm filtering when no stylus is currently down
+        var hasPalm = false
+        for (i in 0 until e.pointerCount) {
+            if (e.getToolType(i) == TOOL_TYPE_PALM) {
+                hasPalm = true
+                break
+            }
+        }
+        if (hasPalm) {
+            if (fingerStreamActive) cancelActiveFingerStream()
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) rejectedFingerStream = true
+            else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) rejectedFingerStream = false
+            return true
+        }
         val toolType = e.getToolType(actionIdx)
-        if (toolType == MotionEvent.TOOL_TYPE_FINGER) {
+        val isFingerTouch = toolType == MotionEvent.TOOL_TYPE_FINGER ||
+            (toolType == MotionEvent.TOOL_TYPE_UNKNOWN &&
+                (e.source and android.view.InputDevice.SOURCE_TOUCHSCREEN) == android.view.InputDevice.SOURCE_TOUCHSCREEN)
+        if (isFingerTouch) {
             if (action == MotionEvent.ACTION_DOWN) {
                 rejectedFingerStream = shouldRejectFingers(e.eventTime)
                 if (rejectedFingerStream) return true
-            } else if (rejectedFingerStream) {
+            } else if (rejectedFingerStream || !fingerStreamActive) {
                 if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                     rejectedFingerStream = false
+                } else {
+                    rejectedFingerStream = true
                 }
                 return true
             }
@@ -408,7 +525,6 @@ class InkHostLayout @JvmOverloads constructor(
             return super.dispatchTouchEvent(e)
         }
 
-        // Mouse / trackpad / other -> normal WebView routing
         return super.dispatchTouchEvent(e)
     }
 
@@ -420,13 +536,42 @@ class InkHostLayout @JvmOverloads constructor(
                 lastFingerX = e.x
                 lastFingerY = e.y
                 lastFingerSource = e.source
+                lastFingerDeviceId = e.deviceId
+                lastFingerPointerId = e.getPointerId(0)
+                lastFingerToolType = e.getToolType(0)
             }
             MotionEvent.ACTION_POINTER_DOWN,
-            MotionEvent.ACTION_MOVE,
-            MotionEvent.ACTION_POINTER_UP -> {
+            MotionEvent.ACTION_MOVE -> {
                 fingerStreamActive = true
-                lastFingerX = e.x
-                lastFingerY = e.y
+                val idx = e.findPointerIndex(lastFingerPointerId).takeIf { it >= 0 } ?: 0
+                lastFingerX = e.getX(idx)
+                lastFingerY = e.getY(idx)
+                lastFingerPointerId = e.getPointerId(idx)
+                lastFingerToolType = e.getToolType(idx)
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                val upIdx = e.actionIndex
+                fun isTrackedTouchTool(t: Int): Boolean =
+                    t == MotionEvent.TOOL_TYPE_FINGER || t == MotionEvent.TOOL_TYPE_UNKNOWN
+                var idx = e.findPointerIndex(lastFingerPointerId)
+                if (idx < 0 || idx == upIdx || !isTrackedTouchTool(e.getToolType(idx))) {
+                    idx = -1
+                    for (i in 0 until e.pointerCount) {
+                        if (i != upIdx && isTrackedTouchTool(e.getToolType(i))) {
+                            idx = i
+                            break
+                        }
+                    }
+                }
+                if (idx >= 0) {
+                    fingerStreamActive = true
+                    lastFingerX = e.getX(idx)
+                    lastFingerY = e.getY(idx)
+                    lastFingerPointerId = e.getPointerId(idx)
+                    lastFingerToolType = e.getToolType(idx)
+                } else {
+                    clearFingerTracking()
+                }
             }
             MotionEvent.ACTION_UP,
             MotionEvent.ACTION_CANCEL -> {
@@ -442,15 +587,28 @@ class InkHostLayout @JvmOverloads constructor(
     private fun cancelActiveFingerStream() {
         if (!fingerStreamActive) return
         rejectedFingerStream = true
+        tmpPtrProps[0].clear()
+        tmpPtrProps[0].id = lastFingerPointerId
+        tmpPtrProps[0].toolType = lastFingerToolType
+        tmpPtrCoords[0].clear()
+        tmpPtrCoords[0].x = lastFingerX
+        tmpPtrCoords[0].y = lastFingerY
         val cancel = MotionEvent.obtain(
             fingerDownTime,
             SystemClock.uptimeMillis(),
             MotionEvent.ACTION_CANCEL,
-            lastFingerX,
-            lastFingerY,
+            1,
+            tmpPtrProps,
+            tmpPtrCoords,
+            0,
+            0,
+            1f,
+            1f,
+            lastFingerDeviceId,
+            0,
+            lastFingerSource,
             0
         )
-        cancel.source = lastFingerSource
         clearFingerTracking()
         super.dispatchTouchEvent(cancel)
         cancel.recycle()
@@ -459,6 +617,8 @@ class InkHostLayout @JvmOverloads constructor(
     private fun beginPenGesture(e: MotionEvent, idx: Int) {
         activePenDeviceId = e.deviceId
         activePenPointerId = e.getPointerId(idx)
+        activePenSource = e.source
+        activePenToolType = e.getToolType(idx)
         val xPx = e.getX(idx)
         val yPx = e.getY(idx)
         downStartX = xPx
@@ -466,11 +626,11 @@ class InkHostLayout @JvmOverloads constructor(
         downStartTime = e.eventTime
         maxMoveDistPx = 0f
 
-        val isHardwareEraser = e.getToolType(idx) == MotionEvent.TOOL_TYPE_ERASER
+        val isHardwareEraser = activePenToolType == MotionEvent.TOOL_TYPE_ERASER
         val nowUptime = SystemClock.uptimeMillis()
         val dxH = xPx - hoverCachedX
         val dyH = yPx - hoverCachedY
-        val hoverFresh = (nowUptime - hoverCachedAt) <= 350L && (dxH * dxH + dyH * dyH) <= 1296f // 36px^2
+        val hoverFresh = (nowUptime - hoverCachedAt) <= 350L && (dxH * dxH + dyH * dyH) <= 1296f
 
         if (hoverFresh && hoverCachedInteractive) {
             activePenMode = PenMode.PASS_TO_WEB
@@ -515,13 +675,12 @@ class InkHostLayout @JvmOverloads constructor(
             cancelPendingHitTimeout()
             val isInteractive = (raw == "true")
             if (isInteractive && maxMoveDistPx <= 28f) {
-                inkOverlay?.cancelActive()
                 if (activeStrokeTool == "eraser" && nativeEraseStarted) {
                     nativeEraseStarted = false
                     wv.evaluateJavascript("window.__matDraw && window.__matDraw.endNativeErase(false);", null)
                 }
                 pendingEraseSegs.clear()
-                activeSamples.clear()
+                activeBuf.clear()
                 activePenMode = PenMode.PASS_TO_WEB
                 for (ev in pendingHitEvents) {
                     super.dispatchTouchEvent(ev)
@@ -534,9 +693,62 @@ class InkHostLayout @JvmOverloads constructor(
         }
     }
 
+    private fun rebaseBufferToMetrics(buf: StrokeBuffer, fresh: ViewportMetrics) {
+        val n = buf.size
+        for (i in 0 until n) {
+            buf.xCss[i] = pxToSvgX(buf.xPx[i], fresh)
+            buf.yCss[i] = pxToSvgY(buf.yPx[i], fresh)
+            buf.rPx[i] = buf.rCss[i] * fresh.k
+        }
+    }
+
+    private fun rebaseActiveStrokeToMetrics(fresh: ViewportMetrics): Boolean {
+        if (fresh.epoch <= 0) return true
+        val oldEpoch = activeStrokeMetrics.epoch
+        if (oldEpoch > 0 && fresh.epoch != oldEpoch) return false
+        if (activeStrokeMetrics == fresh) return true
+        if (activeStrokeTool == "eraser") {
+            val oldM = activeStrokeMetrics
+            for (seg in pendingEraseSegs) {
+                val x0Px = svgToPxX(seg[0], oldM)
+                val y0Px = svgToPxY(seg[1], oldM)
+                val x1Px = svgToPxX(seg[2], oldM)
+                val y1Px = svgToPxY(seg[3], oldM)
+                seg[0] = pxToSvgX(x0Px, fresh)
+                seg[1] = pxToSvgY(y0Px, fresh)
+                seg[2] = pxToSvgX(x1Px, fresh)
+                seg[3] = pxToSvgY(y1Px, fresh)
+            }
+            if (!lastEraseCssX.isNaN()) {
+                val px = svgToPxX(lastEraseCssX, oldM)
+                val py = svgToPxY(lastEraseCssY, oldM)
+                lastEraseCssX = pxToSvgX(px, fresh)
+                lastEraseCssY = pxToSvgY(py, fresh)
+            }
+        } else {
+            rebaseBufferToMetrics(activeBuf, fresh)
+            if (activeBuf.size > 0) {
+                val last = activeBuf.size - 1
+                lastRawCssX = activeBuf.xCss[last]
+                lastRawCssY = activeBuf.yCss[last]
+            }
+            activeStrokeStyle = NativeInkOverlayView.StrokeStyle(
+                isHighlighter = activeStrokeTool == "highlighter",
+                colorInt = activeStrokeColorInt,
+                strokeWidthPx = if (activeStrokeTool == "highlighter") activeStrokeWidthCss * 5.2f * fresh.k else activeStrokeWidthCss * fresh.k
+            )
+        }
+        activeStrokeMetrics = fresh
+        return true
+    }
+
     private fun commitPendingHitToInk() {
         cancelPendingHitTimeout()
         if (activePenMode != PenMode.PENDING_HIT) return
+        if (!rebaseActiveStrokeToMetrics(metrics)) {
+            cancelActivePen(discard = true)
+            return
+        }
         activePenMode = if (activeStrokeTool == "eraser") PenMode.ERASING else PenMode.DRAWING
         clearPendingHitEvents()
         if (activeStrokeTool == "eraser") {
@@ -545,8 +757,8 @@ class InkHostLayout @JvmOverloads constructor(
                 webView?.evaluateJavascript("window.__matDraw && window.__matDraw.beginNativeErase();", null)
             }
             flushEraseNow()
-        } else if (activeSamples.isNotEmpty()) {
-            renderCurrentWet(predictedSample = null)
+        } else if (activeBuf.size > 0) {
+            renderCurrentWet(hasPred = false, predX = 0f, predY = 0f, predR = 0f)
         }
     }
 
@@ -586,7 +798,12 @@ class InkHostLayout @JvmOverloads constructor(
         activeStrokeColorId = drawState.colorId
         activeStrokeColorInt = parseHexColor(drawState.colorHex, if (drawState.dark) Color.WHITE else Color.BLACK)
         activeStrokeWidthCss = drawState.widthPx
-        activeSamples.clear()
+        activeStrokeStyle = NativeInkOverlayView.StrokeStyle(
+            isHighlighter = activeStrokeTool == "highlighter",
+            colorInt = activeStrokeColorInt,
+            strokeWidthPx = if (activeStrokeTool == "highlighter") activeStrokeWidthCss * 5.2f * m.k else activeStrokeWidthCss * m.k
+        )
+        activeBuf.clear()
         smoothVelCss = 0f
         lastRawTimeMs = e.eventTime
         lastRawCssX = cssX
@@ -594,9 +811,9 @@ class InkHostLayout @JvmOverloads constructor(
 
         predictor?.record(e)
         val rCss = InkGeometry.computeCssRadius(activeStrokeWidthCss, 0f, e.getPressure(idx), hasPhysicalPressure = true)
-        activeSamples.add(InkGeometry.Sample(xPx, yPx, rCss * m.k, cssX, cssY, rCss))
+        activeBuf.add(xPx, yPx, rCss * m.k, cssX, cssY, rCss)
         if (immediate) {
-            renderCurrentWet(predictedSample = null)
+            renderCurrentWet(hasPred = false, predX = 0f, predY = 0f, predR = 0f)
         }
     }
 
@@ -619,6 +836,7 @@ class InkHostLayout @JvmOverloads constructor(
                 }
                 if (maxMoveDistPx > 20f) {
                     commitPendingHitToInk()
+                    if (activePenMode == null) return
                 }
             }
             else -> Unit
@@ -649,40 +867,52 @@ class InkHostLayout @JvmOverloads constructor(
         appendPenSample(xPx, yPx, e.getPressure(idx), e.eventTime)
 
         if (activePenMode == PenMode.DRAWING) {
-            val predSample = buildPredictedSample(idx)
-            renderCurrentWet(predSample)
+            renderCurrentWetWithPrediction(idx)
         }
     }
 
-    private fun buildPredictedSample(penPointerIdx: Int): InkGeometry.Sample? {
-        val predEvent = try { predictor?.predict() } catch (_: Throwable) { null } ?: return null
-        try {
-            val pi = predEvent.findPointerIndex(activePenPointerId).let {
-                if (it >= 0) it else if (penPointerIdx < predEvent.pointerCount) penPointerIdx else 0
+    private fun renderCurrentWetWithPrediction(penPointerIdx: Int) {
+        var hasPred = false
+        var predX = 0f
+        var predY = 0f
+        var predR = 0f
+        val predEvent = try { predictor?.predict() } catch (_: Throwable) { null }
+        if (predEvent != null) {
+            try {
+                val n = activeBuf.size
+                if (n > 0) {
+                    val pi = predEvent.findPointerIndex(activePenPointerId).let {
+                        if (it >= 0) it else if (penPointerIdx < predEvent.pointerCount) penPointerIdx else 0
+                    }
+                    if (pi >= 0 && pi < predEvent.pointerCount) {
+                        val px = predEvent.getX(pi)
+                        val py = predEvent.getY(pi)
+                        val lastIdx = n - 1
+                        val dx = px - activeBuf.xPx[lastIdx]
+                        val dy = py - activeBuf.yPx[lastIdx]
+                        val distSq = dx * dx + dy * dy
+                        if (distSq >= 2.25f && distSq <= 3600f) {
+                            hasPred = true
+                            predX = px
+                            predY = py
+                            predR = activeBuf.rPx[lastIdx]
+                        }
+                    }
+                }
+            } finally {
+                predEvent.recycle()
             }
-            if (pi < 0 || pi >= predEvent.pointerCount) return null
-            val px = predEvent.getX(pi)
-            val py = predEvent.getY(pi)
-            val last = activeSamples.lastOrNull() ?: return null
-            val dx = px - last.xPx
-            val dy = py - last.yPx
-            val distSq = dx * dx + dy * dy
-            if (distSq < 2.25f || distSq > 3600f) return null
-            val m = activeStrokeMetrics
-            return InkGeometry.Sample(
-                xPx = px,
-                yPx = py,
-                rPx = last.rPx,
-                xCss = pxToSvgX(px, m),
-                yCss = pxToSvgY(py, m),
-                rCss = last.rCss
-            )
-        } finally {
-            predEvent.recycle()
         }
+        renderCurrentWet(hasPred, predX, predY, predR)
     }
 
-    private fun appendPenSample(xPx: Float, yPx: Float, pressure: Float, timeMs: Long) {
+    private fun appendPenSample(
+        xPx: Float,
+        yPx: Float,
+        pressure: Float,
+        timeMs: Long,
+        forceFinal: Boolean = false
+    ) {
         val m = activeStrokeMetrics
         val cssX = pxToSvgX(xPx, m)
         val cssY = pxToSvgY(yPx, m)
@@ -696,25 +926,28 @@ class InkHostLayout @JvmOverloads constructor(
         lastRawCssX = cssX
         lastRawCssY = cssY
 
-        val prev = activeSamples.lastOrNull() ?: return
-        val pdx = cssX - prev.xCss
-        val pdy = cssY - prev.yCss
-        if (pdx * pdx + pdy * pdy < 1.3225f) return // 1.15^2
+        val n = activeBuf.size
+        if (n <= 0) return
+        val prevCssX = activeBuf.xCss[n - 1]
+        val prevCssY = activeBuf.yCss[n - 1]
+        val prevRCss = activeBuf.rCss[n - 1]
+        val pdx = cssX - prevCssX
+        val pdy = cssY - prevCssY
+        val minSq = if (forceFinal) 0.25f else 1.3225f
+        if (pdx * pdx + pdy * pdy < minSq) return
 
-        val alpha = 0.72f
-        val sxCss = prev.xCss + pdx * alpha
-        val syCss = prev.yCss + pdy * alpha
+        val alpha = if (forceFinal) 1.0f else 0.72f
+        val sxCss = prevCssX + pdx * alpha
+        val syCss = prevCssY + pdy * alpha
         val rTarget = InkGeometry.computeCssRadius(activeStrokeWidthCss, smoothVelCss, pressure, hasPhysicalPressure = true)
-        val srCss = prev.rCss * 0.35f + rTarget * 0.65f
-        activeSamples.add(
-            InkGeometry.Sample(
-                xPx = svgToPxX(sxCss, m),
-                yPx = svgToPxY(syCss, m),
-                rPx = srCss * m.k,
-                xCss = sxCss,
-                yCss = syCss,
-                rCss = srCss
-            )
+        val srCss = prevRCss * 0.35f + rTarget * 0.65f
+        activeBuf.add(
+            svgToPxX(sxCss, m),
+            svgToPxY(syCss, m),
+            srCss * m.k,
+            sxCss,
+            syCss,
+            srCss
         )
     }
 
@@ -731,13 +964,24 @@ class InkHostLayout @JvmOverloads constructor(
             return
         }
 
-        // Quick tap while hit-test is still pending: verify before committing dot or erase!
+        val endDx = e.getX(idx) - downStartX
+        val endDy = e.getY(idx) - downStartY
+        val dEnd = sqrt(endDx * endDx + endDy * endDy)
+        if (dEnd > maxMoveDistPx) maxMoveDistPx = dEnd
+
+        // Quick tap / tiny dash while hit-test is still pending
         if (mode == PenMode.PENDING_HIT && maxMoveDistPx <= 32f && (e.eventTime - downStartTime) <= 450L) {
             pendingHitReqId++
             cancelPendingHitTimeout()
+            if (activeStrokeTool != "eraser") {
+                appendPenSample(e.getX(idx), e.getY(idx), e.getPressure(idx), e.eventTime, forceFinal = true)
+            } else {
+                queueEraseTo(pxToSvgX(e.getX(idx), activeStrokeMetrics), pxToSvgY(e.getY(idx), activeStrokeMetrics), schedule = false)
+            }
+            val capturedNav = navSeq
             val upCopy = obtainSinglePointerEvent(e, idx, MotionEvent.ACTION_UP)
             val downCopy = pendingHitEvents.firstOrNull()?.let { MotionEvent.obtain(it) }
-            val strokeSnapshot = ArrayList(activeSamples)
+            val strokeSnapshot = activeBuf.snapshot()
             val eraseSnapshot = ArrayList(pendingEraseSegs)
             val sId = activeStrokeId
             val sTool = activeStrokeTool
@@ -745,7 +989,6 @@ class InkHostLayout @JvmOverloads constructor(
             val sColorInt = activeStrokeColorInt
             val sWidthCss = activeStrokeWidthCss
             val sMetrics = activeStrokeMetrics
-            val eraseWasStarted = nativeEraseStarted
             val u = (e.getX(idx) / max(1, width).toFloat()).coerceIn(0f, 1f)
             val v = (e.getY(idx) / max(1, height).toFloat()).coerceIn(0f, 1f)
             resetActivePenVars()
@@ -753,10 +996,16 @@ class InkHostLayout @JvmOverloads constructor(
             val wv = webView
             if (wv != null) {
                 wv.evaluateJavascript("window.__matHitTest ? !!window.__matHitTest($u, $v) : false") { raw ->
+                    if (capturedNav != navSeq || !inkEnabledForPage || !drawState.visible) {
+                        downCopy?.recycle()
+                        upCopy.recycle()
+                        return@evaluateJavascript
+                    }
                     if (raw == "true") {
-                        inkOverlay?.cancelActive()
-                        if (sTool == "eraser" && eraseWasStarted) {
-                            wv.evaluateJavascript("window.__matDraw && window.__matDraw.endNativeErase(false);", null)
+                        if (activePenMode == PenMode.PASS_TO_WEB || fingerStreamActive) {
+                            downCopy?.recycle()
+                            upCopy.recycle()
+                            return@evaluateJavascript
                         }
                         if (downCopy != null) {
                             super.dispatchTouchEvent(downCopy)
@@ -767,14 +1016,35 @@ class InkHostLayout @JvmOverloads constructor(
                     } else {
                         downCopy?.recycle()
                         upCopy.recycle()
+                        val fresh = metrics
+                        if (sMetrics.epoch > 0 && fresh.epoch > 0 && fresh.epoch != sMetrics.epoch) {
+                            return@evaluateJavascript
+                        }
+                        val useMetrics = if (fresh.epoch > 0) fresh else sMetrics
                         if (sTool == "eraser") {
-                            if (!eraseWasStarted) {
-                                wv.evaluateJavascript("window.__matDraw && window.__matDraw.beginNativeErase();", null)
+                            if (useMetrics != sMetrics) {
+                                for (seg in eraseSnapshot) {
+                                    val x0Px = svgToPxX(seg[0], sMetrics)
+                                    val y0Px = svgToPxY(seg[1], sMetrics)
+                                    val x1Px = svgToPxX(seg[2], sMetrics)
+                                    val y1Px = svgToPxY(seg[3], sMetrics)
+                                    seg[0] = pxToSvgX(x0Px, useMetrics)
+                                    seg[1] = pxToSvgY(y0Px, useMetrics)
+                                    seg[2] = pxToSvgX(x1Px, useMetrics)
+                                    seg[3] = pxToSvgY(y1Px, useMetrics)
+                                }
                             }
-                            flushEraseSegments(eraseSnapshot, sMetrics)
-                            wv.evaluateJavascript("window.__matDraw && window.__matDraw.endNativeErase(true);", null)
+                            flushEraseTap(eraseSnapshot, useMetrics)
                         } else {
-                            commitStrokeToWeb(sId, sTool, sColorId, sColorInt, sWidthCss, sMetrics, strokeSnapshot)
+                            if (useMetrics != sMetrics) {
+                                rebaseBufferToMetrics(strokeSnapshot, useMetrics)
+                            }
+                            val style = NativeInkOverlayView.StrokeStyle(
+                                isHighlighter = sTool == "highlighter",
+                                colorInt = sColorInt,
+                                strokeWidthPx = if (sTool == "highlighter") sWidthCss * 5.2f * useMetrics.k else sWidthCss * useMetrics.k
+                            )
+                            commitStrokeToWeb(sId, sTool, sColorId, style, sWidthCss, useMetrics, strokeSnapshot)
                         }
                     }
                 }
@@ -786,10 +1056,15 @@ class InkHostLayout @JvmOverloads constructor(
         }
 
         if (activeStrokeTool == "eraser") {
+            if (!rebaseActiveStrokeToMetrics(metrics)) {
+                cancelActivePen(discard = true)
+                return
+            }
             if (!nativeEraseStarted) {
                 nativeEraseStarted = true
                 webView?.evaluateJavascript("window.__matDraw && window.__matDraw.beginNativeErase();", null)
             }
+            activePenMode = PenMode.ERASING
             queueEraseTo(pxToSvgX(e.getX(idx), activeStrokeMetrics), pxToSvgY(e.getY(idx), activeStrokeMetrics), schedule = false)
             flushEraseNow()
             webView?.evaluateJavascript("window.__matDraw && window.__matDraw.endNativeErase(true);", null)
@@ -797,15 +1072,19 @@ class InkHostLayout @JvmOverloads constructor(
             return
         }
 
-        appendPenSample(e.getX(idx), e.getY(idx), e.getPressure(idx), e.eventTime)
+        appendPenSample(e.getX(idx), e.getY(idx), e.getPressure(idx), e.eventTime, forceFinal = true)
+        if (!rebaseActiveStrokeToMetrics(metrics)) {
+            cancelActivePen(discard = true)
+            return
+        }
         commitStrokeToWeb(
             activeStrokeId,
             activeStrokeTool,
             activeStrokeColorId,
-            activeStrokeColorInt,
+            activeStrokeStyle,
             activeStrokeWidthCss,
             activeStrokeMetrics,
-            ArrayList(activeSamples)
+            activeBuf
         )
         resetActivePenVars()
     }
@@ -814,27 +1093,27 @@ class InkHostLayout @JvmOverloads constructor(
         strokeId: Long,
         tool: String,
         colorId: String,
-        colorInt: Int,
+        style: NativeInkOverlayView.StrokeStyle,
         widthCss: Float,
         m: ViewportMetrics,
-        samples: List<InkGeometry.Sample>
+        buf: StrokeBuffer,
+        retried: Boolean = false,
+        capturedNav: Long = navSeq
     ) {
-        if (samples.isEmpty()) {
+        val n = buf.size
+        if (n <= 0) {
             inkOverlay?.cancelActive()
             return
         }
-        val style = NativeInkOverlayView.StrokeStyle(
-            isHighlighter = tool == "highlighter",
-            colorInt = colorInt,
-            strokeWidthPx = if (tool == "highlighter") widthCss * 5.2f * m.k else widthCss * m.k
-        )
-        val finalFrame = NativeInkOverlayView.WetFrame(strokeId, style, samples, predicted = null)
-        inkOverlay?.moveActiveToPending(finalFrame)
+        if (!retried) {
+            inkOverlay?.moveActiveToPending(strokeId, style, buf.xPx, buf.yPx, buf.rPx, n, m.k)
+        }
+        val retrySnapshot = if (m.epoch == 0 && !retried) buf.snapshot() else null
 
         val wv = webView ?: return
         val sb = strokeJsBuilder
         sb.setLength(0)
-        sb.append("(function(){if(!window.__matDraw)return false;var r=window.__matDraw.commitNativeStroke({id:")
+        sb.append("(function(){if(!window.__matDraw)return 'err';var r=window.__matDraw.commitNativeStroke({id:")
         sb.append(strokeId)
         sb.append(",epoch:")
         sb.append(m.epoch)
@@ -845,46 +1124,62 @@ class InkHostLayout @JvmOverloads constructor(
         sb.append(",width:")
         appendFixed2(sb, widthCss)
         sb.append(",points:[")
-        for (i in samples.indices) {
+        for (i in 0 until n) {
             if (i > 0) sb.append(',')
-            val s = samples[i]
             sb.append('[')
-            appendFixed2(sb, s.xCss)
+            appendFixed2(sb, buf.xCss[i])
             sb.append(',')
-            appendFixed2(sb, s.yCss)
+            appendFixed2(sb, buf.yCss[i])
             sb.append(',')
-            appendFixed2(sb, s.rCss)
+            appendFixed2(sb, buf.rCss[i])
             sb.append(']')
         }
-        sb.append("]});return !!(r&&r.ok);})()")
+        sb.append("]});return r?(r.ok?'ok':(r.reason||'err')):'err';})()")
 
-        val safetyClear = Runnable { inkOverlay?.clearPendingStroke(strokeId) }
+        val safetyClear = Runnable { inkOverlay?.clearPendingStroke(strokeId, urgent = true) }
         postDelayed(safetyClear, 450L)
 
         wv.evaluateJavascript(sb.toString()) { raw ->
-            if (raw != "true") {
-                removeCallbacks(safetyClear)
-                inkOverlay?.clearPendingStroke(strokeId)
+            if (raw == "\"ok\"") {
+                wv.postVisualStateCallback(strokeId, object : WebView.VisualStateCallback() {
+                    override fun onComplete(requestId: Long) {
+                        removeCallbacks(safetyClear)
+                        inkOverlay?.clearPendingStroke(requestId, urgent = false)
+                    }
+                })
                 return@evaluateJavascript
             }
-            wv.postVisualStateCallback(strokeId, object : WebView.VisualStateCallback() {
-                override fun onComplete(requestId: Long) {
-                    removeCallbacks(safetyClear)
-                    inkOverlay?.clearPendingStroke(requestId)
-                }
-            })
+            removeCallbacks(safetyClear)
+            val fresh = metrics
+            if (raw == "\"stale_epoch\"" && retrySnapshot != null && capturedNav == navSeq &&
+                inkEnabledForPage && drawState.visible && fresh.epoch > 0
+            ) {
+                rebaseBufferToMetrics(retrySnapshot, fresh)
+                val freshStyle = NativeInkOverlayView.StrokeStyle(
+                    isHighlighter = style.isHighlighter,
+                    colorInt = style.colorInt,
+                    strokeWidthPx = if (style.isHighlighter) widthCss * 5.2f * fresh.k else widthCss * fresh.k
+                )
+                commitStrokeToWeb(strokeId, tool, colorId, freshStyle, widthCss, fresh, retrySnapshot, retried = true, capturedNav = capturedNav)
+                return@evaluateJavascript
+            }
+            inkOverlay?.clearPendingStroke(strokeId, urgent = true)
         }
     }
 
     private fun appendFixed2(sb: StringBuilder, v: Float) {
-        val scaled = Math.round(v * 100f)
-        if (scaled < 0) sb.append('-')
-        val absScaled = kotlin.math.abs(scaled)
-        sb.append(absScaled / 100)
-        val frac = absScaled % 100
-        if (frac != 0) {
+        if (!v.isFinite()) {
+            sb.append('0')
+            return
+        }
+        val scaled = Math.round(v.toDouble() * 100.0)
+        if (scaled < 0L) sb.append('-')
+        val absScaled = abs(scaled)
+        sb.append(absScaled / 100L)
+        val frac = absScaled % 100L
+        if (frac != 0L) {
             sb.append('.')
-            if (frac < 10) sb.append('0')
+            if (frac < 10L) sb.append('0')
             sb.append(frac)
         }
     }
@@ -892,12 +1187,26 @@ class InkHostLayout @JvmOverloads constructor(
     private fun cancelActivePen(discard: Boolean) {
         val mode = activePenMode ?: return
         if (mode == PenMode.PASS_TO_WEB) {
+            tmpPtrProps[0].clear()
+            tmpPtrProps[0].id = activePenPointerId.coerceAtLeast(0)
+            tmpPtrProps[0].toolType = activePenToolType
+            tmpPtrCoords[0].clear()
+            tmpPtrCoords[0].x = downStartX
+            tmpPtrCoords[0].y = downStartY
             val cancelEv = MotionEvent.obtain(
                 downStartTime,
                 SystemClock.uptimeMillis(),
                 MotionEvent.ACTION_CANCEL,
-                downStartX,
-                downStartY,
+                1,
+                tmpPtrProps,
+                tmpPtrCoords,
+                0,
+                0,
+                1f,
+                1f,
+                activePenDeviceId.coerceAtLeast(0),
+                0,
+                activePenSource,
                 0
             )
             super.dispatchTouchEvent(cancelEv)
@@ -916,13 +1225,15 @@ class InkHostLayout @JvmOverloads constructor(
 
     private fun resetActivePenVars() {
         cancelPendingHitTimeout()
+        removeCallbacks(eraseFlushRunnable)
+        eraseFlushScheduled = false
         pendingHitReqId++
         penDown = false
         activePenMode = null
         activePenDeviceId = -1
         activePenPointerId = -1
         nativeEraseStarted = false
-        activeSamples.clear()
+        activeBuf.clear()
         lastEraseCssX = Float.NaN
         lastEraseCssY = Float.NaN
         pendingEraseSegs.clear()
@@ -934,20 +1245,21 @@ class InkHostLayout @JvmOverloads constructor(
         pendingHitEvents.clear()
     }
 
-    private fun renderCurrentWet(predictedSample: InkGeometry.Sample?) {
-        val m = activeStrokeMetrics
-        val style = NativeInkOverlayView.StrokeStyle(
-            isHighlighter = activeStrokeTool == "highlighter",
-            colorInt = activeStrokeColorInt,
-            strokeWidthPx = if (activeStrokeTool == "highlighter") activeStrokeWidthCss * 5.2f * m.k else activeStrokeWidthCss * m.k
-        )
+    private fun renderCurrentWet(hasPred: Boolean, predX: Float, predY: Float, predR: Float) {
+        val n = activeBuf.size
+        if (n <= 0) return
         inkOverlay?.renderWet(
-            NativeInkOverlayView.WetFrame(
-                strokeId = activeStrokeId,
-                style = style,
-                samples = ArrayList(activeSamples),
-                predicted = predictedSample
-            )
+            strokeId = activeStrokeId,
+            style = activeStrokeStyle,
+            xPx = activeBuf.xPx,
+            yPx = activeBuf.yPx,
+            rPx = activeBuf.rPx,
+            count = n,
+            hasPred = hasPred,
+            predX = predX,
+            predY = predY,
+            predR = predR,
+            scaleK = activeStrokeMetrics.k
         )
     }
 
@@ -963,21 +1275,21 @@ class InkHostLayout @JvmOverloads constructor(
     private fun scheduleEraseFlush() {
         if (eraseFlushScheduled) return
         eraseFlushScheduled = true
-        postOnAnimation {
-            eraseFlushScheduled = false
-            flushEraseNow()
-        }
+        postOnAnimation(eraseFlushRunnable)
     }
 
     private fun flushEraseNow() {
-        if (pendingEraseSegs.isEmpty()) return
+        if (activePenMode != PenMode.ERASING || !nativeEraseStarted || pendingEraseSegs.isEmpty()) return
+        if (!rebaseActiveStrokeToMetrics(metrics)) {
+            cancelActivePen(discard = true)
+            return
+        }
         val batch = ArrayList(pendingEraseSegs)
         pendingEraseSegs.clear()
         flushEraseSegments(batch, activeStrokeMetrics)
     }
 
-    private fun flushEraseSegments(segs: List<FloatArray>, m: ViewportMetrics) {
-        if (segs.isEmpty()) return
+    private fun buildEraseArray(segs: List<FloatArray>): JSONArray {
         val arr = JSONArray()
         for (seg in segs) {
             val item = JSONArray()
@@ -987,9 +1299,25 @@ class InkHostLayout @JvmOverloads constructor(
             item.put(seg[3].toDouble())
             arr.put(item)
         }
+        return arr
+    }
+
+    private fun flushEraseSegments(segs: List<FloatArray>, m: ViewportMetrics) {
+        if (segs.isEmpty()) return
+        val arr = buildEraseArray(segs)
         val radiusCss = max(10f, 14f / m.vvScale)
         webView?.evaluateJavascript(
             "window.__matDraw && window.__matDraw.eraseNativeSegments($arr, $radiusCss);",
+            null
+        )
+    }
+
+    private fun flushEraseTap(segs: List<FloatArray>, m: ViewportMetrics) {
+        if (segs.isEmpty()) return
+        val arr = buildEraseArray(segs)
+        val radiusCss = max(10f, 14f / m.vvScale)
+        webView?.evaluateJavascript(
+            "window.__matDraw && window.__matDraw.eraseNativeTap && window.__matDraw.eraseNativeTap($arr, $radiusCss);",
             null
         )
     }
@@ -1021,7 +1349,6 @@ class InkHostLayout @JvmOverloads constructor(
         ev.recycle()
     }
 
-    // Exact coordinate math: q = p / k + V - R
     private fun pxToSvgX(xPx: Float, m: ViewportMetrics): Float = xPx / m.k + m.vvLeft - m.svgLeft
     private fun pxToSvgY(yPx: Float, m: ViewportMetrics): Float = yPx / m.k + m.vvTop - m.svgTop
     private fun svgToPxX(xCss: Float, m: ViewportMetrics): Float = (xCss + m.svgLeft - m.vvLeft) * m.k
@@ -1033,5 +1360,10 @@ class InkHostLayout @JvmOverloads constructor(
         } catch (_: Exception) {
             fallback
         }
+    }
+
+    companion object {
+        // Android MotionEvent.TOOL_TYPE_PALM (5)
+        private const val TOOL_TYPE_PALM = 5
     }
 }

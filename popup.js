@@ -13,8 +13,7 @@ const status = document.getElementById('status');
 let tabId = null;
 
 document.getElementById('opts').addEventListener('click', () => {
-  api.runtime.openOptionsPage();
-  window.close();
+  Promise.resolve(api.runtime.openOptionsPage()).catch(() => {}).finally(() => window.close());
 });
 
 function paint(st) {
@@ -49,10 +48,13 @@ const send = (msg) => api.tabs.sendMessage(tabId, msg);
     return;
   }
   paint(st);
-  rows.translate.addEventListener('click', async () => paint(await send({ type: 'setTranslate', on: !rows.translate.classList.contains('on') })));
+  const safeSend = async (msg) => {
+    try { paint(await send(msg)); } catch {}
+  };
+  rows.translate.addEventListener('click', () => safeSend({ type: 'setTranslate', on: !rows.translate.classList.contains('on') }));
   for (const b of themeBtns) {
-    b.addEventListener('click', async () => paint(await send({ type: 'setTheme', theme: b.dataset.theme })));
+    b.addEventListener('click', () => safeSend({ type: 'setTheme', theme: b.dataset.theme }));
   }
-  rows.draw.addEventListener('click', async () => paint(await send({ type: 'setDraw', on: !rows.draw.classList.contains('on') })));
+  rows.draw.addEventListener('click', () => safeSend({ type: 'setDraw', on: !rows.draw.classList.contains('on') }));
   setInterval(async () => { try { paint(await send({ type: 'state' })); } catch {} }, 1000);
 })();

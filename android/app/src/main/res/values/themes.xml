@@ -10,15 +10,31 @@
         <item name="colorControlHighlight">#26888888</item>
     </style>
 
-    <style name="ThemeOverlay.MathAcademy.Dialog.Dark" parent="ThemeOverlay.AppCompat.Dark">
-        <item name="android:windowBackground">@android:color/transparent</item>
+    <style name="Theme.MathAcademy.Dialog.Alert.Dark" parent="Theme.AppCompat.Dialog.Alert">
         <item name="colorPrimary">#38BDF8</item>
         <item name="colorAccent">#38BDF8</item>
         <item name="colorControlActivated">#38BDF8</item>
     </style>
 
-    <style name="ThemeOverlay.MathAcademy.Dialog.Light" parent="ThemeOverlay.AppCompat.Light">
+    <style name="Theme.MathAcademy.Dialog.Alert.Light" parent="Theme.AppCompat.Light.Dialog.Alert">
+        <item name="colorPrimary">#2563EB</item>
+        <item name="colorAccent">#2563EB</item>
+        <item name="colorControlActivated">#2563EB</item>
+    </style>
+
+    <style name="Theme.MathAcademy.Dialog.Sheet.Dark" parent="Theme.AppCompat.Dialog">
+        <item name="windowNoTitle">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimAmount">0.55</item>
+        <item name="colorPrimary">#38BDF8</item>
+        <item name="colorAccent">#38BDF8</item>
+        <item name="colorControlActivated">#38BDF8</item>
+    </style>
+
+    <style name="Theme.MathAcademy.Dialog.Sheet.Light" parent="Theme.AppCompat.Light.Dialog">
+        <item name="windowNoTitle">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimAmount">0.35</item>
         <item name="colorPrimary">#2563EB</item>
         <item name="colorAccent">#2563EB</item>
         <item name="colorControlActivated">#2563EB</item>

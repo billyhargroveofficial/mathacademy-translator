@@ -37,6 +37,16 @@
     },
     {
       "matches": [
+        "*://arxiv.org/*",
+        "*://*.arxiv.org/*"
+      ],
+      "js": [
+        "arxiv-cats.js"
+      ],
+      "run_at": "document_end"
+    },
+    {
+      "matches": [
         "*://mathacademy.com/*",
         "*://*.mathacademy.com/*",
         "*://arxiv.org/*",
@@ -58,16 +68,6 @@
         "draw.css"
       ],
       "run_at": "document_end"
-    },
-    {
-      "matches": [
-        "*://arxiv.org/*",
-        "*://*.arxiv.org/*"
-      ],
-      "js": [
-        "arxiv-cats.js"
-      ],
-      "run_at": "document_idle"
     }
   ],
   "action": {
@@ -94,7 +94,9 @@
       ],
       "matches": [
         "*://mathacademy.com/*",
-        "*://*.mathacademy.com/*"
+        "*://*.mathacademy.com/*",
+        "*://arxiv.org/*",
+        "*://*.arxiv.org/*"
       ]
     }
   ],

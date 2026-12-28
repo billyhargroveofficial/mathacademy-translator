@@ -111,7 +111,7 @@
       try { localStorage.setItem(ZOOM_KEY, String(clamped)); } catch {}
       clearTimeout(saveZoomTimer);
       saveZoomTimer = setTimeout(() => {
-        try { api?.storage?.local?.set({ [STORAGE_ZOOM_KEY]: clamped / 100 }); } catch {}
+        try { api?.storage?.local?.set({ [STORAGE_ZOOM_KEY]: clamped / 100 }, () => { void api?.runtime?.lastError; }); } catch {}
       }, 120);
     }
   }
@@ -120,10 +120,11 @@
   // Синхронизируем стартовое значение в chrome.storage.local для document_start фрейма
   try {
     api?.storage?.local?.get(STORAGE_ZOOM_KEY, (res) => {
+      if (api?.runtime?.lastError) return;
       if (res && typeof res[STORAGE_ZOOM_KEY] === 'number') {
         setZoom(Math.round(res[STORAGE_ZOOM_KEY] * 100), false);
       } else {
-        api?.storage?.local?.set({ [STORAGE_ZOOM_KEY]: zoomPct / 100 });
+        api?.storage?.local?.set({ [STORAGE_ZOOM_KEY]: zoomPct / 100 }, () => { void api?.runtime?.lastError; });
       }
     });
   } catch {}
@@ -144,29 +145,41 @@
   }, { passive: false });
 
   function clampPanelToViewport() {
-    if (!panel.style.left || panel.style.left === 'auto') return;
-    const r = panel.getBoundingClientRect();
-    const w = r.width || 440;
-    const h = r.height || 620;
-    const maxL = Math.max(12, window.innerWidth - w - 12);
-    const maxT = Math.max(12, window.innerHeight - Math.min(h, 140) - 12);
-    panel.style.left = `${Math.max(12, Math.min(maxL, r.left))}px`;
-    panel.style.top = `${Math.max(12, Math.min(maxT, r.top))}px`;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const curW = parseFloat(panel.style.width) || panel.offsetWidth || 440;
+    const curH = parseFloat(panel.style.height) || panel.offsetHeight || 620;
+    const w = Math.min(curW, Math.max(280, vw - 24));
+    const h = Math.min(curH, Math.max(260, vh - 24));
+    if (w !== curW) panel.style.width = `${w}px`;
+    if (h !== curH) panel.style.height = `${h}px`;
+    if (!panel.style.left || panel.style.left === 'auto') {
+      const safeRight = Math.max(12, Math.min(70, vw - w - 12));
+      panel.style.right = `${safeRight}px`;
+      return;
+    }
+    const curL = parseFloat(panel.style.left);
+    const curT = parseFloat(panel.style.top);
+    if (!Number.isFinite(curL) || !Number.isFinite(curT)) return;
+    const maxL = Math.max(12, vw - w - 12);
+    const maxT = Math.max(12, vh - h - 12);
+    panel.style.left = `${Math.max(12, Math.min(maxL, curL))}px`;
+    panel.style.top = `${Math.max(12, Math.min(maxT, curT))}px`;
   }
 
   function loadSavedRect() {
     try {
       const r = JSON.parse(localStorage.getItem(POS_KEY) || 'null');
       if (!r) return;
-      const w = (r.w >= 340 && r.w <= window.innerWidth - 20) ? r.w : 440;
-      const h = (r.h >= 360 && r.h <= window.innerHeight - 60) ? r.h : 620;
+      const w = (r.w >= 340 && r.w <= window.innerWidth - 20) ? r.w : Math.min(440, window.innerWidth - 24);
+      const h = (r.h >= 360 && r.h <= window.innerHeight - 60) ? r.h : Math.min(620, window.innerHeight - 24);
       panel.style.width = `${w}px`;
       panel.style.height = `${h}px`;
       if (typeof r.left === 'number' && typeof r.top === 'number') {
         panel.style.right = 'auto';
         panel.style.bottom = 'auto';
-        panel.style.left = `${Math.max(12, Math.min(window.innerWidth - w - 12, r.left))}px`;
-        panel.style.top = `${Math.max(12, Math.min(window.innerHeight - 120, r.top))}px`;
+        panel.style.left = `${Math.max(12, Math.min(Math.max(12, window.innerWidth - w - 12), r.left))}px`;
+        panel.style.top = `${Math.max(12, Math.min(Math.max(12, window.innerHeight - h - 12), r.top))}px`;
       }
     } catch {}
   }
@@ -198,12 +211,10 @@
 
   function setOpen(next) {
     open = !!next;
-    if (open) {
-      ensureFrame();
-      clampPanelToViewport();
-    }
+    if (open) ensureFrame();
     root.classList.toggle('mat-gem-hidden', !open);
     toggleBtn.classList.toggle('active', open);
+    if (open) clampPanelToViewport();
   }
 
   // ===== Захват скриншота последней активной задачи + рукописных записей draw.js =====
@@ -292,12 +303,16 @@
   }
 
   let shotBusy = false;
+  let flashTimer = 0;
   function flashShotState(cls, html, ms = 1300) {
+    clearTimeout(flashTimer);
+    flashTimer = 0;
     shotBtn.classList.remove('is-busy', 'is-ok', 'is-err');
     if (cls) shotBtn.classList.add(cls);
     shotBtn.innerHTML = html;
     if (ms > 0) {
-      setTimeout(() => {
+      flashTimer = setTimeout(() => {
+        flashTimer = 0;
         shotBtn.classList.remove('is-busy', 'is-ok', 'is-err');
         shotBtn.innerHTML = CAM_ICON;
       }, ms);
@@ -307,9 +322,13 @@
   async function captureAndAttachTask(fullScreen = false) {
     if (shotBusy) return;
     shotBusy = true;
+    clearTimeout(flashTimer);
+    flashTimer = 0;
     if (!open) setOpen(true);
     ensureFrame();
+    shotBtn.classList.remove('is-ok', 'is-err');
     shotBtn.classList.add('is-busy');
+    shotBtn.innerHTML = CAM_ICON;
 
     // Скрываем плавающие виджеты на 1 кадр, ОСТАВЛЯЯ #mat-draw-svg видимым!
     const hideEls = ['#mat-gem-ui', '#mat-draw-ui', '#mat-calc-ui', '#mat-cheat-ui', '#mat-badge']
@@ -323,11 +342,17 @@
       hideEls.forEach((el) => { el.style.visibility = 'hidden'; });
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       captureRes = await new Promise((resolve) => {
-        api.runtime.sendMessage({ type: 'captureTab' }, (res) => {
-          if (api.runtime.lastError) resolve({ ok: false, error: api.runtime.lastError.message });
-          else resolve(res || { ok: false, error: 'Пустой ответ captureTab' });
-        });
+        try {
+          api.runtime.sendMessage({ type: 'captureTab' }, (res) => {
+            if (api.runtime?.lastError) resolve({ ok: false, error: api.runtime.lastError.message });
+            else resolve(res || { ok: false, error: 'Пустой ответ captureTab' });
+          });
+        } catch (err) {
+          resolve({ ok: false, error: String(err?.message || err) });
+        }
       });
+    } catch (err) {
+      captureRes = { ok: false, error: String(err?.message || err) };
     } finally {
       hideEls.forEach((el, i) => { el.style.visibility = prevVis[i]; });
     }
@@ -408,7 +433,7 @@
 
   // Перетаскивание окна за шапку (строго исключаем кнопки и крутилку масштаба!)
   head.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('button, input, label, .mgem-zoom')) return;
+    if (e.button !== 0 || e.target.closest('button, input, label, .mgem-zoom')) return;
     e.preventDefault();
     const r = panel.getBoundingClientRect();
     panel.style.right = 'auto';
@@ -427,15 +452,20 @@
       panel.classList.remove('mgem-dragging');
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('blur', onUp);
       saveRect();
     };
     window.addEventListener('pointermove', onMove, { passive: true });
-    window.addEventListener('pointerup', onUp, { once: true });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    window.addEventListener('blur', onUp);
   });
 
   // Изменение размера за верхний-левый и нижний-правый уголки
   for (const handle of panel.querySelectorAll('.mgem-resize')) {
     handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
       const dir = handle.dataset.dir;
@@ -466,10 +496,14 @@
         panel.classList.remove('mgem-dragging');
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        window.removeEventListener('blur', onUp);
         saveRect();
       };
       window.addEventListener('pointermove', onMove, { passive: true });
-      window.addEventListener('pointerup', onUp, { once: true });
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+      window.addEventListener('blur', onUp);
     });
   }
 

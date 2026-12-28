@@ -35,6 +35,7 @@
   applyZoom(DEFAULT_ZOOM);
   try {
     api?.storage?.local?.get(STORAGE_KEY, (res) => {
+      if (api?.runtime?.lastError) return;
       if (res && res[STORAGE_KEY] != null) applyZoom(res[STORAGE_KEY]);
     });
     api?.storage?.onChanged?.addListener((changes, area) => {
@@ -54,15 +55,26 @@
 
   function countPreviews() {
     return document.querySelectorAll(
-      'uploader-file-preview, [data-test-id*="file-preview"], [data-test-id*="upload"], .file-preview, img[src^="blob:"]'
+      'uploader-file-preview, [data-test-id*="file-preview"], .file-preview, img[src^="blob:"], img[src^="data:image/"]'
     ).length;
+  }
+
+  async function waitForPreview(before, tries = 3, stepMs = 220) {
+    for (let i = 0; i < tries; i++) {
+      await new Promise((r) => setTimeout(r, stepMs));
+      if (countPreviews() > before) return true;
+    }
+    return false;
   }
 
   async function attachImage(buffer, mime, filename) {
     const blob = new Blob([buffer], { type: mime || 'image/png' });
-    const file = new File([blob], filename || 'mathacademy-task.png', { type: blob.type });
-    const dt = new DataTransfer();
-    dt.items.add(file);
+    const name = filename || 'mathacademy-task.png';
+    const makeDt = () => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([blob], name, { type: blob.type }));
+      return dt;
+    };
 
     const before = countPreviews();
     const editor = findEditor();
@@ -74,17 +86,18 @@
         const pasteEvt = new ClipboardEvent('paste', {
           bubbles: true,
           cancelable: true,
-          clipboardData: dt,
+          clipboardData: makeDt(),
         });
         editor.dispatchEvent(pasteEvt);
-        await new Promise((r) => setTimeout(r, 220));
-        if (countPreviews() > before) return { ok: true, method: 'paste' };
+        if (await waitForPreview(before, 3, 220)) return { ok: true, method: 'paste' };
       } catch {}
     }
 
     // 2. Fallback 1: DragEvent('drop') на область ввода
     const dropTarget = document.querySelector('input-area-v2, .input-area-container, rich-textarea') || editor || document.body;
     if (dropTarget) {
+      const dt = makeDt();
+      let attached = false;
       try {
         for (const type of ['dragenter', 'dragover', 'drop']) {
           const ev = new DragEvent(type, {
@@ -94,25 +107,31 @@
           });
           dropTarget.dispatchEvent(ev);
         }
-        await new Promise((r) => setTimeout(r, 240));
-        if (countPreviews() > before) return { ok: true, method: 'drop' };
-      } catch {}
+        if (await waitForPreview(before, 3, 220)) {
+          attached = true;
+          return { ok: true, method: 'drop' };
+        }
+      } catch {} finally {
+        if (!attached) {
+          try {
+            dropTarget.dispatchEvent(new DragEvent('dragleave', { bubbles: true, cancelable: true, dataTransfer: dt }));
+          } catch {}
+        }
+      }
     }
 
     // 3. Fallback 2: скрытый input[type="file"]
     const fileInput = document.querySelector('input[type="file"]');
     if (fileInput) {
       try {
-        fileInput.files = dt.files;
+        fileInput.files = makeDt().files;
         fileInput.dispatchEvent(new Event('input', { bubbles: true }));
         fileInput.dispatchEvent(new Event('change', { bubbles: true }));
-        await new Promise((r) => setTimeout(r, 240));
-        if (countPreviews() > before) return { ok: true, method: 'file-input' };
+        if (await waitForPreview(before, 3, 220)) return { ok: true, method: 'file-input' };
       } catch {}
     }
 
-    // Даже если селектор превью изменился — если paste не упал и редактор найден, считаем попытку выполненной
-    return { ok: !!editor, method: editor ? 'paste-unverified' : 'no-editor' };
+    return { ok: false, method: editor ? 'paste-unverified' : 'no-editor' };
   }
 
   window.addEventListener('message', async (e) => {

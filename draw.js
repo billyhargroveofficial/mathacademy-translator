@@ -76,7 +76,7 @@
   let liveRaf = 0;
   let metricsRaf = 0;
   let currentPathKey = location.pathname;
-  let documentEpoch = 1;
+  let documentEpoch = ((Date.now() & 0x7ffff) << 8);
   let committedNativeIds = new Set();
   const isAndroidNativeInk = () => !!window.__matAndroidInk;
 
@@ -289,12 +289,15 @@
     barPos = { x: e.clientX - dragBar.uiL - dragBar.dx, y: e.clientY - dragBar.uiT - dragBar.dy };
     applyBarPos();
   });
-  grip.addEventListener('pointerup', (e) => {
+  const endDragBar = (e) => {
     if (!dragBar) return;
     e.stopPropagation();
     dragBar = null;
     try { localStorage.setItem(POS_KEY, JSON.stringify(barPos)); } catch {}
-  });
+  };
+  grip.addEventListener('pointerup', endDragBar);
+  grip.addEventListener('pointercancel', endDragBar);
+  grip.addEventListener('lostpointercapture', endDragBar);
 
   // Нативный position:fixed работает в обеих темах — JS-костылей на скролле больше не нужно!
   function syncDarkFixedFallback() {}
@@ -360,14 +363,17 @@
   let lastMetricsPushAt = 0;
 
   function pushMetricsNow() {
-    metricsRaf = 0;
+    if (metricsRaf) {
+      cancelAnimationFrame(metricsRaf);
+      metricsRaf = 0;
+    }
     lastMetricsPushAt = performance.now();
     try {
       window.MatNative?.onViewportMetrics?.(JSON.stringify(getViewportMetrics()));
     } catch {}
   }
 
-  function scheduleMetricsPush(immediate = false) {
+  function scheduleMetricsPush(immediate = true) {
     if (!isAndroidNativeInk()) return;
     if (immediate) {
       clearTimeout(metricsTimer);
@@ -376,14 +382,14 @@
       return;
     }
     const elapsed = performance.now() - lastMetricsPushAt;
-    if (elapsed >= 120 && !metricsRaf) {
+    if (elapsed >= 32 && !metricsRaf) {
       metricsRaf = requestAnimationFrame(pushMetricsNow);
     }
     clearTimeout(metricsTimer);
     metricsTimer = setTimeout(() => {
       metricsTimer = 0;
       if (!metricsRaf) metricsRaf = requestAnimationFrame(pushMetricsNow);
-    }, 130);
+    }, 40);
   }
 
   function syncBarUI() {
@@ -696,13 +702,16 @@
     eraseSnapshot = null;
     eraseChanged = false;
     lastErasePt = null;
+    nativeEraseSnapshot = null;
+    nativeEraseChanged = false;
     strokes = [];
     undoStack = [];
     redoStack = [];
     purgeLegacyStrokeStorage();
     rebuildAllSVG();
     pushDrawStateToNative();
-    scheduleMetricsPush();
+    if (isAndroidNativeInk() && svgEl.isConnected) pushMetricsNow();
+    scheduleMetricsPush(true);
   }
 
   function cloneState() {
@@ -1240,11 +1249,11 @@
 
     if (typing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat) return;
 
-    if (e.code === 'KeyV') { e.preventDefault(); setTool('cursor'); }
+    if (e.code === 'KeyV' && !isAndroidNativeInk()) { e.preventDefault(); setTool('cursor'); }
     else if (e.code === 'KeyB') { e.preventDefault(); setTool('pen'); }
     else if (e.code === 'KeyH') { e.preventDefault(); setTool('highlighter'); }
     else if (e.code === 'KeyE') { e.preventDefault(); setTool('eraser'); }
-    else if (e.code === 'Escape' && tool !== 'cursor') { e.preventDefault(); setTool('cursor'); }
+    else if (e.code === 'Escape' && !isAndroidNativeInk() && tool !== 'cursor') { e.preventDefault(); setTool('cursor'); }
   }, true);
 
   // При обычном скролле в светлой теме / с Dark Reader не трогаем вообще ничего (0 px джиттера)!
@@ -1258,6 +1267,8 @@
   }, { passive: true });
 
   addEventListener('scrollend', () => scheduleMetricsPush(true), { passive: true });
+  addEventListener('touchend', () => scheduleMetricsPush(true), { passive: true });
+  addEventListener('touchcancel', () => scheduleMetricsPush(true), { passive: true });
 
   addEventListener('resize', () => {
     applyBarPos();
@@ -1314,10 +1325,12 @@
   });
 
   addEventListener('popstate', checkRoute);
-  addEventListener('pageshow', () => {
+  addEventListener('pageshow', (e) => {
     if (isAndroidNativeInk()) {
+      if (e && e.persisted) documentEpoch++;
       syncBarUI();
-      scheduleMetricsPush();
+      if (svgEl.isConnected) pushMetricsNow();
+      scheduleMetricsPush(true);
     }
   });
 
@@ -1326,8 +1339,10 @@
     if (!payload || !Array.isArray(payload.points) || !payload.points.length) {
       return { ok: false, reason: 'empty' };
     }
-    if (payload.epoch != null && payload.epoch !== documentEpoch) {
-      scheduleMetricsPush();
+    if (documentEpoch <= 0 || payload.epoch == null || payload.epoch !== documentEpoch) {
+      if (svgEl.isConnected) pushMetricsNow();
+      scheduleMetricsPush(true);
+      return { ok: false, reason: 'stale_epoch' };
     }
     const extId = payload.id != null ? String(payload.id) : null;
     if (extId && committedNativeIds.has(extId)) {
@@ -1352,7 +1367,16 @@
       bbox: computeBBox(pts, pad),
       el: null,
     };
-    pushUndo(cloneState());
+    if (nativeEraseSnapshot !== null) {
+      pushUndo(nativeEraseSnapshot.map((x) => ({
+        id: x.id, tool: x.tool, colorId: x.colorId, width: x.width, bbox: x.bbox, points: x.points, el: null,
+      })));
+      nativeEraseSnapshot.push({
+        id: s.id, tool: s.tool, colorId: s.colorId, width: s.width, bbox: s.bbox, points: s.points, el: null,
+      });
+    } else {
+      pushUndo(cloneState());
+    }
     strokes.push(s);
     createStrokeElement(s);
     if (extId) committedNativeIds.add(extId);
@@ -1392,8 +1416,34 @@
     nativeEraseChanged = false;
   }
 
+  function eraseNativeTap(segs, radiusCss = 12) {
+    if (!Array.isArray(segs) || !segs.length) return false;
+    const snap = nativeEraseSnapshot === null ? cloneState() : null;
+    const prevFlag = eraseChanged;
+    eraseChanged = false;
+    for (let i = 0; i < segs.length; i++) {
+      const seg = segs[i];
+      if (!Array.isArray(seg) || seg.length < 4) continue;
+      eraseAlong({ x: seg[0], y: seg[1] }, { x: seg[2], y: seg[3] }, radiusCss);
+    }
+    const didChange = eraseChanged;
+    eraseChanged = prevFlag;
+    if (didChange) {
+      if (nativeEraseSnapshot !== null) {
+        nativeEraseChanged = true;
+      } else {
+        pushUndo(snap);
+        pushDrawStateToNative();
+      }
+    }
+    return didChange;
+  }
+
   // Hit-test интерактивных элементов для нативного стилуса Android
   window.__matHitTest = (u, v) => {
+    if (isAndroidNativeInk() && performance.now() - lastMetricsPushAt > 25) {
+      pushMetricsNow();
+    }
     const vv = window.visualViewport;
     const vw = vv ? vv.width : (window.innerWidth || 1);
     const vh = vv ? vv.height : (window.innerHeight || 1);
@@ -1404,7 +1454,7 @@
     const stack = document.elementsFromPoint(clientX, clientY);
     for (let i = 0; i < stack.length; i++) {
       const el = stack[i];
-      if (!el || el === document.documentElement || el === document.body) return false;
+      if (!el || el === document.documentElement || el === document.body) break;
       if (el === hitLayer || el === svgEl || svgEl.contains(el)) continue;
       if (el === uiLayer) continue;
       if (el.closest?.('#mat-draw-bar')) return true;
@@ -1426,9 +1476,9 @@
         const r = el.getBoundingClientRect();
         if (r.width <= 680 && r.height <= 200) return true;
       }
-      return false;
+      break;
     }
-    return false;
+    return isInsideAnswerInputBox(null, clientX, clientY);
   };
 
   window.__matDraw = {
@@ -1447,12 +1497,14 @@
     pushMetrics: scheduleMetricsPush,
     syncNative: () => {
       syncBarUI();
-      scheduleMetricsPush();
+      if (isAndroidNativeInk() && svgEl.isConnected) pushMetricsNow();
+      scheduleMetricsPush(true);
     },
     commitNativeStroke,
     beginNativeErase,
     eraseNativeSegments,
     endNativeErase,
+    eraseNativeTap,
     getState: () => ({
       visible,
       tool,
@@ -1476,7 +1528,8 @@
     applyBarPos();
     syncDarkFixedFallback();
     loadStrokesForCurrentPath();
-    scheduleMetricsPush();
+    if (isAndroidNativeInk() && svgEl.isConnected) pushMetricsNow();
+    scheduleMetricsPush(true);
   }
   if (document.body) mount();
   else document.addEventListener('DOMContentLoaded', mount, { once: true });

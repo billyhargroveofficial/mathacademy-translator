@@ -58,7 +58,7 @@
     let x = 0.99999999999980993;
     for (let i = 0; i < p.length; i++) x += p[i] / (z + i + 1);
     const t = z + p.length - 0.5;
-    return Math.sqrt(2 * Math.PI) * Math.pow(t, z + 0.5) * Math.exp(-t) * x;
+    return Math.sqrt(2 * Math.PI) * Math.exp((z + 0.5) * Math.log(t) - t) * x;
   }
 
   function factorial(n) {
@@ -82,23 +82,32 @@
 
   function lcm(a, b) {
     const g = gcd(a, b);
-    return g ? Math.abs(Math.round(a) * Math.round(b)) / g : 0;
+    if (!Number.isFinite(g)) return NaN;
+    return g ? (Math.abs(Math.round(a)) / g) * Math.abs(Math.round(b)) : 0;
   }
 
   function nCr(n, r) {
     n = Math.round(n); r = Math.round(r);
+    if (!Number.isFinite(n) || !Number.isFinite(r)) return NaN;
     if (r < 0 || n < 0 || r > n) return 0;
     r = Math.min(r, n - r);
     let res = 1;
-    for (let i = 1; i <= r; i++) res = (res * (n - r + i)) / i;
+    for (let i = 1; i <= r; i++) {
+      res = (res * (n - r + i)) / i;
+      if (!Number.isFinite(res)) return Infinity;
+    }
     return Math.round(res);
   }
 
   function nPr(n, r) {
     n = Math.round(n); r = Math.round(r);
+    if (!Number.isFinite(n) || !Number.isFinite(r)) return NaN;
     if (r < 0 || n < 0 || r > n) return 0;
     let res = 1;
-    for (let i = 0; i < r; i++) res *= (n - i);
+    for (let i = 0; i < r; i++) {
+      res *= (n - i);
+      if (!Number.isFinite(res)) return Infinity;
+    }
     return res;
   }
 
@@ -113,8 +122,7 @@
       .replace(/τ/gi, 'tau')
       .replace(/φ/gi, 'phi')
       .replace(/∞/g, 'inf')
-      .replace(/√\s*\(/g, 'sqrt(')
-      .replace(/√([0-9.]+)/g, 'sqrt($1)')
+      .replace(/√/g, ' sqrt ')
       .replace(/²/g, '^2')
       .replace(/³/g, '^3');
 
@@ -124,7 +132,7 @@
       const ch = s[i];
       if (/\s/.test(ch)) { i++; continue; }
 
-      // Числа (вкл. научную запись 1.5e-3)
+      // Числа (научная запись только по заглавной E: 1.5E-3, чтобы 2e+1 оставалось 2·e + 1)
       if (/[0-9.]/.test(ch)) {
         let start = i;
         let hasDot = ch === '.';
@@ -133,11 +141,11 @@
           if (s[i] === '.') hasDot = true;
           i++;
         }
-        // Экспоненциальная запись 1e-5 / 2.5E+3 (не путать с 2e = 2*e!)
-        if (i < s.length && (s[i] === 'e' || s[i] === 'E')) {
+        if (i < s.length && (s[i] === 'E' || (s[i] === 'e' && s[i + 1] >= '0' && s[i + 1] <= '9'))) {
+          const isUpperE = s[i] === 'E';
           const next = s[i + 1];
           const next2 = s[i + 2];
-          if ((next >= '0' && next <= '9') || ((next === '+' || next === '-') && next2 >= '0' && next2 <= '9')) {
+          if ((next >= '0' && next <= '9') || (isUpperE && (next === '+' || next === '-') && next2 >= '0' && next2 <= '9')) {
             i++;
             if (s[i] === '+' || s[i] === '-') i++;
             while (i < s.length && s[i] >= '0' && s[i] <= '9') i++;
@@ -207,7 +215,7 @@
           || cur.t === 'id'
           || (cur.t === 'op' && cur.v === '(')
         );
-        if (prevEndsVal && curStartsVal) {
+        if (prevEndsVal && curStartsVal && !(prev.t === 'num' && cur.t === 'num')) {
           out.push({ t: 'op', v: '*' });
         }
       }
@@ -229,13 +237,14 @@
   function getFuncs(deg) {
     const toRad = (x) => (deg ? (x * Math.PI) / 180 : x);
     const fromRad = (x) => (deg ? (x * 180) / Math.PI : x);
+    const snapTrig = (v) => (Math.abs(v) < 1e-15 ? 0 : v);
     return {
-      sin: (x) => Math.sin(toRad(x)),
-      cos: (x) => Math.cos(toRad(x)),
-      tan: (x) => Math.tan(toRad(x)),
-      tg: (x) => Math.tan(toRad(x)),
-      cot: (x) => 1 / Math.tan(toRad(x)),
-      ctg: (x) => 1 / Math.tan(toRad(x)),
+      sin: (x) => snapTrig(Math.sin(toRad(x))),
+      cos: (x) => snapTrig(Math.cos(toRad(x))),
+      tan: (x) => snapTrig(Math.tan(toRad(x))),
+      tg: (x) => snapTrig(Math.tan(toRad(x))),
+      cot: (x) => snapTrig(1 / Math.tan(toRad(x))),
+      ctg: (x) => snapTrig(1 / Math.tan(toRad(x))),
       sec: (x) => 1 / Math.cos(toRad(x)),
       csc: (x) => 1 / Math.sin(toRad(x)),
       asin: (x) => fromRad(Math.asin(x)),
@@ -403,7 +412,7 @@
             if (!args.length) throw new Error('Нужен аргумент');
             return funcs[name](...args);
           }
-          // Поддержка короткой записи без скобок: sin pi/6, sqrt 2, ln e
+          // Поддержка короткой записи без скобок: sin pi, sqrt 2, ln e (sin 30 * 2 = (sin 30) * 2)
           const arg = parseUnary();
           return funcs[name](arg);
         }
@@ -421,7 +430,7 @@
   }
 
   function cleanZero(n) {
-    return Math.abs(n) < 1e-12 ? 0 : n;
+    return n === 0 ? 0 : n;
   }
 
   function formatNumber(n) {
@@ -429,7 +438,7 @@
     n = cleanZero(n);
     if (n === 0) return '0';
     const abs = Math.abs(n);
-    if (abs >= 1e12 || abs < 1e-7) {
+    if (abs >= 1e12 || abs < 1e-6) {
       return n.toExponential(8).replace(/\.?0+e/, 'e').replace('e+', ' × 10^').replace('e', ' × 10^');
     }
     // Убираем погрешность float (0.1 + 0.2 -> 0.3, 12 значащих цифр)
@@ -641,6 +650,8 @@
     if (!isAndroidApp() || document.activeElement === input) {
       input.focus();
       try { input.setSelectionRange(caret, caret); } catch {}
+    } else if (caret === input.value.length) {
+      input.scrollLeft = input.scrollWidth;
     }
     evaluateAndRender();
   }
@@ -725,10 +736,15 @@
       rs.className = 'mcalc-hres';
       rs.textContent = `= ${item.text}`;
       rs.title = 'Вставить значение';
-      rs.addEventListener('click', () => insertText(item.text));
+      rs.addEventListener('click', () => insertText(wrapInsertValue(item.text)));
       row.append(ex, rs);
       histEl.append(row);
     }
+    if (isOpen) applyPos();
+  }
+
+  function wrapInsertValue(txt) {
+    return /[×^]/.test(txt) ? `(${txt})` : txt;
   }
 
   function evaluateAndRender() {
@@ -784,12 +800,13 @@
     if (history.length > 8) history = history.slice(0, 8);
     try { localStorage.setItem(HIST_KEY, JSON.stringify(history)); } catch {}
     renderHistory();
-    input.value = currentResultText;
+    input.value = wrapInsertValue(currentResultText);
     savedCaret = input.value.length;
     if (!isAndroidApp() || document.activeElement === input) {
       try { input.setSelectionRange(input.value.length, input.value.length); } catch {}
     }
     evaluateAndRender();
+    applyPos();
   }
 
   async function copyValue(el, text) {
@@ -813,9 +830,10 @@
       ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none;';
       document.body.append(ta);
       ta.select();
-      try { document.execCommand('copy'); } catch {}
+      try { if (document.execCommand('copy')) copied = true; } catch {}
       ta.remove();
     }
+    if (!copied) return;
     const prev = el.textContent;
     el.textContent = 'Скопировано';
     setTimeout(() => { if (el.textContent === 'Скопировано') el.textContent = prev; }, 900);
@@ -848,17 +866,33 @@
     }
   });
 
+  function getViewportDims() {
+    const cw = document.documentElement.clientWidth || window.innerWidth || 1200;
+    const ch = document.documentElement.clientHeight || window.innerHeight || 800;
+    const vv = window.visualViewport;
+    if (vv && vv.scale <= 1.05) {
+      return { vw: Math.min(cw, vv.width || cw), vh: Math.min(ch, vv.height || ch) };
+    }
+    return { vw: cw, vh: ch };
+  }
+
   function applyPos() {
     if (!pos) return;
-    const vw = document.documentElement.clientWidth || window.innerWidth || 1200;
-    const vh = document.documentElement.clientHeight || window.innerHeight || 800;
+    panel.style.maxHeight = '';
+    const { vw, vh } = getViewportDims();
     const w = panel.offsetWidth || 316;
     const h = panel.offsetHeight || 280;
     const x = Math.max(8, Math.min(vw - w - 8, pos.x));
-    const y = Math.max(8, Math.min(vh - h - 8, pos.y));
+    const bottomRes = x < 110
+      ? (document.documentElement.classList.contains('mat-keypad-open') ? 46 : 56)
+      : 8;
+    const maxAvailH = Math.max(120, vh - bottomRes - 8);
+    const maxY = Math.max(8, vh - Math.min(h, maxAvailH) - bottomRes);
+    const y = Math.max(8, Math.min(maxY, pos.y));
     panel.style.left = `${x}px`;
     panel.style.top = `${y}px`;
     panel.style.bottom = 'auto';
+    panel.style.maxHeight = `${Math.max(120, Math.min(vh - y - bottomRes, maxAvailH))}px`;
   }
 
   let drag = null;
@@ -876,12 +910,15 @@
     pos = { x: e.clientX - drag.dx, y: e.clientY - drag.dy };
     applyPos();
   });
-  head.addEventListener('pointerup', (e) => {
+  const endDrag = (e) => {
     if (!drag) return;
     e.stopPropagation();
     drag = null;
     try { localStorage.setItem(POS_KEY, JSON.stringify(pos)); } catch {}
-  });
+  };
+  head.addEventListener('pointerup', endDrag);
+  head.addEventListener('pointercancel', endDrag);
+  head.addEventListener('lostpointercapture', endDrag);
 
   function setOpen(next) {
     isOpen = !!next;
@@ -941,8 +978,14 @@
   addEventListener('resize', applyPos, { passive: true });
   window.visualViewport?.addEventListener('resize', applyPos, { passive: true });
 
+  let lastKeypadOpen = document.documentElement.classList.contains('mat-keypad-open');
   function syncTheme() {
     ui.dataset.theme = isDarkTheme() ? 'dark' : 'light';
+    const kp = document.documentElement.classList.contains('mat-keypad-open');
+    if (kp !== lastKeypadOpen) {
+      lastKeypadOpen = kp;
+      if (isOpen) applyPos();
+    }
   }
   new MutationObserver(syncTheme).observe(document.documentElement, {
     attributes: true,

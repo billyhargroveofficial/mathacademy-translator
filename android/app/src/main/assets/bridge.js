@@ -3,10 +3,24 @@
   if (window.__matBridge) return;
   window.__matBridge = true;
   window.__matAndroidInk = true;
-  if (document.documentElement) {
-    document.documentElement.classList.add('mat-android');
+
+  // Ensure html.mat-android is ALWAYS applied even if document_start runs before <html>
+  function markAndroidRoot() {
+    if (document.documentElement) {
+      document.documentElement.classList.add('mat-android');
+      return true;
+    }
+    return false;
+  }
+  if (!markAndroidRoot()) {
+    const rmo = new MutationObserver(() => {
+      if (markAndroidRoot()) rmo.disconnect();
+    });
+    rmo.observe(document, { childList: true, subtree: true });
   }
 
+  // Per-document epoch prevents cross-navigation response ID collisions
+  const bridgeEpoch = Math.random().toString(36).slice(2, 10);
   let nextId = 1;
   const inflight = new Map();
   const listeners = [];
@@ -15,6 +29,7 @@
     const cb = inflight.get(id);
     if (!cb) return;
     inflight.delete(id);
+    clearTimeout(cb.ttl);
     cb.resolve(obj);
   };
 
@@ -22,6 +37,7 @@
     const cb = inflight.get(id);
     if (!cb) return;
     inflight.delete(id);
+    clearTimeout(cb.ttl);
     try {
       cb.resolve(JSON.parse(jsonStr));
     } catch (e) {
@@ -44,6 +60,13 @@
     return JSON.stringify(reply || {});
   };
 
+  window.__matDomReady = document.readyState !== 'loading';
+  if (!window.__matDomReady) {
+    document.addEventListener('DOMContentLoaded', () => {
+      window.__matDomReady = true;
+    }, { once: true });
+  }
+
   let lastStateStr = '';
   let stateRaf = 0;
   function pushStateNow() {
@@ -60,12 +83,22 @@
       try { window.MatNative.onState(s); } catch {}
     }
   }
-  function pushState() {
+  function pushState(force = false) {
+    if (force) lastStateStr = '';
     if (stateRaf) return;
     stateRaf = requestAnimationFrame(pushStateNow);
   }
   window.__matPushState = pushState;
-  window.addEventListener('pageshow', pushState, { passive: true });
+  window.addEventListener('pageshow', (e) => {
+    if (e && e.persisted) {
+      activeMqField = null;
+      activePlainInput = null;
+      notifyNativeMathFocus(false, false, false);
+      pushState(true);
+    } else {
+      pushState(false);
+    }
+  }, { passive: true });
 
   // Zero-I/O RAM-only cache lookup (<0.2 ms) for instant shimmer-free SPA updates
   window.__matCacheGetMem = (sources) => {
@@ -77,19 +110,31 @@
     }
   };
 
+  // Deduplicated <meta name="viewport"> scaling that waits for <head> so site <meta> cannot shadow it
   let scaleReleaseTimer = 0;
-  window.__matSetPageScale = (scalePercent, webViewDpWidth) => {
+  let pendingScaleArgs = null;
+  function applyScaleToHead(scalePercent, webViewDpWidth) {
+    const head = document.head;
+    if (!head) {
+      pendingScaleArgs = [scalePercent, webViewDpWidth];
+      return;
+    }
+    pendingScaleArgs = null;
     const pct = Math.max(55, Math.min(140, Math.round(Number(scalePercent) || 95)));
     const s = Math.round(pct) / 100;
     const dpW = Math.max(360, Number(webViewDpWidth) || window.screen.width || 1280);
     const vw = Math.max(640, Math.round(dpW / s));
-    const head = document.head || document.documentElement;
-    if (!head) return;
 
-    let meta = document.querySelector('meta[name="viewport"]');
+    const metas = Array.from(document.querySelectorAll('meta[name="viewport"]'));
+    let meta = metas.pop() || null;
+    for (const dup of metas) {
+      try { dup.remove(); } catch {}
+    }
     if (!meta) {
       meta = document.createElement('meta');
       meta.name = 'viewport';
+    }
+    if (meta.parentNode !== head || meta !== head.lastElementChild) {
       head.appendChild(meta);
     }
 
@@ -107,26 +152,46 @@
         `width=${vw}, initial-scale=${sStr}, minimum-scale=0.35, maximum-scale=4.0, user-scalable=yes`
       );
       if (window.__matDraw && window.__matDraw.pushMetrics) {
-        window.__matDraw.pushMetrics();
+        window.__matDraw.pushMetrics(true);
       }
     }, 90);
+  }
+
+  window.__matSetPageScale = (scalePercent, webViewDpWidth) => {
+    if (!document.head) {
+      pendingScaleArgs = [scalePercent, webViewDpWidth];
+      return;
+    }
+    applyScaleToHead(scalePercent, webViewDpWidth);
   };
+  document.addEventListener('DOMContentLoaded', () => {
+    if (pendingScaleArgs) applyScaleToHead(pendingScaleArgs[0], pendingScaleArgs[1]);
+  }, { once: true });
 
   const runtime = {
     sendMessage(msg) {
+      // One-shot bootstrap settings (never stale across BFCache or Settings changes)
       if (msg && msg.type === 'settings' && window.__matInitSettings) {
-        return Promise.resolve(window.__matInitSettings);
+        const s = window.__matInitSettings;
+        delete window.__matInitSettings;
+        return Promise.resolve(s);
       }
       return new Promise((resolve, reject) => {
         if (!window.MatNative) {
           reject(new Error('MatNative bridge unavailable'));
           return;
         }
-        const id = nextId++;
-        inflight.set(id, { resolve, reject });
+        const id = `${bridgeEpoch}:${nextId++}`;
+        const ttl = setTimeout(() => {
+          if (inflight.delete(id)) {
+            reject(new Error('MatNative request timeout'));
+          }
+        }, 100000);
+        inflight.set(id, { resolve, reject, ttl });
         try {
           window.MatNative.postMessage(id, JSON.stringify(msg || {}));
         } catch (e) {
+          clearTimeout(ttl);
           inflight.delete(id);
           reject(e);
         }
@@ -149,9 +214,12 @@
 
   // === Native Android MathQuill Keypad & Tab/Cursor Bridge ===
   let mqUseSystemIme = false;
+  let togglingIme = false;
   let activeMqField = null;
   let activePlainInput = null;
   let blurNotifyTimer = 0;
+  let ancestorVisMo = null;
+  let visCheckRaf = 0;
 
   function isIgnoredInput(el) {
     if (!el || !el.closest) return true;
@@ -203,7 +271,7 @@
     }
   }
 
-  // Intercept programmatic focus() (MathAcademy auto-focusing new question boxes before MutationObserver runs)
+  // Intercept programmatic focus() so auto-focused MathQuill fields never flash soft IME
   try {
     const origFocus = HTMLElement.prototype.focus;
     if (origFocus && !origFocus.__matWrapped) {
@@ -246,13 +314,46 @@
     }
   }
 
-  function notifyNativeMathFocus(focused, isMq) {
+  function detachAncestorObserver() {
+    if (ancestorVisMo) {
+      ancestorVisMo.disconnect();
+      ancestorVisMo = null;
+    }
+    if (visCheckRaf) {
+      cancelAnimationFrame(visCheckRaf);
+      visCheckRaf = 0;
+    }
+  }
+
+  function attachAncestorObserver(targetEl) {
+    detachAncestorObserver();
+    if (!targetEl || !targetEl.isConnected) return;
+    ancestorVisMo = new MutationObserver(() => {
+      if (visCheckRaf) return;
+      visCheckRaf = requestAnimationFrame(() => {
+        visCheckRaf = 0;
+        const cur = activeMqField || activePlainInput;
+        if (cur && (!cur.isConnected || !isElementVisible(cur))) {
+          activeMqField = null;
+          activePlainInput = null;
+          notifyNativeMathFocus(false, false, false);
+        }
+      });
+    });
+    // Observe ONLY ancestor chain (no subtree) -> 0 wakeups on .mq-blink or sibling animations!
+    for (let el = targetEl; el && el !== document.documentElement; el = el.parentElement) {
+      ancestorVisMo.observe(el, { attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
+    }
+  }
+
+  function notifyNativeMathFocus(focused, isMq, wantSystemIme = false) {
     try {
+      if (!focused) detachAncestorObserver();
       if (document.documentElement) {
         document.documentElement.classList.toggle('mat-keypad-open', !!focused);
       }
       if (window.MatNative && window.MatNative.onMathInputFocus) {
-        window.MatNative.onMathInputFocus(!!focused, !!isMq);
+        window.MatNative.onMathInputFocus(!!focused, !!isMq, !!wantSystemIme);
       }
     } catch {}
   }
@@ -273,28 +374,49 @@
   }
   window.__matMqEnsureVisible = () => ensureTargetVisible();
 
+  // Pre-focus pointer hint ONLY (NEVER hide mathPadContainer on pointerdown — avoids 91-137dp viewport jump!)
   function onPreFocusPointer(e) {
     const t = e.target;
     if (!t || !t.closest) return;
-    const f = t.closest('.mq-editable-field');
-    if (f && !isIgnoredInput(f)) {
-      syncMqInputMode(f);
-      try { window.MatNative && window.MatNative.onMathPreFocus && window.MatNative.onMathPreFocus(true); } catch {}
+    if (t.closest('button, a, [class^="matheditor-toolbar-"], ul[class^="tabs-"]')) {
+      try { window.MatNative && window.MatNative.onMathPreFocus && window.MatNative.onMathPreFocus(false); } catch {}
       return;
     }
-    if (isAnyEditableEl(t)) {
-      try { window.MatNative && window.MatNative.onMathPreFocus && window.MatNative.onMathPreFocus(false); } catch {}
-      if (isIgnoredInput(t) && (activeMqField || activePlainInput)) {
-        clearTimeout(blurNotifyTimer);
-        activeMqField = null;
-        activePlainInput = null;
-        notifyNativeMathFocus(false, false);
+    const f = t.closest('.mq-editable-field, .matheditor-wrapper-answer');
+    if (f && !isIgnoredInput(f)) {
+      const mq = f.classList.contains('mq-editable-field') ? f : f.querySelector('.mq-editable-field');
+      const ta = mq && mq.querySelector('.mq-textarea textarea');
+      if (mq && (!ta || (!ta.disabled && !ta.readOnly)) && mq.getAttribute('aria-disabled') !== 'true') {
+        syncMqInputMode(mq);
+        try { window.MatNative && window.MatNative.onMathPreFocus && window.MatNative.onMathPreFocus(true); } catch {}
+        return;
       }
+    }
+    if (isAnyEditableEl(t) || t.closest('label')) {
+      try { window.MatNative && window.MatNative.onMathPreFocus && window.MatNative.onMathPreFocus(false); } catch {}
     }
   }
   document.addEventListener('pointerdown', onPreFocusPointer, true);
-  document.addEventListener('touchstart', onPreFocusPointer, { capture: true, passive: true });
-  document.addEventListener('mousedown', onPreFocusPointer, true);
+
+  window.addEventListener('focus', (e) => {
+    if (e.target !== window || togglingIme) return;
+    clearTimeout(blurNotifyTimer);
+    const ae = document.activeElement;
+    if (!ae || isIgnoredInput(ae)) return;
+    const mq = ae.closest ? ae.closest('.mq-editable-field') : null;
+    if (mq && isElementVisible(mq)) {
+      activeMqField = mq;
+      activePlainInput = null;
+      syncMqInputMode(mq);
+      attachAncestorObserver(mq);
+      notifyNativeMathFocus(true, true, mqUseSystemIme);
+    } else if (isQuestionPlainInput(ae) && isElementVisible(ae)) {
+      activePlainInput = ae;
+      activeMqField = null;
+      attachAncestorObserver(ae);
+      notifyNativeMathFocus(true, false, true);
+    }
+  }, false);
 
   document.addEventListener('focusin', (e) => {
     const t = e.target;
@@ -302,10 +424,11 @@
     if (isIgnoredInput(t)) {
       clearTimeout(blurNotifyTimer);
       try { window.MatNative && window.MatNative.onMathPreFocus && window.MatNative.onMathPreFocus(false); } catch {}
-      if (activeMqField || activePlainInput) {
+      const wantIme = isAnyEditableEl(t);
+      if (activeMqField || activePlainInput || wantIme) {
         activeMqField = null;
         activePlainInput = null;
-        notifyNativeMathFocus(false, false);
+        notifyNativeMathFocus(false, false, wantIme);
       }
       return;
     }
@@ -315,7 +438,8 @@
       activeMqField = mq;
       activePlainInput = null;
       syncMqInputMode(mq);
-      notifyNativeMathFocus(true, true);
+      attachAncestorObserver(mq);
+      if (!togglingIme) notifyNativeMathFocus(true, true, mqUseSystemIme);
       ensureTargetVisible(mq);
       return;
     }
@@ -324,74 +448,129 @@
       activeMqField = null;
       activePlainInput = t;
       try { window.MatNative && window.MatNative.onMathPreFocus && window.MatNative.onMathPreFocus(false); } catch {}
-      notifyNativeMathFocus(true, false);
+      attachAncestorObserver(t);
+      notifyNativeMathFocus(true, false, true);
       ensureTargetVisible(t);
       return;
     }
     if (isAnyEditableEl(t)) {
       clearTimeout(blurNotifyTimer);
       try { window.MatNative && window.MatNative.onMathPreFocus && window.MatNative.onMathPreFocus(false); } catch {}
-      if (activeMqField || activePlainInput) {
-        activeMqField = null;
-        activePlainInput = null;
-        notifyNativeMathFocus(false, false);
-      }
+      activeMqField = null;
+      activePlainInput = null;
+      notifyNativeMathFocus(false, false, true);
     }
   }, true);
 
   document.addEventListener('focusout', () => {
+    if (togglingIme) return;
     clearTimeout(blurNotifyTimer);
     blurNotifyTimer = setTimeout(() => {
+      if (togglingIme) return;
       const ae = document.activeElement;
-      const mq = ae && ae.closest ? ae.closest('.mq-editable-field') : null;
+      const hasDocFocus = document.hasFocus();
+      const mq = hasDocFocus && ae && ae.closest ? ae.closest('.mq-editable-field') : null;
       if (mq && !isIgnoredInput(mq)) {
         activeMqField = mq;
         return;
       }
-      if (ae && isQuestionPlainInput(ae)) {
+      if (hasDocFocus && ae && isQuestionPlainInput(ae)) {
         activePlainInput = ae;
         return;
       }
       activeMqField = null;
       activePlainInput = null;
-      notifyNativeMathFocus(false, false);
+      notifyNativeMathFocus(false, false, !!(hasDocFocus && ae && isAnyEditableEl(ae)));
     }, 160);
   }, true);
 
+  function isFocusableMqField(el) {
+    if (!el || !el.classList || !el.classList.contains('mq-editable-field')) return false;
+    if (isIgnoredInput(el) || el.getAttribute('aria-disabled') === 'true' || el.closest('[inert]')) return false;
+    const ta = el.querySelector('.mq-textarea textarea');
+    if (ta && (ta.disabled || ta.readOnly || ta.tabIndex < 0)) return false;
+    return isElementVisible(el);
+  }
+
   function getFocusableFieldsInScope(currentEl) {
     const scope = (currentEl && currentEl.closest && currentEl.closest('.questionWidget, .question, .step')) || document;
-    return Array.from(scope.querySelectorAll('.mq-editable-field, input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]), textarea'))
+    return Array.from(scope.querySelectorAll('.mq-editable-field, input, textarea'))
       .filter((el) => {
         if (isIgnoredInput(el)) return false;
-        if (el.tagName === 'TEXTAREA' && el.closest('.mq-editable-field')) return false;
-        if (el.classList.contains('mq-editable-field') && el.querySelector('.mq-editable-field')) return false;
-        const r = el.getBoundingClientRect();
-        return r.width > 4 && r.height > 4 && getComputedStyle(el).visibility !== 'hidden';
+        if (el.getAttribute('aria-disabled') === 'true' || el.closest('[inert]')) return false;
+        if (el.classList.contains('mq-editable-field')) {
+          if (!isFocusableMqField(el)) return false;
+          const innerMqs = el.querySelectorAll('.mq-editable-field');
+          for (let i = 0; i < innerMqs.length; i++) {
+            if (isFocusableMqField(innerMqs[i])) return false;
+          }
+          return true;
+        }
+        if (el.disabled || el.readOnly || el.tabIndex < 0) return false;
+        if (!isQuestionPlainInput(el)) return false;
+        return isElementVisible(el);
       });
   }
 
-  function jumpToNextField(currentEl) {
+  function isFieldEmpty(el) {
+    if (!el) return false;
+    if (el.classList.contains('mq-editable-field')) {
+      const mf = getMqInstance(el);
+      if (mf && typeof mf.latex === 'function') return mf.latex().trim() === '';
+      return (el.textContent || '').trim() === '';
+    }
+    return String(el.value || '').trim() === '';
+  }
+
+  function hasEmptyFieldAhead(currentEl) {
     const list = getFocusableFieldsInScope(currentEl);
-    const idx = list.indexOf(currentEl);
-    if (idx >= 0 && list.length > 1) {
-      const next = list[(idx + 1) % list.length];
-      if (next.classList.contains('mq-editable-field')) {
-        syncMqInputMode(next);
-        try { window.MatNative && window.MatNative.onMathPreFocus && window.MatNative.onMathPreFocus(true); } catch {}
-        const nmf = getMqInstance(next);
-        if (nmf) nmf.focus();
-        activeMqField = next;
-        activePlainInput = null;
-      } else {
-        try { window.MatNative && window.MatNative.onMathPreFocus && window.MatNative.onMathPreFocus(false); } catch {}
-        next.focus();
-        activePlainInput = next;
-        activeMqField = null;
-      }
-      ensureTargetVisible(next);
-      return true;
+    let idx = list.indexOf(currentEl);
+    if (idx < 0 && currentEl && currentEl.querySelector) {
+      const inner = currentEl.querySelector('.mq-editable-field.mq-focused') || currentEl.querySelector('.mq-editable-field');
+      if (inner) idx = list.indexOf(inner);
+    }
+    if (idx < 0) return false;
+    for (let i = idx + 1; i < list.length; i++) {
+      if (isFieldEmpty(list[i])) return true;
     }
     return false;
+  }
+
+  function jumpToNextField(currentEl, wrap = true) {
+    const list = getFocusableFieldsInScope(currentEl);
+    let idx = list.indexOf(currentEl);
+    if (idx < 0 && currentEl && currentEl.querySelector) {
+      const inner = currentEl.querySelector('.mq-editable-field.mq-focused') || currentEl.querySelector('.mq-editable-field');
+      if (inner) idx = list.indexOf(inner);
+    }
+    if (idx < 0 || list.length <= 1) return false;
+    if (!wrap && idx >= list.length - 1) return false;
+    const next = list[(idx + 1) % list.length];
+    if (next.classList.contains('mq-editable-field')) {
+      syncMqInputMode(next);
+      try { window.MatNative && window.MatNative.onMathPreFocus && window.MatNative.onMathPreFocus(true); } catch {}
+      const nmf = getMqInstance(next);
+      if (nmf) {
+        nmf.focus();
+      } else {
+        const ta = next.querySelector('.mq-textarea textarea');
+        if (!ta) return false;
+        ta.focus();
+      }
+      activeMqField = next;
+      activePlainInput = null;
+      attachAncestorObserver(next);
+      notifyNativeMathFocus(true, true, mqUseSystemIme);
+    } else {
+      try { window.MatNative && window.MatNative.onMathPreFocus && window.MatNative.onMathPreFocus(false); } catch {}
+      next.focus();
+      activePlainInput = next;
+      activeMqField = null;
+      attachAncestorObserver(next);
+      notifyNativeMathFocus(true, false, true);
+    }
+    ensureTargetVisible(next);
+    return true;
   }
 
   function isElementVisible(el) {
@@ -407,9 +586,8 @@
   function isSubmitBtnDisabled(btn) {
     if (!btn) return true;
     if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') return true;
-    if (btn.getAttribute('data-mat-w-dis') === '1') return true;
     const cl = btn.classList;
-    if (cl.contains('c110') || cl.contains('disabled') || cl.contains('c281') || cl.contains('processing')) return true;
+    if (cl.contains('c110') || cl.contains('disabled') || cl.contains('c281') || cl.contains('c287') || cl.contains('processing')) return true;
     if (!cl.contains('enabledButton')) {
       const m = (btn.style.backgroundColor || '').match(/(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
       if (m) {
@@ -420,12 +598,12 @@
     return false;
   }
 
+  // Strictly scoped per-question submit button (NEVER auto-click global Quiz Finish #i1071!)
   function findSubmitButton(el) {
-    const scope = (el && el.closest && el.closest('.questionWidget, .question, .step')) || document;
+    const scope = el && el.closest && el.closest('.questionWidget, .question, .step');
+    if (!scope) return { enabled: null, disabled: null };
     const sels = [
       '.questionWidget-submitButton',
-      '#i1071.enabledButton',
-      '.enabledButton',
       'button[type="submit"]',
       'input[type="submit"]'
     ];
@@ -437,12 +615,6 @@
         if (!isElementVisible(btn)) continue;
         if (!isSubmitBtnDisabled(btn)) return { enabled: btn, disabled: null };
         if (!disabledCandidate) disabledCandidate = btn;
-      }
-    }
-    if (scope !== document) {
-      const globalBtn = document.querySelector('#i1071.enabledButton');
-      if (globalBtn && isElementVisible(globalBtn) && !isSubmitBtnDisabled(globalBtn)) {
-        return { enabled: globalBtn, disabled: null };
       }
     }
     return { enabled: null, disabled: disabledCandidate };
@@ -470,40 +642,52 @@
     el.dispatchEvent(makeEnterEvent('keydown'));
     el.dispatchEvent(makeEnterEvent('keypress'));
     el.dispatchEvent(makeEnterEvent('keyup'));
-    try {
-      const $ = window.jQuery || window.$;
-      if ($ && typeof $.Event === 'function') {
-        $(el).trigger($.Event('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }));
-      }
-    } catch {}
   }
 
   function handleEnter(el, mf) {
+    // Multi-part question: if an empty answer field remains ahead, advance before submitting
+    if (hasEmptyFieldAhead(el) && jumpToNextField(el, false)) return;
+
     const { enabled, disabled } = findSubmitButton(el);
     if (enabled) {
       enabled.click();
       setTimeout(() => {
-        if (!el.isConnected || !isElementVisible(el) || isSubmitBtnDisabled(enabled)) {
+        // Never clobber a newly auto-focused next question or calculator input!
+        if (activeMqField !== el && activePlainInput !== el) return;
+        const ae = document.activeElement;
+        if (ae && ae !== document.body && !el.contains(ae)) return;
+        if (!el.isConnected || !isElementVisible(el) || !enabled.isConnected || !isElementVisible(enabled) || isSubmitBtnDisabled(enabled)) {
           try { if (mf && mf.blur) mf.blur(); } catch {}
-          try { document.activeElement && document.activeElement.blur && document.activeElement.blur(); } catch {}
+          try { if (el.blur) el.blur(); } catch {}
           activeMqField = null;
           activePlainInput = null;
-          notifyNativeMathFocus(false, false);
+          notifyNativeMathFocus(false, false, false);
         }
       }, 140);
       return;
     }
 
-    if (disabled && getFocusableFieldsInScope(el).length > 1) {
-      if (jumpToNextField(el)) return;
+    // Per-question submit exists but is visibly disabled -> advance (wrapping to any earlier empty blank), never bypass!
+    if (disabled) {
+      jumpToNextField(el, true);
+      return;
+    }
+
+    // Multi-part question: move to next field forward without wrapping
+    if (jumpToNextField(el, false)) return;
+
+    // On Quiz pages (#buttonBar present, no per-question submit): click Next (#i741) if enabled, NEVER Submit Quiz (#i1071)!
+    const bar = document.getElementById('buttonBar');
+    if (bar) {
+      const nextBtn = document.getElementById('i741');
+      if (nextBtn && isElementVisible(nextBtn) && !isSubmitBtnDisabled(nextBtn)) {
+        nextBtn.click();
+      }
+      return;
     }
 
     if (mf) {
       try { mf.keystroke('Enter'); } catch {}
-      const ta = el.querySelector('.mq-textarea textarea');
-      if (el.isConnected && isElementVisible(el)) {
-        dispatchEnter(ta || el);
-      }
       return;
     }
 
@@ -517,25 +701,42 @@
   }
 
   window.__matMqSetSystemIme = (useSys) => {
-    mqUseSystemIme = !!useSys;
+    const next = !!useSys;
+    if (next === mqUseSystemIme) return true;
+    mqUseSystemIme = next;
     syncMqInputMode(document);
     const field = (document.activeElement && document.activeElement.closest && document.activeElement.closest('.mq-editable-field')) || activeMqField;
     if (field && field.isConnected) {
       const ta = field.querySelector('.mq-textarea textarea');
       const mf = getMqInstance(field);
-      if (ta) {
-        if (mqUseSystemIme) {
-          ta.removeAttribute('inputmode');
-          ta.focus();
-        } else {
-          ta.setAttribute('inputmode', 'none');
-          if (mf) mf.focus();
+      togglingIme = true;
+      try {
+        if (ta) {
+          if (mqUseSystemIme) {
+            ta.setAttribute('inputmode', 'text');
+            clearTimeout(blurNotifyTimer);
+            try { ta.blur(); } catch {}
+            clearTimeout(blurNotifyTimer);
+            ta.focus();
+          } else {
+            ta.setAttribute('inputmode', 'none');
+            if (mf) mf.focus();
+          }
+        } else if (mf) {
+          mf.focus();
         }
-      } else if (mf) {
-        mf.focus();
+      } finally {
+        togglingIme = false;
       }
-      ensureTargetVisible(field);
+      const ae = document.activeElement;
+      if (!field.isConnected || !isElementVisible(field) || !ae || !field.contains(ae)) {
+        activeMqField = null;
+        notifyNativeMathFocus(false, false, false);
+      } else {
+        ensureTargetVisible(field);
+      }
     }
+    return true;
   };
 
   window.__matMqAction = (kind, val) => {
@@ -548,7 +749,7 @@
       try { document.activeElement && document.activeElement.blur && document.activeElement.blur(); } catch {}
       activeMqField = null;
       activePlainInput = null;
-      notifyNativeMathFocus(false, false);
+      notifyNativeMathFocus(false, false, false);
       return;
     }
 
@@ -561,13 +762,17 @@
       mf.focus();
       if (kind === 'key') {
         if (val === 'Tab') {
+          const hadSelection = !!field.querySelector('.mq-selection');
+          const prevActive = document.activeElement;
           const curBefore = field.querySelector('.mq-cursor');
           const pBefore = curBefore ? curBefore.parentElement : null;
           const sBefore = curBefore ? curBefore.previousSibling : null;
           mf.keystroke('Tab');
           const curAfter = field.querySelector('.mq-cursor');
-          const moved = !!(curBefore && curAfter && (curAfter.parentElement !== pBefore || curAfter.previousSibling !== sBefore));
-          if (!moved) jumpToNextField(field);
+          const moved = (document.activeElement !== prevActive)
+            || (hadSelection && !!curAfter)
+            || !!(curBefore && curAfter && (curAfter.parentElement !== pBefore || curAfter.previousSibling !== sBefore));
+          if (!moved) jumpToNextField(field, true);
         } else if (val === 'Enter') {
           handleEnter(field, mf);
         } else {
@@ -575,6 +780,9 @@
         }
       } else if (kind === 'cmd') {
         mf.cmd(val);
+      } else if (kind === 'fn') {
+        mf.write(val + '\\left(\\right)');
+        mf.keystroke('Left');
       } else if (kind === 'typed') {
         for (const ch of String(val)) mf.typedText(ch);
       } else if (kind === 'write') {
@@ -601,7 +809,7 @@
         fireInputEvents();
       };
       if (kind === 'key') {
-        if (val === 'Tab') { jumpToNextField(inp); }
+        if (val === 'Tab') { jumpToNextField(inp, true); }
         else if (val === 'Enter') { handleEnter(inp, null); }
         else if (val === 'Left') { const p = Math.max(0, s - 1); try { inp.setSelectionRange(p, p); } catch {} }
         else if (val === 'Right') { const p = Math.min(inp.value.length, e + 1); try { inp.setSelectionRange(p, p); } catch {} }
@@ -620,6 +828,8 @@
       } else if (kind === 'write') {
         const plainMap = { '\\pi': 'pi', '\\infty': 'infinity', '\\pm': '+-', '\\theta': 'theta', '\\le': '<=', '\\ge': '>=', '\\ne': '!=', '\\cdot': '*' };
         insertText(plainMap[val] || val);
+      } else if (kind === 'fn') {
+        insertText(String(val).replace(/^\\/, '') + '(');
       } else if (kind === 'cmd') {
         const cmdMap = { '\\sqrt': 'sqrt(', '^': '^', '_': '_' };
         insertText(cmdMap[val] || val);
@@ -635,27 +845,35 @@
   } else {
     syncMqInputMode(document);
   }
+  // ChildList-only global observer (0 attribute wakeups on .mq-blink / animations!)
   const mqMo = new MutationObserver((muts) => {
+    let removed = false;
     for (const m of muts) {
+      if (m.removedNodes.length) removed = true;
       for (const n of m.addedNodes) {
         if (n.nodeType !== 1) continue;
         if (n.classList?.contains('mq-editable-field')) {
           syncMqInputMode(n);
+        } else if (n.classList?.contains('mq-textarea') || n.tagName === 'TEXTAREA') {
+          const parentMq = n.closest?.('.mq-editable-field');
+          if (parentMq) syncMqInputMode(parentMq);
         } else if (n.firstElementChild && n.querySelector('.mq-editable-field')) {
           syncMqInputMode(n);
         }
       }
     }
-    if (activeMqField && (!activeMqField.isConnected || !isElementVisible(activeMqField))) {
-      activeMqField = null;
-      notifyNativeMathFocus(false, false);
-    } else if (activePlainInput && (!activePlainInput.isConnected || !isElementVisible(activePlainInput))) {
-      activePlainInput = null;
-      notifyNativeMathFocus(false, false);
+    if (removed) {
+      if (activeMqField && !activeMqField.isConnected) {
+        activeMqField = null;
+        notifyNativeMathFocus(false, false, false);
+      } else if (activePlainInput && !activePlainInput.isConnected) {
+        activePlainInput = null;
+        notifyNativeMathFocus(false, false, false);
+      }
     }
   });
   const startMqMo = () => {
-    if (document.body) mqMo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+    if (document.body) mqMo.observe(document.body, { childList: true, subtree: true });
   };
   if (document.body) startMqMo();
   else document.addEventListener('DOMContentLoaded', startMqMo, { once: true });

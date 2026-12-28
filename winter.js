@@ -642,14 +642,17 @@
   let pendingX = 0, pendingY = 0;
 
   function attachSpotlight(el) {
-    if (isAndroid() || spotlightEls.has(el)) return;
+    if (isAndroid()) return;
+    if (el.getAttribute('data-mat-w-spot') !== '1') el.setAttribute('data-mat-w-spot', '1');
+    if (spotlightEls.has(el)) return;
     spotlightEls.add(el);
-    el.setAttribute('data-mat-w-spot', '1');
     el.addEventListener('pointerenter', () => {
+      if (!isWinter()) return;
       activeSpotEl = el;
       activeSpotRect = el.getBoundingClientRect();
     }, { passive: true });
     el.addEventListener('pointerleave', (e) => {
+      if (!isWinter()) return;
       el.style.setProperty('--mx', '-999px');
       el.style.setProperty('--my', '-999px');
       const outer = e.relatedTarget?.closest?.('[data-mat-w-spot="1"]');
@@ -687,15 +690,18 @@
     const easeSmooth = getComputedStyle(root).getPropertyValue('--mw-spring-smooth').trim()
       || 'cubic-bezier(0.22, 1, 0.36, 1)';
 
-    const cards = document.querySelectorAll('.sidebarFrame, [id^="task-"], div.step, div.questionWidget, div.unit');
+    const cards = Array.from(document.querySelectorAll('.sidebarFrame, [id^="task-"], div.step, div.questionWidget, div.unit'));
+    // Фаза READ: считываем геометрию всех карточек до любых DOM-записей (0 layout thrashing)
+    const rects = cards.map((el) => animatedEls.has(el) ? null : el.getBoundingClientRect());
+    const vh = window.innerHeight;
     let idx = 0;
-    for (const el of cards) {
+    for (let i = 0; i < cards.length; i++) {
+      const el = cards[i];
       attachSpotlight(el);
-      if (animatedEls.has(el)) continue;
-      const r = el.getBoundingClientRect();
-      if (r.height === 0 || r.width === 0) continue; // не помечаем скрытые элементы, чтобы они анимировались при показе!
+      const r = rects[i];
+      if (!r || r.height === 0 || r.width === 0) continue;
       animatedEls.add(el);
-      if (r.top > window.innerHeight + 120) continue;
+      if (r.top > vh + 120) continue;
       const delay = Math.min(idx * 42, 320);
       idx++;
       try {
@@ -774,9 +780,9 @@
     }
   }
 
-  const STATIC_EXACT_SKIP = '#header, #stepsFrame, #stepsFrame > div, #progressBar, #progressBarPreviousButton, #progressBarNextButton, #exitButton, [id^="stepButton-"], #dailyGoalProgressBarFrame, #dailyGoalProgressBarFrame > div, [id^="day"], .button, a.button, .continueButton, .questionWidget-submitButton, .questionWidget-skipButton, #i406, #i701, #i403, #i188, #i190, .c110, .questionWidget-choiceLetterCircle, .questionWidget-healthFrame, .questionWidget-healthFrame *, .selectListFrame, .selectListOptions, .selectListOption, .c833, .selected, #confirmationDialog, #processingDialog, #flagContentDialog, #messageBox, #supportDialog, #xpGoalsDialog, #courseDialog, #i672, #i884, #coursesMenu, #userMenu, #adminMenu, #contentMenu, #i473, div.menu, div.c938, div.c396, div.unitProgressBarFrame, div.unitProgressBarFrame table, .mathIcon, [class^="matheditor-"], .matheditor-wrapper-answer, .taskProgressBarFrame, .taskProgressBarFrame *, .leagueLevelColorFrame, .leagueLevelColorFrame *, .sidebarFrame div.course, .c75, .difficultyEasy, .difficultyModerate, .difficultyHard, span.c998';
+  const STATIC_EXACT_SKIP = '#header, #stepsFrame, #stepsFrame > div, #progressBar, #progressBarPreviousButton, #progressBarNextButton, #exitButton, [id^="stepButton-"], #dailyGoalProgressBarFrame, #dailyGoalProgressBarFrame > div, [id^="day"], .button, a.button, .continueButton, .questionWidget-submitButton, .questionWidget-skipButton, #i406, #i701, #i403, #i188, #i190, #i1071, .enabledButton, .c281, .c110, .questionWidget-choiceLetterCircle, .questionWidget-healthFrame, .questionWidget-healthFrame *, .selectListFrame, .selectListOptions, .selectListOption, .c833, .selected, #confirmationDialog, #processingDialog, #flagContentDialog, #messageBox, #supportDialog, #xpGoalsDialog, #courseDialog, #i672, #i884, #coursesMenu, #userMenu, #adminMenu, #contentMenu, #i473, div.menu, div.c938, div.c396, div.unitProgressBarFrame, div.unitProgressBarFrame table, .mathIcon, [class^="matheditor-"], .matheditor-wrapper-answer, .taskProgressBarFrame, .taskProgressBarFrame *, .leagueLevelColorFrame, .leagueLevelColorFrame *, .sidebarFrame div.course, .c75, .difficultyEasy, .difficultyModerate, .difficultyHard, span.c998';
   const GLASS_CARDS_SEL = '.sidebarFrame, [id^="task-"], .step, .question, .questionWidget, .unit, #courseProgress > div, div.taskCompleted';
-  const CTA_ANCESTOR_SEL = '.selected, .selectListOption, .button, a.button, .continueButton, .questionWidget-submitButton, #i406, #i701, #i190, [data-mat-w="cta"]';
+  const CTA_ANCESTOR_SEL = '.selected, .selectListOption, .button, a.button, .continueButton, .questionWidget-submitButton, #i406, #i701, #i190, #i1071.enabledButton, .enabledButton, [data-mat-w="cta"]';
 
   function setAttrIfChanged(el, name, val) {
     if (val == null) {
@@ -791,7 +797,7 @@
     if (!isWinter()) return;
     const ops = [];
     for (const hb of document.querySelectorAll('div.questionWidget-healthFrame > div')) {
-      const bg = parseRgb(hb.style.backgroundColor || getComputedStyle(hb).backgroundColor);
+      const bg = parseRgb(getComputedStyle(hb).backgroundColor);
       ops.push([hb, 'data-mat-w-health', (bg && isBlueTint(bg[0], bg[1], bg[2])) ? 'blue' : null]);
     }
     for (const arr of document.querySelectorAll('[id^="unitArrow-"]')) {
@@ -833,13 +839,27 @@
     for (const [el, attr, val] of ops) setAttrIfChanged(el, attr, val);
   }
 
-  function scanSurfaces(scanRoot = null) {
+  function scanSurfaces(scanRoot = null, skipDyn = false) {
     if (!isWinter() || !document.body) return;
     syncFocusMode();
-    syncDynamicControls();
+    if (!skipDyn) syncDynamicControls();
 
     const writes = [];
+    const queued = new Map();
+    const queuedCta = new Set();
+    const isQueued = (el, attr) => !!queued.get(el)?.has(attr);
+    const hasQueuedCtaAncestor = (el) => {
+      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+        if (queuedCta.has(p)) return true;
+      }
+      return false;
+    };
     const queueWrite = (el, attr, val) => {
+      let set = queued.get(el);
+      if (set?.has(attr)) return;
+      if (!set) { set = new Set(); queued.set(el, set); }
+      set.add(attr);
+      if (attr === 'data-mat-w' && val === 'cta') queuedCta.add(el);
       if (el.getAttribute(attr) !== val) writes.push([el, attr, val]);
     };
 
@@ -894,6 +914,33 @@
           queueWrite(d, 'data-mat-w', 'date-header');
         }
       }
+    } else if (scanRoot.isConnected) {
+      const weekly = document.getElementById('weeklyActivityFrame');
+      if (weekly && (weekly === scanRoot || weekly.contains(scanRoot) || scanRoot.contains(weekly))) {
+        for (const d of weekly.querySelectorAll('div')) {
+          if (d.id && /^day\d+$/.test(d.id)) continue;
+          const r = d.getBoundingClientRect();
+          if (r.width > 120 && r.height >= 1 && r.height <= 3 && d.childElementCount === 0) queueWrite(d, 'data-mat-w', 'gridline');
+        }
+      }
+      const lbTable = document.getElementById('leaderboardTableFrame');
+      if (lbTable && (lbTable === scanRoot || lbTable.contains(scanRoot) || scanRoot.contains(lbTable))) {
+        for (const tr of lbTable.querySelectorAll('tr')) {
+          if (tr.dataset.matW === 'lb-self') continue;
+          const bg = parseRgb(getComputedStyle(tr).backgroundColor);
+          if (bg && (bg[0] > 180 || bg[1] > 180 || bg[2] > 180) && !(bg[0] > 248 && bg[1] > 248 && bg[2] > 248)) {
+            queueWrite(tr, 'data-mat-w', 'lb-self');
+          }
+        }
+      }
+      const rightCols = document.querySelectorAll('#content > div > div:last-child > div:not([id^="task-"])');
+      for (const d of rightCols) {
+        if (d.closest('.sidebarFrame')) continue;
+        if (d !== scanRoot && !scanRoot.contains(d)) continue;
+        if (d.childElementCount === 0 && d.textContent.trim().length > 2 && d.textContent.trim().length < 40) {
+          queueWrite(d, 'data-mat-w', 'date-header');
+        }
+      }
     }
 
     const base = scanRoot || document.getElementById('wrap');
@@ -914,7 +961,8 @@
         const cs = getComputedStyle(el);
         const inCta = !!el.closest(CTA_ANCESTOR_SEL);
 
-        if (!el.hasAttribute('data-mat-w') && !el.hasAttribute('data-mat-w-m')) {
+        if (!el.hasAttribute('data-mat-w') && !el.hasAttribute('data-mat-w-m')
+            && !isQueued(el, 'data-mat-w') && !isQueued(el, 'data-mat-w-m')) {
           const bg = parseRgb(cs.backgroundColor);
           if (bg) {
             const [r, g, b, a] = bg;
@@ -963,7 +1011,8 @@
           }
         }
 
-        if (!inCta && !el.hasAttribute('data-mat-w-ink') && !el.classList.contains('mat-keep')) {
+        const isCta = inCta || queuedCta.has(el) || hasQueuedCtaAncestor(el);
+        if (!isCta && !el.hasAttribute('data-mat-w-ink') && !isQueued(el, 'data-mat-w-ink') && !el.classList.contains('mat-keep')) {
           const col = parseRgb(cs.color);
           if (col) {
             const [r, g, b] = col;
@@ -978,8 +1027,10 @@
             } else if (max - min < 22) {
               if (mode === 'light' && luma > 210) queueWrite(el, 'data-mat-w-ink', 'body');
               else if (mode === 'dark' && luma < 95) queueWrite(el, 'data-mat-w-ink', 'body');
-              else if (luma >= 95 && luma < 155) queueWrite(el, 'data-mat-w-ink', 'muted');
-              else if (luma >= 155 && luma < 185) queueWrite(el, 'data-mat-w-ink', 'subtle');
+              else if (!(mode === 'dark' && r === g && g === b && (r === 163 || r === 115))) {
+                if (luma >= 95 && luma < 155) queueWrite(el, 'data-mat-w-ink', 'muted');
+                else if (luma >= 155 && luma < 185) queueWrite(el, 'data-mat-w-ink', 'subtle');
+              }
             }
           }
         }
@@ -991,7 +1042,10 @@
       el.setAttribute(attr, val);
     }
 
-    if (!isAndroid()) requestAnimationFrame(runSpringChoreography);
+    const CHOREO_SEL = '.sidebarFrame, [id^="task-"], div.step, div.questionWidget, div.unit, #dailyGoalProgressBarFrame, #weeklyActivityFrame';
+    if (!isAndroid() && (!scanRoot || scanRoot.matches?.(CHOREO_SEL) || scanRoot.querySelector?.(CHOREO_SEL))) {
+      requestAnimationFrame(runSpringChoreography);
+    }
   }
 
   let scanTimer = 0;
@@ -1003,10 +1057,14 @@
     scanTimer = setTimeout(() => {
       const roots = [...pendingRoots];
       pendingRoots.clear();
-      if (roots.includes(null)) scanSurfaces(null);
-      else {
+      if (roots.includes(null)) {
+        scanSurfaces(null);
+      } else {
+        const live = roots.filter((r) => r?.isConnected);
+        const topRoots = live.filter((r) => !live.some((other) => other !== r && other.contains(r)));
+        if (!topRoots.length) return;
         syncDynamicControls();
-        for (const r of roots) if (r?.isConnected) scanSurfaces(r);
+        for (const r of topRoots) scanSurfaces(r, true);
       }
     }, delay);
   }
@@ -1055,14 +1113,34 @@
       for (const m of muts) {
         if (m.target.nodeType === 1 && m.target.closest?.(SKIP_SEL)) continue;
         if (m.type === 'childList') {
+          let sawElem = false;
           for (const n of m.addedNodes) {
             if (n.nodeType === 1 && !n.matches?.(SKIP_SEL)) {
+              sawElem = true;
               scheduleScan(90, n);
             }
           }
-          needsDyn = true;
+          if (!sawElem) {
+            for (const n of m.removedNodes) {
+              if (n.nodeType === 1 && !n.matches?.(SKIP_SEL)) {
+                sawElem = true;
+                break;
+              }
+            }
+          }
+          if (sawElem) needsDyn = true;
         } else if (m.type === 'attributes') {
           const el = m.target;
+          if (m.attributeName === 'style') {
+            const strip = (v) => (v || '')
+              .replace(/--m[xy]\s*:[^;]*;?/g, '')
+              .replace(/--mat-[a-z0-9-]+\s*:[^;]*;?/gi, '')
+              .replace(/\s+/g, ' ')
+              .replace(/;\s*;+/g, ';')
+              .replace(/^;\s*|;\s*$/g, '')
+              .trim();
+            if (strip(m.oldValue) === strip(el.getAttribute('style'))) continue;
+          }
           if (el.id === 'progressBarPreviousButton' || el.id === 'progressBarNextButton'
               || el.id?.startsWith('stepButton-') || el.id?.startsWith('unitModules-')
               || el.classList?.contains('questionWidget-choiceLetterCircle')
@@ -1070,7 +1148,7 @@
               || el.parentElement?.classList?.contains('questionWidget-healthFrame')) {
             needsDyn = true;
             if (el.id?.startsWith('unitModules-')) scheduleScan(60, el);
-          } else if (el.classList?.contains('step') || el.classList?.contains('questionWidget')) {
+          } else if (el.matches?.('.step, .questionWidget, .question, #confirmationDialog, #flagContentDialog, #messageBox, #supportDialog, #xpGoalsDialog, #courseDialog, #coursesMenu, #userMenu, #i473')) {
             scheduleScan(60, el);
           }
         }
@@ -1080,6 +1158,7 @@
       childList: true,
       subtree: true,
       attributes: true,
+      attributeOldValue: true,
       attributeFilter: ['style', 'class'],
     });
   }
@@ -1094,8 +1173,9 @@
 
   document.addEventListener('visibilitychange', () => {
     if (!isWinter()) return;
-    root.classList.toggle('mat-winter-paused', document.hidden);
-    if (!document.hidden && !reducedMotion() && !rafId && bgCanvas) {
+    if (document.hidden) {
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    } else if (!reducedMotion() && !rafId && bgCanvas) {
       lastTs = 0;
       rafId = requestAnimationFrame(tick);
     }

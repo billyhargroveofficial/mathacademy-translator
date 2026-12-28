@@ -11,7 +11,7 @@ import android.webkit.WebView
  * WebView subclass that cleanly suppresses Android/HarmonyOS soft IMEs
  * (Celia, Gboard, Yandex, Huawei FreeScript handwriting toolbar) while a
  * MathQuill field is active in native-keypad mode, WITHOUT blocking physical
- * Bluetooth or Huawei Smart Magnetic keyboards (which route via dispatchKeyEvent).
+ * keyboards or normal text inputs (#mat-calc-input, #mat-xp-input, login/search).
  */
 class MathWebView @JvmOverloads constructor(
     context: Context,
@@ -23,22 +23,72 @@ class MathWebView @JvmOverloads constructor(
     var suppressSoftIme: Boolean = false
         private set
 
+    @Volatile
+    private var blockedInputConnection: Boolean = false
+
+    @Volatile
     private var lastSyncedSuppress: Boolean = false
+
+    private var pendingShowIme: Boolean = false
+
+    private val preFocusExpireRunnable = Runnable {
+        suppressSoftIme = lastSyncedSuppress
+    }
+
+    private val pendingShowImeRunnable = Runnable {
+        pendingShowIme = false
+        if (!suppressSoftIme && isAttachedToWindow && hasWindowFocus() && hasFocus()) {
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return@Runnable
+            try { imm.restartInput(this) } catch (_: Throwable) {}
+            try { imm.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT) } catch (_: Throwable) {}
+        }
+    }
 
     fun hintSuppressSoftIme(suppress: Boolean) {
         suppressSoftIme = suppress
+        removeCallbacks(preFocusExpireRunnable)
+        if (suppress != lastSyncedSuppress) {
+            postDelayed(preFocusExpireRunnable, 350L)
+        }
     }
 
-    fun syncSoftImeState(suppress: Boolean) {
+    fun syncSoftImeState(
+        suppress: Boolean,
+        requestShowIme: Boolean = false,
+        forceRestart: Boolean = false
+    ) {
+        removeCallbacks(preFocusExpireRunnable)
+        val hadPendingShow = pendingShowIme
+        if (!suppress && requestShowIme && hadPendingShow && !forceRestart) {
+            suppressSoftIme = false
+            lastSyncedSuppress = false
+            blockedInputConnection = false
+            return
+        }
+        removeCallbacks(pendingShowImeRunnable)
+        pendingShowIme = false
         suppressSoftIme = suppress
-        if (lastSyncedSuppress == suppress) return
+        val wasSuppressed = lastSyncedSuppress
+        val wasBlocked = blockedInputConnection
         lastSyncedSuppress = suppress
+
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
+        val needAction = wasSuppressed || wasBlocked || forceRestart || hadPendingShow
         if (suppress) {
-            try { imm.hideSoftInputFromWindow(windowToken, 0) } catch (_: Throwable) {}
-            try { imm.restartInput(this) } catch (_: Throwable) {}
+            if (!wasSuppressed || wasBlocked || forceRestart) {
+                blockedInputConnection = false
+                try { imm.hideSoftInputFromWindow(windowToken, 0) } catch (_: Throwable) {}
+                try { imm.restartInput(this) } catch (_: Throwable) {}
+            }
         } else {
-            try { imm.restartInput(this) } catch (_: Throwable) {}
+            blockedInputConnection = false
+            if (requestShowIme && needAction) {
+                // Single coalesced restart+show after Blink's async UpdateTextInputState settles (zero flicker)
+                pendingShowIme = true
+                postDelayed(pendingShowImeRunnable, 60L)
+            } else if (needAction) {
+                try { imm.restartInput(this) } catch (_: Throwable) {}
+            }
         }
     }
 
@@ -48,7 +98,25 @@ class MathWebView @JvmOverloads constructor(
     }
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
-        if (suppressSoftIme) return null
+        if (suppressSoftIme) {
+            blockedInputConnection = true
+            return null
+        }
         return super.onCreateInputConnection(outAttrs)
+    }
+
+    override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
+        if (!focused) {
+            pendingShowIme = false
+            removeCallbacks(pendingShowImeRunnable)
+        }
+        super.onFocusChanged(focused, direction, previouslyFocusedRect)
+    }
+
+    override fun onDetachedFromWindow() {
+        pendingShowIme = false
+        removeCallbacks(preFocusExpireRunnable)
+        removeCallbacks(pendingShowImeRunnable)
+        super.onDetachedFromWindow()
     }
 }

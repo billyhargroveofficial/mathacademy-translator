@@ -75,24 +75,33 @@
       m.name = 'theme-color';
       m.id = 'mat-theme-color';
     }
-    document.head.append(m);
+    if (m.parentNode !== document.head) document.head.append(m);
     const t = readTheme();
-    if (own) m.content = isDarkTheme(t) ? '#000000' : '#ffffff';
-    else if (t === 'winter-dark') m.content = '#000000';
-    else if (t === 'winter-light') m.content = '#fcfcfc';
-    else if (t === 'dark') m.content = '#1a1a1a';
-    else m.content = '#ffffff';
+    const nextColor = own ? (isDarkTheme(t) ? '#000000' : '#ffffff')
+      : t === 'winter-dark' ? '#000000'
+      : t === 'winter-light' ? '#fcfcfc'
+      : t === 'dark' ? '#1a1a1a'
+      : '#ffffff';
+    if (m.content !== nextColor) m.content = nextColor;
   }
   if (document.head) themeColor();
   else document.addEventListener('DOMContentLoaded', themeColor, { once: true });
 
   function setTheme(next) {
     const t = normalizeTheme(next);
+    const prev = readTheme();
     const darkOn = isDarkTheme(t);
+    const root = getRoot();
+    const alreadySynced = prev === t && root && (
+      own
+        ? root.classList.contains('mat-feed-dark') === darkOn
+        : root.classList.contains('mat-dark') === darkOn && root.classList.contains('mat-winter') === isWinterTheme(t)
+    );
     try {
       localStorage.setItem(KEY_THEME, t);
       localStorage.setItem(KEY_DARK, darkOn ? '1' : '0');
     } catch {}
+    if (alreadySynced) return t;
     applyClasses(t);
     themeColor();
     window.__matDark.onChange?.(darkOn, t);

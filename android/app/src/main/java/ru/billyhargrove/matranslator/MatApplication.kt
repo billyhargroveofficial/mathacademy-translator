@@ -9,46 +9,89 @@ import androidx.webkit.ServiceWorkerClientCompat
 import androidx.webkit.ServiceWorkerControllerCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import androidx.webkit.WebViewOutcomeReceiver
 import androidx.webkit.WebViewStartUpConfig
+import androidx.webkit.WebViewStartUpResult
+import androidx.webkit.WebViewStartupException
+import java.security.SecureRandom
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MatApplication : Application() {
+
+    lateinit var prefs: Prefs
+        private set
+
+    lateinit var cacheDb: TranslationCacheDb
+        private set
+
+    lateinit var engine: TranslationEngine
+        private set
+
+    lateinit var bridgeToken: String
+        private set
+
+    private val swWired = AtomicBoolean(false)
+
     override fun onCreate() {
         super.onCreate()
-        // 1. Warm SharedPreferences XML asynchronously before MainActivity.onCreate()
-        getSharedPreferences("mat_prefs", MODE_PRIVATE)
-        // 2. Kick off two-phase asset preload off UI thread immediately
-        MatAssetStore.preloadAsync(this)
 
-        // 3. Async WebView Chromium startup + renderer warm-up + preconnect
-        try {
-            val startupExec = Executors.newSingleThreadExecutor { r ->
-                Thread(r, "mat-wv-startup").apply { isDaemon = true }
+        val bytes = ByteArray(16)
+        SecureRandom().nextBytes(bytes)
+        bridgeToken = bytes.joinToString("") { "%02x".format(it) }
+
+        prefs = Prefs(this)
+        cacheDb = TranslationCacheDb(this)
+        engine = TranslationEngine(prefs, cacheDb)
+
+        MatAssetStore.preloadAsync(this, bridgeToken)
+
+        val startupExec = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "mat-wv-startup").apply { isDaemon = true }
+        }
+        val completed = AtomicBoolean(false)
+        fun finishStartup(runReady: Boolean) {
+            if (!completed.compareAndSet(false, true)) return
+            try { startupExec.shutdown() } catch (_: Throwable) {}
+            if (runReady) onWebViewReady()
+        }
+
+        val safeExec = Executor { task ->
+            try {
+                startupExec.execute {
+                    try {
+                        task.run()
+                    } catch (_: Throwable) {
+                        finishStartup(runReady = false)
+                    }
+                }
+            } catch (_: Throwable) {
+                finishStartup(runReady = false)
             }
-            val cfg = WebViewStartUpConfig.Builder(startupExec).build()
+        }
+        try {
+            val cfg = WebViewStartUpConfig.Builder(safeExec).build()
             WebViewCompat.startUpWebView(
                 this,
                 cfg,
-                WebViewCompat.WebViewStartUpCallback {
-                    startupExec.shutdown()
-                    try {
-                        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-                            val profile = ProfileStore.getInstance().getOrCreateProfile(Profile.DEFAULT_PROFILE_NAME)
-                            if (WebViewFeature.isFeatureSupported(WebViewFeature.WARM_UP_RENDERER_PROCESS)) {
-                                profile.warmUpRendererProcess()
-                            }
-                            if (WebViewFeature.isFeatureSupported(WebViewFeature.PRECONNECT)) {
-                                profile.preconnect("https://www.mathacademy.com")
-                            }
-                        }
-                    } catch (_: Throwable) {
+                object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
+                    override fun onResult(result: WebViewStartUpResult) {
+                        finishStartup(runReady = true)
+                    }
+
+                    override fun onError(error: WebViewStartupException) {
+                        finishStartup(runReady = false)
                     }
                 }
             )
         } catch (_: Throwable) {
+            finishStartup(runReady = false)
         }
+    }
 
-        // 4. Intercept /__mat_assets__/ even if a site installs a ServiceWorker
+    fun ensureServiceWorkerClient() {
+        if (!swWired.compareAndSet(false, true)) return
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE) &&
                 WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)
@@ -62,6 +105,23 @@ class MatApplication : Application() {
                 )
             }
         } catch (_: Throwable) {
+            swWired.set(false)
         }
+    }
+
+    private fun onWebViewReady() {
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                val profile = ProfileStore.getInstance().getOrCreateProfile(Profile.DEFAULT_PROFILE_NAME)
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.WARM_UP_RENDERER_PROCESS)) {
+                    profile.warmUpRendererProcess()
+                }
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.PRECONNECT)) {
+                    profile.preconnect("https://www.mathacademy.com")
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        ensureServiceWorkerClient()
     }
 }

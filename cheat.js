@@ -185,6 +185,7 @@
     if (persist) {
       try { localStorage.setItem(SCALE_KEY, String(scale)); } catch {}
     }
+    if (typeof applyPos === 'function') applyPos();
   }
 
   for (const [btn, fn] of [
@@ -214,6 +215,7 @@
       openState[key] = !openState[key];
       sec.classList.toggle('mc-closed', !openState[key]);
       try { localStorage.setItem(OPEN_KEY, JSON.stringify(openState)); } catch {}
+      if (typeof applyPos === 'function') applyPos();
     });
 
     const body = document.createElement('div');
@@ -337,7 +339,7 @@
   const xpInput = document.createElement('input');
   xpInput.id = 'mat-xp-input';
   xpInput.type = 'text';
-  xpInput.inputMode = 'numeric';
+  xpInput.inputMode = window.__matAndroidInk ? 'text' : 'numeric';
   xpInput.placeholder = '+15, -5, =44';
   xpInput.autocomplete = 'off';
 
@@ -482,16 +484,28 @@
   xpBox.append(xpPop, xpPill);
   ui.append(panel, xpBox);
 
+  function getViewportDims() {
+    const cw = document.documentElement.clientWidth || window.innerWidth || 1200;
+    const ch = document.documentElement.clientHeight || window.innerHeight || 800;
+    const vv = window.visualViewport;
+    if (vv && vv.scale <= 1.05) {
+      return { vw: Math.min(cw, vv.width || cw), vh: Math.min(ch, vv.height || ch) };
+    }
+    return { vw: cw, vh: ch };
+  }
+
   function applyPos() {
     if (!pos) return;
-    const vw = document.documentElement.clientWidth || window.innerWidth || 1200;
-    const vh = document.documentElement.clientHeight || window.innerHeight || 800;
+    const { vw, vh } = getViewportDims();
     const w = Math.min(panel.offsetWidth || 260, vw - 12);
     const h = Math.min(panel.offsetHeight || 160, vh - 12);
+    const bottomReserve = 62;
     const x = Math.max(6, Math.min(vw - w - 6, pos.x));
-    const y = Math.max(6, Math.min(vh - Math.min(h, 120) - 6, pos.y));
+    const maxY = Math.max(6, vh - Math.min(h, 120) - bottomReserve);
+    const y = Math.max(6, Math.min(maxY, pos.y));
     panel.style.left = `${x}px`;
     panel.style.top = `${y}px`;
+    panel.style.maxHeight = `${Math.max(120, vh - y - bottomReserve)}px`;
   }
 
   let drag = null;
@@ -509,15 +523,24 @@
     pos = { x: e.clientX - drag.dx, y: e.clientY - drag.dy };
     applyPos();
   });
-  head.addEventListener('pointerup', (e) => {
+  const endDrag = (e) => {
     if (!drag) return;
     e.stopPropagation();
     drag = null;
     try { localStorage.setItem(POS_KEY, JSON.stringify(pos)); } catch {}
-  });
+  };
+  head.addEventListener('pointerup', endDrag);
+  head.addEventListener('pointercancel', endDrag);
+  head.addEventListener('lostpointercapture', endDrag);
 
+  let prevKeypadOpen = false;
   function syncTheme() {
     ui.dataset.theme = isDarkTheme() ? 'dark' : 'light';
+    const kpOpen = document.documentElement.classList.contains('mat-keypad-open');
+    if (kpOpen && !prevKeypadOpen) {
+      xpBox.classList.remove('mat-xp-open');
+    }
+    prevKeypadOpen = kpOpen;
   }
 
   function setCollapsed(next) {
@@ -536,6 +559,7 @@
   }, true);
 
   addEventListener('resize', applyPos, { passive: true });
+  window.visualViewport?.addEventListener('resize', applyPos, { passive: true });
 
   new MutationObserver(syncTheme).observe(document.documentElement, {
     attributes: true,
