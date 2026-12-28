@@ -356,14 +356,34 @@
     };
   }
 
-  function scheduleMetricsPush() {
-    if (!isAndroidNativeInk() || metricsRaf) return;
-    metricsRaf = requestAnimationFrame(() => {
-      metricsRaf = 0;
-      try {
-        window.MatNative?.onViewportMetrics?.(JSON.stringify(getViewportMetrics()));
-      } catch {}
-    });
+  let metricsTimer = 0;
+  let lastMetricsPushAt = 0;
+
+  function pushMetricsNow() {
+    metricsRaf = 0;
+    lastMetricsPushAt = performance.now();
+    try {
+      window.MatNative?.onViewportMetrics?.(JSON.stringify(getViewportMetrics()));
+    } catch {}
+  }
+
+  function scheduleMetricsPush(immediate = false) {
+    if (!isAndroidNativeInk()) return;
+    if (immediate) {
+      clearTimeout(metricsTimer);
+      metricsTimer = 0;
+      if (!metricsRaf) metricsRaf = requestAnimationFrame(pushMetricsNow);
+      return;
+    }
+    const elapsed = performance.now() - lastMetricsPushAt;
+    if (elapsed >= 120 && !metricsRaf) {
+      metricsRaf = requestAnimationFrame(pushMetricsNow);
+    }
+    clearTimeout(metricsTimer);
+    metricsTimer = setTimeout(() => {
+      metricsTimer = 0;
+      if (!metricsRaf) metricsRaf = requestAnimationFrame(pushMetricsNow);
+    }, 130);
   }
 
   function syncBarUI() {
@@ -388,8 +408,12 @@
     widthBtns.forEach((b, i) => b.classList.toggle('active', i === widthIdx));
     if (btnTheme) {
       const themeOn = window.__matDark ? window.__matDark.get() : dark;
-      btnTheme.innerHTML = themeOn ? SVG_ICONS.sun : SVG_ICONS.moon;
-      btnTheme.title = themeOn ? 'Светлая тема (Alt+Shift+D)' : 'Тёмная тема (Alt+Shift+D)';
+      const wantIcon = themeOn ? 'sun' : 'moon';
+      if (btnTheme.dataset.icon !== wantIcon) {
+        btnTheme.dataset.icon = wantIcon;
+        btnTheme.innerHTML = SVG_ICONS[wantIcon];
+        btnTheme.title = themeOn ? 'Светлая тема (Alt+Shift+D)' : 'Тёмная тема (Alt+Shift+D)';
+      }
     }
     if (btnCheat && window.__matCheat) {
       btnCheat.classList.toggle('active', window.__matCheat.isOpen());
@@ -465,9 +489,11 @@
       const midX = (p0.x + p2.x) * 0.5;
       const midY = (p0.y + p2.y) * 0.5;
       const sagitta = Math.hypot(ctrl.x - midX, ctrl.y - midY);
-      const subCurve = Math.ceil(Math.sqrt(sagitta / 0.16));
+      const sagittaTol = isAndroidNativeInk() ? 0.35 : 0.16;
+      const maxSub = isAndroidNativeInk() ? 8 : 20;
+      const subCurve = Math.ceil(Math.sqrt(sagitta / sagittaTol));
       const subRadius = Math.abs(p2.r - p0.r) > 0.4 ? Math.ceil(Math.abs(p2.r - p0.r) / 0.45) : 1;
-      const sub = Math.max(1, Math.min(20, Math.max(subCurve, subRadius)));
+      const sub = Math.max(1, Math.min(maxSub, Math.max(subCurve, subRadius)));
       for (let s = 1; s <= sub; s++) {
         const t = s / sub;
         const mt = 1 - t;
@@ -1118,65 +1144,65 @@
     try { hitLayer.releasePointerCapture(pid); } catch {}
   }
 
-  // Глобальный capture-перехват: гарантирует, что при быстром переносе пера из зоны кнопки/поля ответа
-  // (когда hitLayer ещё был в mat-draw-passthrough без промежуточного pointermove) штрих ВСЁ РАВНО начнётся!
-  window.addEventListener('pointerdown', (e) => {
-    if (isAndroidNativeInk() || !visible || tool === 'cursor' || dragBar) return;
-    if (e.button !== 0) return;
-    if (e.target && (e.target === uiLayer || uiLayer.contains(e.target))) return;
-    if (e.target === hitLayer) return; // обработает hitLayer.pointerdown ниже
-    if (isInteractiveUnderPoint(e.clientX, e.clientY)) {
-      setHoverPassThrough(true);
-      return;
-    }
-    beginDrawPointer(e);
-  }, { capture: true });
+  // На Android нативный InkHostLayout обрабатывает перо сам — не вешаем non-passive desktop capture listeners!
+  if (!isAndroidNativeInk()) {
+    window.addEventListener('pointerdown', (e) => {
+      if (!visible || tool === 'cursor' || dragBar) return;
+      if (e.button !== 0) return;
+      if (e.target && (e.target === uiLayer || uiLayer.contains(e.target))) return;
+      if (e.target === hitLayer) return; // обработает hitLayer.pointerdown ниже
+      if (isInteractiveUnderPoint(e.clientX, e.clientY)) {
+        setHoverPassThrough(true);
+        return;
+      }
+      beginDrawPointer(e);
+    }, { capture: true });
 
-  hitLayer.addEventListener('pointerdown', (e) => {
-    if (isAndroidNativeInk() || !visible || tool === 'cursor') return;
-    if (e.button !== 0) return;
-    if (isInteractiveUnderPoint(e.clientX, e.clientY)) {
-      setHoverPassThrough(true);
-      return;
-    }
-    beginDrawPointer(e);
-  });
+    hitLayer.addEventListener('pointerdown', (e) => {
+      if (!visible || tool === 'cursor') return;
+      if (e.button !== 0) return;
+      if (isInteractiveUnderPoint(e.clientX, e.clientY)) {
+        setHoverPassThrough(true);
+        return;
+      }
+      beginDrawPointer(e);
+    });
 
-  // Слушаем move/up/cancel на window в capture-фазе, чтобы штрих не рвался даже при срыве pointerCapture!
-  window.addEventListener('pointermove', (e) => {
-    lastHoverX = e.clientX;
-    lastHoverY = e.clientY;
-    if (activePointerId !== null) {
-      handleActivePointerMove(e);
-      return;
-    }
-    if (isAndroidNativeInk() || !visible || tool === 'cursor' || dragBar) return;
-    if (e.buttons !== 0) return;
-    scheduleHoverCheck();
-  }, { capture: true });
+    window.addEventListener('pointermove', (e) => {
+      lastHoverX = e.clientX;
+      lastHoverY = e.clientY;
+      if (activePointerId !== null) {
+        handleActivePointerMove(e);
+        return;
+      }
+      if (!visible || tool === 'cursor' || dragBar) return;
+      if (e.buttons !== 0) return;
+      scheduleHoverCheck();
+    }, { capture: true });
 
-  window.addEventListener('pointerup', (e) => {
-    if (activePointerId !== null && activePointerId === e.pointerId) {
-      endPointer(e);
+    window.addEventListener('pointerup', (e) => {
+      if (activePointerId !== null && activePointerId === e.pointerId) {
+        endPointer(e);
+        lastHoverX = e.clientX;
+        lastHoverY = e.clientY;
+        scheduleDelayedHoverCheck(60);
+        return;
+      }
+      if (!visible || tool === 'cursor' || activePointerId !== null) return;
       lastHoverX = e.clientX;
       lastHoverY = e.clientY;
       scheduleDelayedHoverCheck(60);
-      return;
-    }
-    if (isAndroidNativeInk() || !visible || tool === 'cursor' || activePointerId !== null) return;
-    lastHoverX = e.clientX;
-    lastHoverY = e.clientY;
-    scheduleDelayedHoverCheck(60);
-  }, { capture: true });
+    }, { capture: true });
 
-  window.addEventListener('pointercancel', handleLostOrCancel, { capture: true });
-  hitLayer.addEventListener('lostpointercapture', handleLostOrCancel);
-  hitLayer.addEventListener('dragstart', (e) => e.preventDefault());
+    window.addEventListener('pointercancel', handleLostOrCancel, { capture: true });
+    hitLayer.addEventListener('lostpointercapture', handleLostOrCancel);
+    hitLayer.addEventListener('dragstart', (e) => e.preventDefault());
 
-  document.addEventListener('click', () => {
-    if (isAndroidNativeInk() || !visible || tool === 'cursor' || activePointerId !== null) return;
-    scheduleDelayedHoverCheck(100);
-  }, { passive: true, capture: true });
+    document.addEventListener('click', () => {
+      if (!visible || tool === 'cursor' || activePointerId !== null) return;
+      scheduleDelayedHoverCheck(100);
+    }, { passive: true, capture: true });
+  }
 
   // --- Горячие клавиши (EN и RU через e.code) ---
   function isTypingTarget(el) {
@@ -1228,21 +1254,27 @@
     if (!isAndroidNativeInk() && visible && tool !== 'cursor' && activePointerId === null && lastHoverX >= 0) {
       scheduleHoverCheck();
     }
-    scheduleMetricsPush();
+    scheduleMetricsPush(false);
   }, { passive: true });
+
+  addEventListener('scrollend', () => scheduleMetricsPush(true), { passive: true });
 
   addEventListener('resize', () => {
     applyBarPos();
     if (hasMatDarkFilter()) syncDarkFixedFallback();
-    scheduleMetricsPush();
+    scheduleMetricsPush(true);
   }, { passive: true });
 
   if (window.visualViewport) {
-    window.visualViewport.addEventListener('scroll', scheduleMetricsPush, { passive: true });
-    window.visualViewport.addEventListener('resize', scheduleMetricsPush, { passive: true });
+    window.visualViewport.addEventListener('scroll', () => scheduleMetricsPush(false), { passive: true });
+    window.visualViewport.addEventListener('resize', () => scheduleMetricsPush(true), { passive: true });
   }
 
+  let lastObservedDark = isDarkTheme();
   new MutationObserver(() => {
+    const nextDark = isDarkTheme();
+    if (nextDark === lastObservedDark) return;
+    lastObservedDark = nextDark;
     syncBarUI();
     recolorAllSVG();
     syncDarkFixedFallback();
@@ -1324,7 +1356,6 @@
     strokes.push(s);
     createStrokeElement(s);
     if (extId) committedNativeIds.add(extId);
-    pushDrawStateToNative();
     return { ok: true, id: extId, count: strokes.length };
   }
 

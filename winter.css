@@ -2548,6 +2548,130 @@ html.mat-winter div.c281 {
   transform: none !important;
 }
 
+/* ==========================================================================
+   ANDROID TABLET (html.mat-android): 144Hz LOCKED COMPOSITOR FAST PATH
+   Убирает все backdrop-filter, mask-composite, fixed ::before, лишние тени и hover-переходы.
+   Десктопный Chrome не затронут.
+   ========================================================================== */
+html.mat-android.mat-winter {
+  --mw-nav-bg: #000000;
+  --mw-shadow-card: none;
+  --mw-shadow-hover: none;
+  --mw-shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --mw-cta-shadow: none;
+  --mw-bar-glow: none;
+}
+html.mat-android.mat-winter[data-mat-winter="light"] {
+  --mw-nav-bg: #fcfcfc;
+  --mw-shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+html.mat-android.mat-winter::before {
+  display: none !important;
+}
+html.mat-android.mat-winter body {
+  background-color: var(--mw-bg-deep) !important;
+  transition: none !important;
+}
+
+/* 0 backdrop-filter на всех fixed-шапках, карточках, меню, диалогах и виджетах */
+html.mat-android.mat-winter body > div:first-of-type:not(#wrap):not([data-mat-draw]):not([data-mat-cheat]):not([data-mat-calc]):not([data-mat-gem]):not(#mat-badge):not(#mat-winter-scene):not(#mat-winter-bg):not(#mat-winter-fg),
+html.mat-android.mat-winter [data-mat-w="topbar-bg"],
+html.mat-android.mat-winter #wrap > div#header,
+html.mat-android.mat-winter div#header:has(#progressBar),
+html.mat-android.mat-winter #coursesMenu,
+html.mat-android.mat-winter #userMenu,
+html.mat-android.mat-winter #adminMenu,
+html.mat-android.mat-winter #contentMenu,
+html.mat-android.mat-winter #i473,
+html.mat-android.mat-winter div.menu,
+html.mat-android.mat-winter div.selectListOptions,
+html.mat-android.mat-winter div.sidebarFrame,
+html.mat-android.mat-winter #leaderboardFrame > div:last-child:not(#leaderboardTableFrame):not(#leaderboardHeader),
+html.mat-android.mat-winter [id^="task-"]:not(.taskCompleted),
+html.mat-android.mat-winter div.taskCompleted,
+html.mat-android.mat-winter div.step,
+html.mat-android.mat-winter div.question,
+html.mat-android.mat-winter div.questionWidget,
+html.mat-android.mat-winter div.unit,
+html.mat-android.mat-winter div#confirmationDialog,
+html.mat-android.mat-winter div#processingDialog,
+html.mat-android.mat-winter div#flagContentDialog,
+html.mat-android.mat-winter div#messageBox,
+html.mat-android.mat-winter div#supportDialog,
+html.mat-android.mat-winter div#xpGoalsDialog,
+html.mat-android.mat-winter div#courseDialog,
+html.mat-android.mat-winter div#i884,
+html.mat-android.mat-winter span.c998,
+html.mat-android.mat-winter div.c938,
+html.mat-android.mat-winter div.c396,
+html.mat-android.mat-winter .tooltip,
+html.mat-android.mat-winter [role="tooltip"],
+html.mat-android.mat-winter div#i672,
+html.mat-android.mat-winter [data-mat-w="card"],
+html.mat-android.mat-winter #mat-badge,
+html.mat-android #mat-draw-bar,
+html.mat-android #mat-calc-toggle,
+html.mat-android #mat-calc-panel,
+html.mat-android #mat-xp-pill,
+html.mat-android #mat-xp-pop {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.mat-android.mat-winter body > div:first-of-type:not(#wrap):not([data-mat-draw]):not([data-mat-cheat]):not([data-mat-calc]):not([data-mat-gem]):not(#mat-badge):not(#mat-winter-scene):not(#mat-winter-bg):not(#mat-winter-fg),
+html.mat-android.mat-winter [data-mat-w="topbar-bg"],
+html.mat-android.mat-winter #wrap > div#header,
+html.mat-android.mat-winter div#header:has(#progressBar),
+html.mat-android.mat-winter #progressBarPreviousButton,
+html.mat-android.mat-winter #progressBarNextButton,
+html.mat-android.mat-winter #exitButton,
+html.mat-android.mat-winter #knowledgeGraph-closeButton,
+html.mat-android.mat-winter #courseProgress > div {
+  box-shadow: none !important;
+}
+
+html.mat-android.mat-winter div.taskCompleted {
+  box-shadow: none !important;
+  border-left: 3px solid var(--mw-emerald-soft) !important;
+}
+
+html.mat-android.mat-winter div.sidebarFrame,
+html.mat-android.mat-winter [id^="task-"],
+html.mat-android.mat-winter div.step,
+html.mat-android.mat-winter div.question,
+html.mat-android.mat-winter div.questionWidget,
+html.mat-android.mat-winter div.unit {
+  isolation: auto !important;
+  transition: none !important;
+}
+html.mat-android.mat-winter div.sidebarFrame::before,
+html.mat-android.mat-winter div.sidebarFrame::after,
+html.mat-android.mat-winter [id^="task-"]::before,
+html.mat-android.mat-winter [id^="task-"]::after,
+html.mat-android.mat-winter div.step::after,
+html.mat-android.mat-winter div.question::after,
+html.mat-android.mat-winter div.questionWidget::after,
+html.mat-android.mat-winter div.unit::after {
+  display: none !important;
+  content: none !important;
+}
+html.mat-android.mat-winter [id^="task-"]:not(.taskCompleted):hover,
+html.mat-android.mat-winter div.taskCompleted:hover,
+html.mat-android.mat-winter div.unit:hover {
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+html.mat-android #mat-draw-bar {
+  background: rgba(17, 17, 19, 0.96) !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32) !important;
+}
+html.mat-android #mat-draw-ui[data-theme="light"] #mat-draw-bar {
+  background: rgba(252, 252, 253, 0.96) !important;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12) !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html.mat-winter *,
   html.mat-winter *::before,

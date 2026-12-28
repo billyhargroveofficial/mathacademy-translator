@@ -15,6 +15,7 @@
   const SKIP_SEL = '[data-mat-draw],[data-mat-cheat],[data-mat-calc],[data-mat-gem],#mat-badge,#mat-winter-scene,#mat-winter-bg,#mat-winter-fg,mjx-container,.MathJax,.katex,.mq-math-mode,.mq-editable-field,.calcw,.CtxtMenu_Menu,.CtxtMenu_Info,svg,img,canvas,script,style,link,meta';
 
   const isWinter = () => root.classList.contains('mat-winter');
+  const isAndroid = () => !!window.__matAndroidInk || root.classList.contains('mat-android');
   const winterMode = () => root.getAttribute('data-mat-winter') === 'light' ? 'light' : 'dark';
   const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -319,6 +320,7 @@
   }
 
   function ensureCornerFrost() {
+    if (isAndroid()) return;
     const mode = winterMode();
     if (frostMode === mode) return;
     frostMode = mode;
@@ -596,7 +598,7 @@
   }
 
   function mountSnow() {
-    if (!document.body) return;
+    if (isAndroid() || !document.body) return;
     if (!bgCanvas) {
       bgCanvas = document.createElement('canvas');
       bgCanvas.id = 'mat-winter-bg';
@@ -640,7 +642,7 @@
   let pendingX = 0, pendingY = 0;
 
   function attachSpotlight(el) {
-    if (spotlightEls.has(el)) return;
+    if (isAndroid() || spotlightEls.has(el)) return;
     spotlightEls.add(el);
     el.setAttribute('data-mat-w-spot', '1');
     el.addEventListener('pointerenter', () => {
@@ -661,25 +663,27 @@
     }, { passive: true });
   }
 
-  window.addEventListener('pointermove', (e) => {
-    if (!activeSpotEl || !isWinter()) return;
-    pendingX = e.clientX;
-    pendingY = e.clientY;
-    if (!spotRaf) {
-      spotRaf = requestAnimationFrame(() => {
-        spotRaf = 0;
-        if (!activeSpotEl || !activeSpotEl.isConnected) { activeSpotEl = activeSpotRect = null; return; }
-        if (!activeSpotRect) activeSpotRect = activeSpotEl.getBoundingClientRect();
-        activeSpotEl.style.setProperty('--mx', `${(pendingX - activeSpotRect.left).toFixed(1)}px`);
-        activeSpotEl.style.setProperty('--my', `${(pendingY - activeSpotRect.top).toFixed(1)}px`);
-      });
-    }
-  }, { passive: true });
+  if (!isAndroid()) {
+    window.addEventListener('pointermove', (e) => {
+      if (!activeSpotEl || !isWinter()) return;
+      pendingX = e.clientX;
+      pendingY = e.clientY;
+      if (!spotRaf) {
+        spotRaf = requestAnimationFrame(() => {
+          spotRaf = 0;
+          if (!activeSpotEl || !activeSpotEl.isConnected) { activeSpotEl = activeSpotRect = null; return; }
+          if (!activeSpotRect) activeSpotRect = activeSpotEl.getBoundingClientRect();
+          activeSpotEl.style.setProperty('--mx', `${(pendingX - activeSpotRect.left).toFixed(1)}px`);
+          activeSpotEl.style.setProperty('--my', `${(pendingY - activeSpotRect.top).toFixed(1)}px`);
+        });
+      }
+    }, { passive: true });
 
-  window.addEventListener('scroll', () => { activeSpotRect = null; }, { passive: true });
+    window.addEventListener('scroll', () => { activeSpotRect = null; }, { passive: true });
+  }
 
   function runSpringChoreography() {
-    if (!isWinter() || reducedMotion()) return;
+    if (isAndroid() || !isWinter() || reducedMotion()) return;
     const easeSmooth = getComputedStyle(root).getPropertyValue('--mw-spring-smooth').trim()
       || 'cubic-bezier(0.22, 1, 0.36, 1)';
 
@@ -774,61 +778,59 @@
   const GLASS_CARDS_SEL = '.sidebarFrame, [id^="task-"], .step, .question, .questionWidget, .unit, #courseProgress > div, div.taskCompleted';
   const CTA_ANCESTOR_SEL = '.selected, .selectListOption, .button, a.button, .continueButton, .questionWidget-submitButton, #i406, #i701, #i190, [data-mat-w="cta"]';
 
-  // Динамическая синхронизация интерактивных состояний урока/квиза/прогресса (вызывается быстро без полного обхода)
+  function setAttrIfChanged(el, name, val) {
+    if (val == null) {
+      if (el.hasAttribute(name)) el.removeAttribute(name);
+    } else if (el.getAttribute(name) !== val) {
+      el.setAttribute(name, val);
+    }
+  }
+
+  // Динамическая синхронизация интерактивных состояний урока/квиза/прогресса (read -> write без layout thrashing)
   function syncDynamicControls() {
     if (!isWinter()) return;
+    const ops = [];
+    for (const hb of document.querySelectorAll('div.questionWidget-healthFrame > div')) {
+      const bg = parseRgb(hb.style.backgroundColor || getComputedStyle(hb).backgroundColor);
+      ops.push([hb, 'data-mat-w-health', (bg && isBlueTint(bg[0], bg[1], bg[2])) ? 'blue' : null]);
+    }
+    for (const arr of document.querySelectorAll('[id^="unitArrow-"]')) {
+      const mod = document.getElementById('unitModules-' + arr.id.slice('unitArrow-'.length));
+      ops.push([arr, 'data-mat-w-open', (mod && mod.offsetHeight > 0) ? '1' : null]);
+    }
     for (const id of ['progressBarPreviousButton', 'progressBarNextButton']) {
       const btn = document.getElementById(id);
       if (!btn) continue;
       const dis = btn.classList.contains('c670') || btn.classList.contains('c668');
-      if (dis) btn.setAttribute('data-mat-w-dis', '1');
-      else btn.removeAttribute('data-mat-w-dis');
+      ops.push([btn, 'data-mat-w-dis', dis ? '1' : null]);
     }
     for (const seg of document.querySelectorAll('[id^="stepButton-"]')) {
       const raw = (seg.style.backgroundColor || '').toLowerCase();
       const cls = seg.className || '';
-      if (/correct|green/.test(cls) || /rgb\(\s*0\s*,\s*1[02]\d/.test(raw) || raw === 'green') {
-        seg.setAttribute('data-mat-w-step', 'correct');
-      } else if (/incorrect|wrong|red/.test(cls) || /rgb\(\s*2\d\d\s*,\s*0/.test(raw) || raw === 'red') {
-        seg.setAttribute('data-mat-w-step', 'incorrect');
-      } else if (seg.classList.contains('c1076') || /completed|done|visited/.test(cls) || (raw && !seg.classList.contains('current'))) {
-        seg.setAttribute('data-mat-w-step', 'done');
-      } else {
-        seg.removeAttribute('data-mat-w-step');
-      }
+      let val = null;
+      if (/correct|green/.test(cls) || /rgb\(\s*0\s*,\s*1[02]\d/.test(raw) || raw === 'green') val = 'correct';
+      else if (/incorrect|wrong|red/.test(cls) || /rgb\(\s*2\d\d\s*,\s*0/.test(raw) || raw === 'red') val = 'incorrect';
+      else if (seg.classList.contains('c1076') || /completed|done|visited/.test(cls) || (raw && !seg.classList.contains('current'))) val = 'done';
+      ops.push([seg, 'data-mat-w-step', val]);
     }
     for (const c of document.querySelectorAll('div.questionWidget-choiceLetterCircle')) {
       const bg = parseRgb(c.style.backgroundColor);
       const isFilled = !!(bg && bg[3] > 0.2 && (bg[0] + bg[1] + bg[2]) < 680);
       const colRaw = (c.style.color || '').toLowerCase();
       const whiteInk = colRaw === 'white' || colRaw === '#fff' || colRaw === '#ffffff' || colRaw === 'rgb(255, 255, 255)';
-      if (bg && bg[1] > bg[0] + 25 && bg[1] > bg[2] + 20) {
-        c.setAttribute('data-mat-w-choice', 'correct');
-      } else if (bg && bg[0] > bg[1] + 40 && bg[0] > bg[2] + 40) {
-        c.setAttribute('data-mat-w-choice', 'incorrect');
-      } else if (c.classList.contains('selected') || isFilled || whiteInk) {
-        c.setAttribute('data-mat-w-choice', 'selected');
-      } else {
-        c.removeAttribute('data-mat-w-choice');
-      }
+      let val = null;
+      if (bg && bg[1] > bg[0] + 25 && bg[1] > bg[2] + 20) val = 'correct';
+      else if (bg && bg[0] > bg[1] + 40 && bg[0] > bg[2] + 40) val = 'incorrect';
+      else if (c.classList.contains('selected') || isFilled || whiteInk) val = 'selected';
+      ops.push([c, 'data-mat-w-choice', val]);
     }
     for (const sb of document.querySelectorAll('div.questionWidget-submitButton')) {
       const bg = parseRgb(sb.style.backgroundColor);
       const dis = sb.classList.contains('c110') || sb.classList.contains('disabled')
         || (bg && bg[0] > 180 && bg[1] > 180 && bg[2] > 180 && Math.abs(bg[0] - bg[2]) < 15);
-      if (dis) sb.setAttribute('data-mat-w-dis', '1');
-      else sb.removeAttribute('data-mat-w-dis');
+      ops.push([sb, 'data-mat-w-dis', dis ? '1' : null]);
     }
-    for (const hb of document.querySelectorAll('div.questionWidget-healthFrame > div')) {
-      const bg = parseRgb(hb.style.backgroundColor || getComputedStyle(hb).backgroundColor);
-      if (bg && isBlueTint(bg[0], bg[1], bg[2])) hb.setAttribute('data-mat-w-health', 'blue');
-      else hb.removeAttribute('data-mat-w-health');
-    }
-    for (const arr of document.querySelectorAll('[id^="unitArrow-"]')) {
-      const mod = document.getElementById('unitModules-' + arr.id.slice('unitArrow-'.length));
-      if (mod && mod.offsetHeight > 0) arr.setAttribute('data-mat-w-open', '1');
-      else arr.removeAttribute('data-mat-w-open');
-    }
+    for (const [el, attr, val] of ops) setAttrIfChanged(el, attr, val);
   }
 
   function scanSurfaces(scanRoot = null) {
@@ -989,7 +991,7 @@
       el.setAttribute(attr, val);
     }
 
-    runSpringChoreography();
+    if (!isAndroid()) requestAnimationFrame(runSpringChoreography);
   }
 
   let scanTimer = 0;

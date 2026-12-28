@@ -9,147 +9,215 @@
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
-        android:layout_height="42dp"
+        android:layout_height="44dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="4dp"
-        android:paddingEnd="8dp"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
         android:background="#000000">
 
-        <TextView
-            android:id="@+id/btnBack"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:gravity="center"
-            android:text="←"
-            android:textColor="#F5F5F5"
-            android:textSize="18sp"
-            android:contentDescription="Назад" />
+        <!-- Left: Segmented Navigation Capsule -->
+        <LinearLayout
+            android:id="@+id/navCluster"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="1dp"
+            android:paddingEnd="1dp">
 
-        <TextView
-            android:id="@+id/btnReload"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:gravity="center"
-            android:text="↻"
-            android:textColor="#F5F5F5"
-            android:textSize="18sp"
-            android:contentDescription="Обновить" />
+            <ImageButton
+                android:id="@+id/btnBack"
+                android:layout_width="32dp"
+                android:layout_height="28dp"
+                android:background="@drawable/bg_chrome_icon_btn"
+                android:contentDescription="Назад"
+                android:padding="0dp"
+                android:scaleType="center"
+                android:src="@drawable/ic_back" />
 
-        <TextView
-            android:id="@+id/btnHome"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:gravity="center"
-            android:text="⌂"
-            android:textColor="#F5F5F5"
-            android:textSize="18sp"
-            android:contentDescription="MathAcademy" />
+            <View
+                android:id="@+id/navSep1"
+                android:layout_width="1dp"
+                android:layout_height="14dp"
+                android:background="#222222" />
 
+            <ImageButton
+                android:id="@+id/btnReload"
+                android:layout_width="32dp"
+                android:layout_height="28dp"
+                android:background="@drawable/bg_chrome_icon_btn"
+                android:contentDescription="Обновить"
+                android:padding="0dp"
+                android:scaleType="center"
+                android:src="@drawable/ic_reload" />
+
+            <View
+                android:id="@+id/navSep2"
+                android:layout_width="1dp"
+                android:layout_height="14dp"
+                android:background="#222222" />
+
+            <ImageButton
+                android:id="@+id/btnHome"
+                android:layout_width="32dp"
+                android:layout_height="28dp"
+                android:background="@drawable/bg_chrome_icon_btn"
+                android:contentDescription="MathAcademy"
+                android:padding="0dp"
+                android:scaleType="center"
+                android:src="@drawable/ic_home" />
+        </LinearLayout>
+
+        <!-- Center: Clean Page Title -->
         <TextView
             android:id="@+id/tvTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:includeFontPadding="false"
+            android:letterSpacing="-0.01"
             android:maxLines="1"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
             android:text="MathAcademy"
-            android:textColor="#A3A3A3"
+            android:textColor="#8E8E93"
             android:textSize="13sp" />
 
-        <TextView
+        <!-- Right-Center: Unified Monochrome Action Chips (28dp height, 8dp radius, 1dp hairline) -->
+        <LinearLayout
             android:id="@+id/btnGemini"
             android:layout_width="wrap_content"
             android:layout_height="28dp"
             android:layout_marginEnd="6dp"
-            android:background="@drawable/pill_bg"
-            android:backgroundTint="#181818"
+            android:clickable="true"
+            android:contentDescription="Портал Gemini"
+            android:focusable="true"
             android:gravity="center"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:text="✦ Gemini"
-            android:textColor="#7DD3FC"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:contentDescription="Портал Gemini" />
+            android:orientation="horizontal"
+            android:paddingStart="9dp"
+            android:paddingEnd="10dp">
+
+            <ImageView
+                android:id="@+id/ivGeminiIcon"
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_sparkle" />
+
+            <TextView
+                android:id="@+id/tvGeminiLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:text="Gemini"
+                android:textColor="#F4F4F5"
+                android:textSize="12sp" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/btnScale"
             android:layout_width="wrap_content"
             android:layout_height="28dp"
             android:layout_marginEnd="6dp"
-            android:background="@drawable/pill_bg"
-            android:backgroundTint="#181818"
+            android:clickable="true"
+            android:contentDescription="Масштаб интерфейса"
+            android:focusable="true"
+            android:fontFamily="sans-serif-medium"
+            android:fontFeatureSettings="tnum"
             android:gravity="center"
+            android:includeFontPadding="false"
             android:minWidth="46dp"
             android:paddingStart="9dp"
             android:paddingEnd="9dp"
             android:text="95%"
-            android:textColor="#F5F5F5"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:contentDescription="Масштаб интерфейса" />
+            android:textColor="#F4F4F5"
+            android:textSize="12sp" />
 
-        <TextView
+        <LinearLayout
             android:id="@+id/btnTranslate"
             android:layout_width="wrap_content"
             android:layout_height="28dp"
-            android:layout_marginEnd="4dp"
-            android:background="@drawable/pill_bg"
+            android:clickable="true"
+            android:contentDescription="Перевод RU/EN"
+            android:focusable="true"
             android:gravity="center"
-            android:minWidth="44dp"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:text="RU"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:contentDescription="Перевод RU/EN" />
+            android:minWidth="48dp"
+            android:orientation="horizontal"
+            android:paddingStart="9dp"
+            android:paddingEnd="10dp">
 
-        <TextView
+            <View
+                android:id="@+id/viewTranslateDot"
+                android:layout_width="6dp"
+                android:layout_height="6dp"
+                android:background="@drawable/status_dot" />
+
+            <TextView
+                android:id="@+id/tvTranslateLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:fontFamily="sans-serif-medium"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:text="RU"
+                android:textColor="#F4F4F5"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Hairline Divider between Content Controls & Window Chrome -->
+        <View
+            android:id="@+id/topBarSep"
+            android:layout_width="1dp"
+            android:layout_height="16dp"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="6dp"
+            android:background="#222222" />
+
+        <!-- Right: Crisp Chrome Utility Icons -->
+        <ImageButton
             android:id="@+id/btnDark"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:gravity="center"
-            android:text="☀"
-            android:textColor="#7DD3FC"
-            android:textSize="17sp"
-            android:contentDescription="Тёмная/светлая тема" />
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_marginEnd="2dp"
+            android:background="@drawable/bg_chrome_icon_btn"
+            android:contentDescription="Тёмная/светлая тема"
+            android:padding="0dp"
+            android:scaleType="center"
+            android:src="@drawable/ic_sun" />
 
-        <TextView
+        <ImageButton
             android:id="@+id/btnFullscreen"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:gravity="center"
-            android:text="⛶"
-            android:textColor="#F5F5F5"
-            android:textSize="16sp"
-            android:contentDescription="Полноэкранный режим" />
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_marginEnd="2dp"
+            android:background="@drawable/bg_chrome_icon_btn"
+            android:contentDescription="Полноэкранный режим"
+            android:padding="0dp"
+            android:scaleType="center"
+            android:src="@drawable/ic_fullscreen" />
 
-        <TextView
+        <ImageButton
             android:id="@+id/btnSettings"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:gravity="center"
-            android:text="⚙"
-            android:textColor="#F5F5F5"
-            android:textSize="17sp"
-            android:contentDescription="Настройки" />
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:background="@drawable/bg_chrome_icon_btn"
+            android:contentDescription="Настройки"
+            android:padding="0dp"
+            android:scaleType="center"
+            android:src="@drawable/ic_settings" />
     </LinearLayout>
 
     <View
         android:id="@+id/divider"
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:background="#1F1F1F" />
+        android:background="#1A1A1A" />
 
     <FrameLayout
         android:id="@+id/canvasContainer"
@@ -162,7 +230,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent">
 
-            <WebView
+            <ru.billyhargrove.matranslator.MathWebView
                 android:id="@+id/webView"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
@@ -183,27 +251,25 @@
             android:layout_gravity="top"
             android:max="100"
             android:progress="0"
-            android:progressTint="#7DD3FC"
+            android:progressTint="#38BDF8"
             android:visibility="gone" />
 
-        <TextView
+        <ImageButton
             android:id="@+id/btnExitFullscreen"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:layout_gravity="top|start"
-            android:layout_marginStart="8dp"
-            android:layout_marginTop="8dp"
-            android:alpha="0.55"
-            android:background="@drawable/pill_bg"
-            android:backgroundTint="#181818"
-            android:gravity="center"
-            android:text="☰"
-            android:textColor="#F5F5F5"
-            android:textSize="14sp"
-            android:visibility="gone"
-            android:contentDescription="Показать верхнюю панель" />
+            android:layout_marginStart="10dp"
+            android:layout_marginTop="10dp"
+            android:alpha="0.86"
+            android:contentDescription="Показать верхнюю панель"
+            android:elevation="6dp"
+            android:padding="0dp"
+            android:scaleType="center"
+            android:src="@drawable/ic_menu"
+            android:visibility="gone" />
 
-        <!-- Плавающий нативный портал Gemini (сворачивается без перезагрузки чата, перетаскивается, ресайзится, с масштабом и кнопкой скриншота задачи) -->
+        <!-- Floating Native Gemini Portal (WebView lazily created on first open) -->
         <LinearLayout
             android:id="@+id/geminiPanel"
             android:layout_width="420dp"
@@ -211,110 +277,132 @@
             android:layout_gravity="bottom|end"
             android:layout_marginEnd="62dp"
             android:layout_marginBottom="16dp"
+            android:clickable="true"
             android:clipToOutline="true"
-            android:elevation="16dp"
+            android:elevation="20dp"
+            android:focusable="true"
             android:orientation="vertical"
             android:visibility="gone">
 
             <LinearLayout
                 android:id="@+id/geminiHeader"
                 android:layout_width="match_parent"
-                android:layout_height="40dp"
+                android:layout_height="42dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="10dp"
-                android:paddingEnd="6dp">
+                android:paddingStart="12dp"
+                android:paddingEnd="8dp">
+
+                <ImageView
+                    android:id="@+id/ivGemTitleIcon"
+                    android:layout_width="15dp"
+                    android:layout_height="15dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_sparkle" />
 
                 <TextView
                     android:id="@+id/tvGemTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="✦ Gemini"
-                    android:textColor="#7DD3FC"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
+                    android:layout_marginStart="6dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:includeFontPadding="false"
+                    android:text="Gemini"
+                    android:textColor="#F4F4F5"
+                    android:textSize="13sp" />
 
                 <SeekBar
                     android:id="@+id/sbGemZoom"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="10dp"
                     android:layout_weight="1"
                     android:max="11"
-                    android:progress="5" />
+                    android:maxHeight="16dp"
+                    android:minHeight="16dp"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:progress="5"
+                    android:progressDrawable="@drawable/bg_seekbar_track"
+                    android:splitTrack="false"
+                    android:thumb="@drawable/bg_seekbar_thumb" />
 
                 <TextView
                     android:id="@+id/tvGemZoom"
                     android:layout_width="38dp"
-                    android:layout_height="28dp"
+                    android:layout_height="26dp"
+                    android:background="@drawable/bg_chrome_icon_btn"
+                    android:fontFamily="sans-serif-medium"
+                    android:fontFeatureSettings="tnum"
                     android:gravity="center"
+                    android:includeFontPadding="false"
                     android:text="85%"
-                    android:textColor="#A3A3A3"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
+                    android:textColor="#8E8E93"
+                    android:textSize="11sp" />
 
-                <TextView
+                <View
+                    android:id="@+id/geminiHeaderSep"
+                    android:layout_width="1dp"
+                    android:layout_height="14dp"
+                    android:layout_marginStart="4dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="#222222" />
+
+                <ImageButton
                     android:id="@+id/btnGemShot"
-                    android:layout_width="32dp"
+                    android:layout_width="30dp"
                     android:layout_height="30dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:gravity="center"
-                    android:text="📷"
-                    android:textColor="#7DD3FC"
-                    android:textSize="15sp"
-                    android:contentDescription="Скриншот задачи в чат Gemini" />
+                    android:layout_marginEnd="2dp"
+                    android:background="@drawable/bg_chrome_icon_btn"
+                    android:contentDescription="Скриншот задачи в чат Gemini"
+                    android:padding="0dp"
+                    android:scaleType="center"
+                    android:src="@drawable/ic_camera" />
 
-                <TextView
+                <ImageButton
                     android:id="@+id/btnGemWide"
                     android:layout_width="30dp"
                     android:layout_height="30dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:gravity="center"
-                    android:text="⤢"
-                    android:textColor="#F5F5F5"
-                    android:textSize="14sp"
-                    android:contentDescription="Размер окна" />
+                    android:layout_marginEnd="2dp"
+                    android:background="@drawable/bg_chrome_icon_btn"
+                    android:contentDescription="Размер окна"
+                    android:padding="0dp"
+                    android:scaleType="center"
+                    android:src="@drawable/ic_expand" />
 
-                <TextView
+                <ImageButton
                     android:id="@+id/btnGemReload"
                     android:layout_width="30dp"
                     android:layout_height="30dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:gravity="center"
-                    android:text="↻"
-                    android:textColor="#F5F5F5"
-                    android:textSize="15sp"
-                    android:contentDescription="Обновить Gemini" />
+                    android:layout_marginEnd="2dp"
+                    android:background="@drawable/bg_chrome_icon_btn"
+                    android:contentDescription="Обновить Gemini"
+                    android:padding="0dp"
+                    android:scaleType="center"
+                    android:src="@drawable/ic_reload" />
 
-                <TextView
+                <ImageButton
                     android:id="@+id/btnGemClose"
                     android:layout_width="30dp"
                     android:layout_height="30dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:gravity="center"
-                    android:text="✕"
-                    android:textColor="#F5F5F5"
-                    android:textSize="14sp"
-                    android:contentDescription="Свернуть Gemini" />
+                    android:background="@drawable/bg_chrome_icon_btn"
+                    android:contentDescription="Свернуть Gemini"
+                    android:padding="0dp"
+                    android:scaleType="center"
+                    android:src="@drawable/ic_close" />
             </LinearLayout>
 
             <View
                 android:id="@+id/geminiDivider"
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:background="#1F1F1F" />
+                android:background="#1A1A1A" />
 
             <FrameLayout
+                android:id="@+id/geminiWebViewContainer"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1">
-
-                <WebView
-                    android:id="@+id/geminiWebView"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:focusable="true"
-                    android:focusableInTouchMode="true" />
 
                 <ProgressBar
                     android:id="@+id/geminiProgress"
@@ -324,19 +412,22 @@
                     android:layout_gravity="top"
                     android:max="100"
                     android:progress="0"
-                    android:progressTint="#7DD3FC"
+                    android:progressTint="#38BDF8"
                     android:visibility="gone" />
             </FrameLayout>
         </LinearLayout>
     </FrameLayout>
 
-    <!-- Нативная компактная математическая панель ввода (Tab, стрелки, дроби, корни, степени, цифры/функции, переключение на системную клавиатуру) -->
+    <!-- Нативная адаптивная математическая панель (2 ряда в landscape, 3 ряда в portrait, 1 ряд при системной клавиатуре) -->
     <LinearLayout
         android:id="@+id/mathPadContainer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:background="#0B0B0B"
+        android:background="#050506"
+        android:elevation="8dp"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:focusable="false"
         android:focusableInTouchMode="false"
         android:visibility="gone">
@@ -353,10 +444,11 @@
             android:layout_height="44dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp"
-            android:paddingTop="4dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:paddingTop="5dp"
             android:paddingBottom="3dp"
+            android:clipChildren="false"
             android:focusable="false"
             android:focusableInTouchMode="false" />
 
@@ -366,11 +458,27 @@
             android:layout_height="46dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
             android:paddingTop="2dp"
             android:paddingBottom="5dp"
+            android:clipChildren="false"
             android:focusable="false"
             android:focusableInTouchMode="false" />
+
+        <LinearLayout
+            android:id="@+id/mathPadRow3"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:paddingTop="2dp"
+            android:paddingBottom="6dp"
+            android:clipChildren="false"
+            android:focusable="false"
+            android:focusableInTouchMode="false"
+            android:visibility="gone" />
     </LinearLayout>
 </LinearLayout>

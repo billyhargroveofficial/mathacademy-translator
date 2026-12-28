@@ -21,8 +21,8 @@
       '.mat-art-head', '#infobox', '#mat-nav', '#mat-nav-btn',
     ] : []),
   ].join(',');
-  const IGNORE_MUT = '#mat-badge, [data-mat-draw], [data-mat-cheat], [data-mat-calc], [data-mat-gem], #mat-calc-ui, #mat-gem-ui, #mat-winter-scene, #mat-winter-bg, #mat-winter-fg';
-  const BATCH_UNITS = 12, BATCH_CHARS = 1800, VIEW_UNITS = 3, VIEW_CHARS = 500, CONCURRENCY = 8;
+  const IGNORE_MUT = '#mat-badge, [data-mat-draw], [data-mat-cheat], [data-mat-calc], [data-mat-gem], #mat-calc-ui, #mat-gem-ui, #mat-winter-scene, #mat-winter-bg, #mat-winter-fg, .mq-editable-field, .mq-math-mode, .mq-cursor, mjx-container, .MathJax, .c582';
+  const BATCH_UNITS = 10, BATCH_CHARS = 1500, VIEW_UNITS = 5, VIEW_CHARS = 750, CONCURRENCY = 8;
 
   const done = new WeakMap();   // unit -> {src, tr, nodes, orig, origKids, text}
   const pending = new WeakSet();
@@ -47,32 +47,45 @@
     clearTimeout(sessTimer);
     sessTimer = setTimeout(() => {
       try {
-        sessionStorage.setItem(SESS_KEY(), JSON.stringify(Array.from(trCache.entries()).slice(-260)));
+        sessionStorage.setItem(SESS_KEY(), JSON.stringify(Array.from(trCache.entries()).slice(-600)));
       } catch {}
     }, 350);
   }
   loadSessionCache();
 
-  const isBlock = (el) => {
-    const d = getComputedStyle(el).display;
-    return (d !== 'inline' && d !== 'contents' && d !== 'none') || el.tagName === 'TD' || el.tagName === 'LI';
-  };
-  const isHiddenSelf = (el) => getComputedStyle(el).display === 'none';
+  function getDisplay(el, cache) {
+    if (cache) {
+      let d = cache.get(el);
+      if (d !== undefined) return d;
+      d = getComputedStyle(el).display;
+      cache.set(el, d);
+      return d;
+    }
+    return getComputedStyle(el).display;
+  }
+  const isBlockDisplay = (el, d) =>
+    (d !== 'inline' && d !== 'contents' && d !== 'none') || el.tagName === 'TD' || el.tagName === 'LI';
+  const isBlock = (el) => isBlockDisplay(el, getComputedStyle(el).display);
   const hasWords = (s) => /[A-Za-z]{2,}/.test(s);
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const RAW_TEX = /\\\(|\\\[|\$(?!\d[\d,.]*(?:\s|[.,;:!?)]|$))[^$\n]+\$/;
 
-  function blockOf(node) {
-    for (let el = node.parentElement; el && el !== document.body; el = el.parentElement) {
-      const d = getComputedStyle(el).display;
-      if (d === 'none') return null; // не выпрыгиваем вверх на контейнер-родитель
-      if ((d !== 'inline' && d !== 'contents') || el.tagName === 'TD' || el.tagName === 'LI') return el;
+  function blockOf(node, displayCache, blockCache) {
+    const p = node.parentElement;
+    if (!p || p === document.body) return null;
+    if (blockCache && blockCache.has(p)) return blockCache.get(p);
+    let res = null;
+    for (let el = p; el && el !== document.body; el = el.parentElement) {
+      const d = getDisplay(el, displayCache);
+      if (d === 'none') { res = null; break; } // не выпрыгиваем вверх на контейнер-родитель
+      if (isBlockDisplay(el, d)) { res = el; break; }
     }
-    return null;
+    if (blockCache) blockCache.set(p, res);
+    return res;
   }
 
   // Превращает блок в строку с метками: <x i="N"></x> — формула/виджет, <gN>…</gN> — strong/em/a.
-  function serialize(unit) {
+  function serialize(unit, displayCache = null) {
     const nodes = [];
     const top = new Set();
     const walk = (parent) => {
@@ -82,7 +95,8 @@
         if (n.nodeType !== 1) continue;
         const i = nodes.push(n) - 1;
         if (parent === unit) top.add(i);
-        if (n.matches(ATOMIC) || isHiddenSelf(n) || isBlock(n) || !hasWords(n.textContent)) s += `<x i="${i}"></x>`;
+        const d = getDisplay(n, displayCache);
+        if (d === 'none' || isBlockDisplay(n, d) || n.matches(ATOMIC) || !hasWords(n.textContent)) s += `<x i="${i}"></x>`;
         else s += `<g${i}>${walk(n)}</g${i}>`;
       }
       return s;
@@ -94,13 +108,15 @@
 
   function collect(root, { includeRawTex = false } = {}) {
     const units = new Set();
+    const displayCache = new Map();
+    const blockCache = new Map();
     const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode: (t) => (hasWords(t.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
     });
     for (let t; (t = w.nextNode()); ) {
       const p = t.parentElement;
       if (!p || p.closest(ATOMIC)) continue;
-      const u = blockOf(t);
+      const u = blockOf(t, displayCache, blockCache);
       if (!u || units.has(u) || pending.has(u)) continue;
       if (LAZY && !near(u)) continue;
       const d = done.get(u);
@@ -110,14 +126,16 @@
       units.add(u);
     }
     const out = [];
+    let skippedRawTex = false;
     for (const u of units) {
-      const { src, nodes } = serialize(u);
+      const { src, nodes } = serialize(u, displayCache);
       const plain = src.replace(/<[^>]+>/g, '');
       if (!hasWords(plain)) continue;
       const rawTex = RAW_TEX.test(plain);
-      if (rawTex && !includeRawTex) continue;
+      if (rawTex && !includeRawTex) { skippedRawTex = true; continue; }
       out.push({ u, src, nodes, rawTex });
     }
+    out.hadRawTex = skippedRawTex;
     return out;
   }
 
@@ -272,13 +290,13 @@
     u.style.removeProperty('--mat-pl');
   }
 
-  function markLoading(u, ttlMs = 12000) {
-    if (!u || !u.classList || u.classList.contains('mat-tr-loading')) return;
-    if (u === document.body || u.id === 'wrap' || u.id === 'content' || u.id === 'stepsFrame') return;
-    if (u.matches(SKIP_SKEL)) return;
-    if (u.querySelector(INNER_BLOCK_OR_CTRL)) return;
+  function measureLoading(u) {
+    if (!u || !u.classList || u.classList.contains('mat-tr-loading')) return null;
+    if (u === document.body || u.id === 'wrap' || u.id === 'content' || u.id === 'stepsFrame') return null;
+    if (u.matches(SKIP_SKEL)) return null;
+    if (u.querySelector(INNER_BLOCK_OR_CTRL)) return null;
     const r = u.getBoundingClientRect();
-    if (r.width < 24 || r.height < 10 || r.height > 520) return;
+    if (r.width < 24 || r.height < 10 || r.height > 520) return null;
 
     const cs = getComputedStyle(u);
     const fs = parseFloat(cs.fontSize) || 16;
@@ -286,15 +304,28 @@
     const pt = parseFloat(cs.paddingTop) || 0;
     const pb = parseFloat(cs.paddingBottom) || 0;
     const contentH = Math.max(0, r.height - pt - pb);
+    return {
+      needsRel: cs.position === 'static',
+      lh: `${lh.toFixed(1)}px`,
+      bar: `${Math.max(8, Math.round(fs * 0.64))}px`,
+      pt: `${Math.max(2, Math.round(pt))}px`,
+      pr: `${Math.round(parseFloat(cs.paddingRight) || 0)}px`,
+      pb: `${Math.max(2, Math.round(pb))}px`,
+      pl: `${Math.round(parseFloat(cs.paddingLeft) || 0)}px`,
+      is1Line: contentH <= lh * 1.55,
+    };
+  }
 
-    if (cs.position === 'static') u.classList.add('mat-tr-rel');
-    u.style.setProperty('--mat-lh', `${lh.toFixed(1)}px`);
-    u.style.setProperty('--mat-bar', `${Math.max(8, Math.round(fs * 0.64))}px`);
-    u.style.setProperty('--mat-pt', `${Math.max(2, Math.round(pt))}px`);
-    u.style.setProperty('--mat-pr', `${Math.round(parseFloat(cs.paddingRight) || 0)}px`);
-    u.style.setProperty('--mat-pb', `${Math.max(2, Math.round(pb))}px`);
-    u.style.setProperty('--mat-pl', `${Math.round(parseFloat(cs.paddingLeft) || 0)}px`);
-    u.classList.toggle('mat-tr-1line', contentH <= lh * 1.55);
+  function applyLoading(u, m, ttlMs = 12000) {
+    if (!u || !m) return;
+    if (m.needsRel) u.classList.add('mat-tr-rel');
+    u.style.setProperty('--mat-lh', m.lh);
+    u.style.setProperty('--mat-bar', m.bar);
+    u.style.setProperty('--mat-pt', m.pt);
+    u.style.setProperty('--mat-pr', m.pr);
+    u.style.setProperty('--mat-pb', m.pb);
+    u.style.setProperty('--mat-pl', m.pl);
+    u.classList.toggle('mat-tr-1line', m.is1Line);
     u.classList.add('mat-tr-loading');
 
     const prev = loadTimers.get(u);
@@ -451,59 +482,119 @@
     feedify();
     whyScan();
     const items = collect(document.body);
+    if (items.hadRawTex && rawTexRetries < 5) {
+      clearTimeout(rawTexTimer);
+      rawTexTimer = setTimeout(() => { rawTexRetries++; schedule(0); }, 450 * (rawTexRetries + 1));
+    } else if (!items.hadRawTex) {
+      rawTexRetries = 0;
+    }
     if (!items.length) return;
 
     const missMem = [];
-    withMutating(() => {
-      for (const it of items) {
-        const cached = localFastTranslate(it.src) || trCache.get(it.src);
-        if (cached) apply(it, cached, false);
-        else {
-          pending.add(it.u);
-          missMem.push(it);
-        }
+    const syncHits = [];
+    for (const it of items) {
+      const cached = localFastTranslate(it.src) || trCache.get(it.src);
+      if (cached) syncHits.push([it, cached]);
+      else {
+        pending.add(it.u);
+        missMem.push(it);
       }
-    });
+    }
+    if (syncHits.length) {
+      withMutating(() => {
+        keepScroll(() => {
+          for (const [it, tr] of syncHits) apply(it, tr, false);
+        });
+      });
+    }
     if (!missMem.length) return;
 
-    // Сначала достаём готовое из storage.local (~1–3 мс) — без шиммера и без очереди к DeepSeek
+    // Сначала достаём готовое из storage.local / LruCache (~0.2–3 мс) — без шиммера и без очереди к DeepSeek
     const hits = await lookupPersistentCache(missMem);
     if (!enabled) {
       withMutating(() => missMem.forEach((it) => { pending.delete(it.u); clearLoading(it.u); }));
       return;
     }
 
+    // Двухфазный READ -> WRITE (0 layout thrashing)
+    const toApply = [];
+    const toLoad = [];
     const todo = [];
+    const dead = [];
+    missMem.forEach((it, i) => {
+      if (!it.u.isConnected) { dead.push(it); return; }
+      if (hits[i]) {
+        toApply.push([it, hits[i]]);
+      } else {
+        const vis = inView(it.u);
+        it.vis = vis ? 1 : 0;
+        if (vis) {
+          const m = measureLoading(it.u);
+          if (m) toLoad.push([it.u, m]);
+        }
+        todo.push(it);
+      }
+    });
+
     withMutating(() => {
-      keepScroll(() => {
-        missMem.forEach((it, i) => {
-          if (hits[i] && it.u.isConnected) {
+      for (const it of dead) { pending.delete(it.u); clearLoading(it.u); }
+      if (toApply.length) {
+        keepScroll(() => {
+          for (const [it, tr] of toApply) {
             pending.delete(it.u);
-            apply(it, hits[i]);
-          } else if (it.u.isConnected) {
-            if (inView(it.u)) markLoading(it.u);
-            todo.push(it);
-          } else {
-            pending.delete(it.u);
-            clearLoading(it.u);
+            apply(it, tr);
           }
         });
-      });
+      }
+      for (const [u, m] of toLoad) applyLoading(u, m, 12000);
     });
     if (!todo.length) return;
 
     queue.push(...todo);
-    queue.sort((a, b) => inView(b.u) - inView(a.u));
+    queue.sort((a, b) => (b.vis || 0) - (a.vis || 0));
     pump();
   }
 
-  // Leading rAF + trailing debounce: движение мыши или серия мутаций MathJax не «голодают» перевод
-  let timer = 0, rafId = 0;
-  const schedule = (ms = 60) => {
+  let timer = 0, rafId = 0, lastScanAt = 0, lastScrollAt = 0, scanning = false, rescanQueued = false;
+  let rawTexTimer = 0, rawTexRetries = 0;
+  addEventListener('scroll', () => { lastScrollAt = performance.now(); }, { passive: true });
+
+  async function runScan() {
+    if (scanning) { rescanQueued = true; return; }
+    scanning = true;
+    lastScanAt = performance.now();
+    try {
+      await scan();
+    } finally {
+      scanning = false;
+      if (rescanQueued && enabled) {
+        rescanQueued = false;
+        schedule(80);
+      }
+    }
+  }
+
+  // Единый coalesce-планировщик без двойного запуска rAF + setTimeout и без дёрганья во время скролла
+  const schedule = (ms = 80) => {
     if (!enabled) return;
-    if (!rafId && ms > 0) rafId = requestAnimationFrame(() => { rafId = 0; scan(); });
-    clearTimeout(timer);
-    timer = setTimeout(scan, ms);
+    if (ms <= 0) {
+      clearTimeout(timer); timer = 0;
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      runScan();
+      return;
+    }
+    const now = performance.now();
+    if (now - lastScrollAt < 110) {
+      clearTimeout(timer);
+      timer = setTimeout(() => { timer = 0; runScan(); }, 130);
+      return;
+    }
+    if (!rafId && !scanning && (now - lastScanAt) >= ms) {
+      rafId = requestAnimationFrame(() => { rafId = 0; runScan(); });
+    } else {
+      clearTimeout(timer);
+      timer = setTimeout(() => { timer = 0; runScan(); }, ms);
+    }
   };
 
   function isRealMutation(r) {
@@ -515,14 +606,14 @@
         return strip(r.oldValue) !== strip(el.getAttribute('style'));
       }
       if (r.attributeName === 'class') {
-        const strip = (v) => (v || '').replace(/\bmat-tr-(?:loading|rel|1line|reveal)\b/g, '').replace(/\s+/g, ' ').trim();
+        const strip = (v) => (v || '').replace(/\b(?:mat-tr-(?:loading|rel|1line|reveal)|mq-blink)\b/g, '').replace(/\s+/g, ' ').trim();
         return strip(r.oldValue) !== strip(el.getAttribute('class'));
       }
     }
     return true;
   }
 
-  // До первого paint: мгновенно применяем trCache И сразу маскируем новые видимые блоки (даже с сырым TeX)
+  // До первого paint: мгновенно применяем trCache / RAM-кэш И батчево маскируем новые видимые блоки (0 forced reflow)
   function instant(recs) {
     const roots = new Set();
     for (const r of recs) {
@@ -531,18 +622,58 @@
       if (t && t.isConnected && !t.closest(IGNORE_MUT) && t.textContent.length < 4000) roots.add(t);
     }
     if (!roots.size) return;
-    withMutating(() => {
-      keepScroll(() => {
-        for (const root of roots) {
-          for (const it of collect(root, { includeRawTex: true })) {
-            if (!it.rawTex) {
-              const tr = localFastTranslate(it.src) || trCache.get(it.src);
-              if (tr) { apply(it, tr, false); continue; }
-            }
-            if (inView(it.u)) markLoading(it.u, it.rawTex ? 1800 : 12000);
-          }
+
+    const collected = [];
+    for (const root of roots) {
+      for (const it of collect(root, { includeRawTex: true })) collected.push(it);
+    }
+    if (!collected.length) return;
+
+    const toApply = [];
+    const missIdx = [];
+    const missSrc = [];
+    for (let i = 0; i < collected.length; i++) {
+      const it = collected[i];
+      if (!it.rawTex) {
+        const tr = localFastTranslate(it.src) || trCache.get(it.src);
+        if (tr) { toApply.push([it, tr]); continue; }
+        missIdx.push(i);
+        missSrc.push(it.src);
+      }
+    }
+
+    // Android RAM-only lookup (<0.2 мс, без диска): моментальный перевод кэшированных шагов без шиммера!
+    const ramHits = (missSrc.length && window.__matCacheGetMem) ? window.__matCacheGetMem(missSrc) : null;
+    const ramMatched = new Set();
+    if (Array.isArray(ramHits)) {
+      for (let j = 0; j < missIdx.length; j++) {
+        if (ramHits[j]) {
+          const it = collected[missIdx[j]];
+          toApply.push([it, ramHits[j]]);
+          ramMatched.add(missIdx[j]);
         }
-      });
+      }
+    }
+
+    const toLoad = [];
+    for (let i = 0; i < collected.length; i++) {
+      const it = collected[i];
+      if (ramMatched.has(i)) continue;
+      if (!it.rawTex && (localFastTranslate(it.src) || trCache.get(it.src))) continue;
+      if (inView(it.u)) {
+        const m = measureLoading(it.u);
+        if (m) toLoad.push([it.u, m, it.rawTex ? 1800 : 12000]);
+      }
+    }
+
+    if (!toApply.length && !toLoad.length) return;
+    withMutating(() => {
+      if (toApply.length) {
+        keepScroll(() => {
+          for (const [it, tr] of toApply) apply(it, tr, false);
+        });
+      }
+      for (const [u, m, ttl] of toLoad) applyLoading(u, m, ttl);
     });
   }
 
@@ -557,8 +688,11 @@
     attributes: true, attributeOldValue: true, attributeFilter: ['style', 'class', 'hidden'],
   });
 
-  // Подстраховка: раз в 2,5 с досматриваем видимую страницу
-  setInterval(() => { if (enabled && inFlight < CONCURRENCY && document.visibilityState === 'visible') scan(); }, 2500);
+  // Без холостого setInterval(2500): досматриваем только при возврате на вкладку/pageshow
+  document.addEventListener('visibilitychange', () => {
+    if (enabled && document.visibilityState === 'visible') schedule(80);
+  });
+  addEventListener('pageshow', () => { if (enabled) schedule(80); });
   if (LAZY) addEventListener('scroll', () => { if (enabled) schedule(200); }, { passive: true });
 
   // Списки arXiv (/list/…, /catchup/…): под каждой статьёй короткое «чем это интересно» —
@@ -767,6 +901,7 @@
     badge.className = !enabled ? 'mat-off' : errors ? 'mat-err' : '';
     main.textContent = !enabled ? 'EN' : inFlight ? `RU · ${inFlight}…` : errors ? 'RU · ошибка' : 'RU';
     main.title = (errors ? lastError + '\n' : '') + 'Клик — перевод/оригинал (Alt+Shift+T). Shift+клик — настройки.';
+    window.__matPushState?.();
   }
   // В Chrome и Safari всё управление в меню кнопки расширения (popup.html), плашка там не нужна.
   if (!window.__matDark) document.body.append(badge);

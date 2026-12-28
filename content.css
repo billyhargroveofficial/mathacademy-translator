@@ -325,3 +325,13 @@ html body .mat-tr-loading.mat-tr-1line::after {
     animation: none !important;
   }
 }
+
+/* Android WebView: композиторный pulse вместо перерисовки background-position на 144Hz */
+@keyframes mat-skel-pulse-android {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.85; }
+}
+html.mat-android body .mat-tr-loading::after {
+  background-image: none !important;
+  animation: mat-skel-pulse-android 1.1s ease-in-out infinite !important;
+}

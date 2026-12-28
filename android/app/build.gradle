@@ -16,7 +16,7 @@ def chromeManifestFile = new File(extensionRoot, 'manifest.chrome.json')
 def chromeManifest = new JsonSlurper().parse(chromeManifestFile)
 def sharedExtensionFiles = chromeManifest.content_scripts.collectMany { entry ->
     (entry.js ?: []) + (entry.css ?: [])
-}.unique()
+}.unique().findAll { !it.startsWith('gemini-') }
 
 def includeLocalConfig = project.findProperty('matIncludeLocalConfig')?.toString()?.toBoolean() ?: false
 def generatedAssetsDir = layout.buildDirectory.dir('generated/matAssets')
@@ -29,8 +29,12 @@ android {
         applicationId 'ru.billyhargrove.matranslator'
         minSdk 26
         targetSdk 35
-        versionCode 12
-        versionName '1.3.5'
+        versionCode 13
+        versionName '2.0.0'
+        resourceConfigurations += ['ru', 'en']
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
     }
 
     signingConfigs {
@@ -51,8 +55,8 @@ android {
         }
         release {
             debuggable false
-            minifyEnabled false
-            shrinkResources false
+            minifyEnabled true
+            shrinkResources true
             if (signingProps.containsKey('storeFile')) {
                 signingConfig signingConfigs.release
             }
@@ -87,7 +91,14 @@ android {
 
     packaging {
         resources {
-            excludes += ['META-INF/*.kotlin_module', 'META-INF/LICENSE*', 'META-INF/DEPENDENCIES']
+            excludes += [
+                'META-INF/*.kotlin_module',
+                'META-INF/LICENSE*',
+                'META-INF/DEPENDENCIES',
+                'META-INF/*.version',
+                'DebugProbesKt.bin',
+                'kotlin-tooling-metadata.json'
+            ]
         }
     }
 }
@@ -137,6 +148,5 @@ dependencies {
     implementation 'androidx.webkit:webkit:1.18.0'
     implementation 'androidx.graphics:graphics-core:1.0.4'
     implementation 'androidx.input:input-motionprediction:1.0.1'
-    implementation 'com.google.android.material:material:1.14.0'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 }

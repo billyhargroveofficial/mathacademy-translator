@@ -1,24 +1,47 @@
 package ru.billyhargrove.matranslator
 
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
+import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 class TranslationEngine(
     private val prefs: Prefs,
     private val cache: TranslationCacheDb,
 ) {
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(80, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(85, TimeUnit.SECONDS)
-        .build()
+    private val http: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .dispatcher(Dispatcher().apply {
+                maxRequests = 32
+                maxRequestsPerHost = 12
+            })
+            .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(32, TimeUnit.SECONDS)
+            .callTimeout(34, TimeUnit.SECONDS)
+            .pingInterval(20, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
+    private val explainHttp: OkHttpClient by lazy {
+        http.newBuilder()
+            .readTimeout(60, TimeUnit.SECONDS)
+            .callTimeout(65, TimeUnit.SECONDS)
+            .build()
+    }
 
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val latexEscapeRegex = Regex("""(?<!\\)\\(?=[A-Za-z]{2,})""")
@@ -26,12 +49,23 @@ class TranslationEngine(
     private val idRegex = Regex("""<id>[^<]*/abs/([^<]+?)(v\d+)?</id>""")
     private val titleRegex = Regex("""<title>([\s\S]*?)</title>""")
     private val summaryRegex = Regex("""<summary>([\s\S]*?)</summary>""")
+    private val xmlTagRegex = Regex("<[^>]+>")
+    private val wsRegex = Regex("\\s+")
+
+    private val inFlight = ConcurrentHashMap<String, CompletableFuture<String?>>()
+    private val promptCache = ConcurrentHashMap<String, String>()
+    private val sha1Digest = ThreadLocal.withInitial { MessageDigest.getInstance("SHA-1") }
+    private val hexChars = "0123456789abcdef".toCharArray()
 
     @Volatile
     private var arxivNextAt = 0L
     private val arxivLock = Any()
 
-    private fun systemPrompt(lang: String): String =
+    fun prewarm() {
+        try { Dns.SYSTEM.lookup("api.deepseek.com") } catch (_: Exception) {}
+    }
+
+    private fun systemPrompt(lang: String): String = promptCache.computeIfAbsent(lang) {
         """You translate fragments of a math or science web page (MathAcademy lessons, arXiv papers) from English into $lang.
 Input: a JSON object mapping ids to HTML-like fragments. Output: ONLY a JSON object with exactly the same keys, each value the translated fragment.
 Rules:
@@ -42,6 +76,7 @@ Rules:
 - Use standard school/university math terminology in $lang (e.g. vertex → вершина, upward-opening parabola → парабола с ветвями вверх, determinant → определитель; in research papers use the established terms of the field, e.g. attention → внимание, embedding → эмбеддинг, theorem → теорема, lemma → лемма).
 - Short UI labels (buttons, headers like EXPLANATION, Example:) stay short; keep their letter case style.
 - Fragments come from one page; keep terminology consistent between them."""
+    }
 
     private fun whySystemPrompt(lang: String): String =
         """You explain new arXiv papers to a curious non-specialist (a student who knows basic university math).
@@ -52,16 +87,20 @@ Say what was actually done and why someone might care (a link to something famil
 If the paper is a narrow technical result, honestly say so in a few words. No hype, no "в этой статье", start with the substance."""
 
     fun sha1(s: String): String {
-        val digest = MessageDigest.getInstance("SHA-1").digest(s.toByteArray(Charsets.UTF_8))
-        val sb = StringBuilder(digest.size * 2)
-        for (b in digest) {
-            sb.append(String.format("%02x", b))
+        val md = sha1Digest.get()!!
+        md.reset()
+        val digest = md.digest(s.toByteArray(Charsets.UTF_8))
+        val chars = CharArray(digest.size * 2)
+        for (i in digest.indices) {
+            val v = digest[i].toInt() and 0xFF
+            chars[i * 2] = hexChars[v ushr 4]
+            chars[i * 2 + 1] = hexChars[v and 0x0F]
         }
-        return sb.toString()
+        return String(chars)
     }
 
     private fun parseJsonObject(raw: String): JSONObject {
-        val text = latexEscapeRegex.replace(raw, """\\\\""")
+        val text = if (raw.indexOf('\\') >= 0) latexEscapeRegex.replace(raw, """\\\\""") else raw
         try {
             return JSONObject(text)
         } catch (_: Exception) {
@@ -74,7 +113,7 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
         throw IllegalStateException("Модель вернула не JSON")
     }
 
-    private fun callDeepSeek(payload: JSONObject, system: String): JSONObject {
+    private fun callDeepSeek(payload: JSONObject, system: String, client: OkHttpClient = http): JSONObject {
         val key = prefs.deepseekKey
         if (key.isBlank()) throw IllegalStateException("Нет ключа DeepSeek — откройте настройки")
         val body = JSONObject().apply {
@@ -91,10 +130,9 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
         val req = Request.Builder()
             .url("https://api.deepseek.com/chat/completions")
             .header("Authorization", "Bearer $key")
-            .header("Content-Type", "application/json")
             .post(body.toString().toRequestBody(jsonType))
             .build()
-        http.newCall(req).execute().use { resp ->
+        client.newCall(req).execute().use { resp ->
             val respBody = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
                 throw IllegalStateException("DeepSeek ${resp.code}: ${respBody.take(300)}")
@@ -112,29 +150,73 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
         val keys = sources.map { prefix + sha1(it) }
         val cached = cache.getBatch(keys)
         val out = arrayOfNulls<String>(sources.size)
-        val missing = mutableListOf<Int>()
+
+        val owned = LinkedHashMap<String, Pair<String, CompletableFuture<String?>>>()
+        val awaited = LinkedHashMap<String, CompletableFuture<String?>>()
+        val missingIndices = mutableListOf<Int>()
+
         for (i in sources.indices) {
-            val v = cached[keys[i]]
-            if (v != null) out[i] = v else missing.add(i)
+            val k = keys[i]
+            val v = cached[k]
+            if (v != null) {
+                out[i] = v
+                continue
+            }
+            missingIndices.add(i)
+            if (owned.containsKey(k) || awaited.containsKey(k)) continue
+
+            val newFuture = CompletableFuture<String?>()
+            val existing = inFlight.putIfAbsent(k, newFuture)
+            if (existing == null) {
+                owned[k] = sources[i] to newFuture
+            } else {
+                awaited[k] = existing
+            }
         }
-        if (missing.isNotEmpty()) {
-            val payload = JSONObject()
-            for (i in missing) payload.put(i.toString(), sources[i])
-            val sys = systemPrompt(lang)
-            val res = callDeepSeek(payload, sys)
-            val toStore = HashMap<String, String>(missing.size)
-            for (i in missing) {
-                val k = i.toString()
-                if (res.has(k) && !res.isNull(k)) {
-                    val t = res.optString(k, "")
-                    if (t.isNotEmpty()) {
-                        out[i] = t
-                        toStore[keys[i]] = t
+
+        val resolved = HashMap<String, String>(owned.size + awaited.size)
+        if (owned.isNotEmpty()) {
+            try {
+                val payload = JSONObject()
+                val ownedList = owned.entries.toList()
+                ownedList.forEachIndexed { idx, (_, pair) ->
+                    payload.put(idx.toString(), pair.first)
+                }
+                val res = callDeepSeek(payload, systemPrompt(lang), http)
+                val toStore = HashMap<String, String>(ownedList.size)
+                ownedList.forEachIndexed { idx, (k, pair) ->
+                    val idStr = idx.toString()
+                    val t = if (res.has(idStr) && !res.isNull(idStr)) res.optString(idStr, "") else ""
+                    val finalVal = t.ifEmpty { null }
+                    if (finalVal != null) {
+                        resolved[k] = finalVal
+                        toStore[k] = finalVal
                     }
+                    pair.second.complete(finalVal)
+                }
+                cache.putBatchAsync(toStore)
+            } catch (e: Throwable) {
+                for ((_, pair) in owned) pair.second.complete(null)
+                throw e
+            } finally {
+                for ((k, pair) in owned) {
+                    inFlight.remove(k, pair.second)
+                    if (!pair.second.isDone) pair.second.complete(null)
                 }
             }
-            cache.putBatch(toStore)
         }
+
+        for ((k, fut) in awaited) {
+            try {
+                fut.get(34, TimeUnit.SECONDS)?.let { resolved[k] = it }
+            } catch (_: Exception) {
+            }
+        }
+
+        for (i in missingIndices) {
+            out[i] = resolved[keys[i]]
+        }
+
         val arr = JSONArray()
         for (v in out) arr.put(v ?: JSONObject.NULL)
         return arr
@@ -150,20 +232,30 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
         return arr
     }
 
+    fun cacheGetMem(sources: List<String>): JSONArray {
+        val lang = prefs.targetLang
+        val prefix = "t:deepseek:$lang:"
+        val keys = sources.map { prefix + sha1(it) }
+        val cached = cache.getMemBatch(keys)
+        val arr = JSONArray()
+        for (k in keys) arr.put(cached[k] ?: JSONObject.NULL)
+        return arr
+    }
+
     fun invalidate(sources: List<String>) {
         val prefix = "t:deepseek:${prefs.targetLang}:"
         cache.removeBatch(sources.map { prefix + sha1(it) })
     }
 
     private fun xmlText(s: String): String = s
-        .replace(Regex("<[^>]+>"), "")
+        .replace(xmlTagRegex, "")
         .replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&quot;", "\"")
         .replace("&#39;", "'")
         .replace("&apos;", "'")
         .replace("&amp;", "&")
-        .replace(Regex("\\s+"), " ")
+        .replace(wsRegex, " ")
         .trim()
 
     private fun arxivSlot() {
@@ -181,7 +273,7 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
         arxivSlot()
         val url = "https://export.arxiv.org/api/query?id_list=${ids.joinToString(",")}&max_results=${ids.size}"
         val req = Request.Builder().url(url).get().build()
-        http.newCall(req).execute().use { resp ->
+        explainHttp.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IllegalStateException("arXiv API ${resp.code}")
             val xml = resp.body?.string().orEmpty()
             val out = mutableMapOf<String, JSONObject>()
@@ -217,7 +309,7 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
             for (id in missing) abs[id]?.let { payload.put(id, it) }
             if (payload.length() > 0) {
                 val sys = whySystemPrompt(lang)
-                val res = callDeepSeek(payload, sys)
+                val res = callDeepSeek(payload, sys, explainHttp)
                 val toStore = HashMap<String, String>()
                 ids.forEachIndexed { i, id ->
                     if (res.has(id) && !res.isNull(id)) {
@@ -228,7 +320,7 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
                         }
                     }
                 }
-                cache.putBatch(toStore)
+                cache.putBatchAsync(toStore)
             }
         }
         val arr = JSONArray()
