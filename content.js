@@ -23,7 +23,7 @@
     ] : []),
   ].join(',');
   const IGNORE_MUT = '#mat-badge, [data-mat-draw], [data-mat-cheat], [data-mat-calc], [data-mat-gem], #mat-calc-ui, #mat-gem-ui, #mat-winter-scene, #mat-winter-bg, #mat-winter-fg, .mq-editable-field, .mq-math-mode, .mq-cursor, mjx-container, .MathJax, .c582 svg';
-  const BATCH_UNITS = 10, BATCH_CHARS = 1500, VIEW_UNITS = 5, VIEW_CHARS = 750, CONCURRENCY = 8;
+  const BATCH_UNITS = 35, BATCH_CHARS = 5500, VIEW_UNITS = 24, VIEW_CHARS = 3800, CONCURRENCY = 2;
 
   let done = new WeakMap();   // unit -> {src, tr, nodes, groups, atomicSet, orig, origKids, text}
   let pending = new WeakSet();
@@ -48,19 +48,29 @@
   let generation = 0, inFlight = 0, errors = 0, lastError = '', mutating = false;
   let retryAfter = 0, retryTimer = 0;
 
-  const SESS_KEY = () => `mat-hot:${targetLang}`;
+  const SESS_KEY = () => `mat-hot-g:${targetLang}`;
+  function putTrCache(src, tr) {
+    if (trCache.has(src)) trCache.delete(src);
+    trCache.set(src, tr);
+    if (trCache.size > 400) {
+      const first = trCache.keys().next().value;
+      if (first !== undefined) trCache.delete(first);
+    }
+  }
   function loadSessionCache() {
+    if (window.__matAndroidInk || window.__matCacheGetMem) return;
     try {
       const arr = JSON.parse(sessionStorage.getItem(SESS_KEY()) || '[]');
-      if (Array.isArray(arr)) trCache = new Map(arr);
+      if (Array.isArray(arr)) trCache = new Map(arr.slice(-400));
     } catch {}
   }
   let sessTimer = 0;
   function saveSessionCache() {
+    if (window.__matAndroidInk || window.__matCacheGetMem) return;
     clearTimeout(sessTimer);
     sessTimer = setTimeout(() => {
       try {
-        sessionStorage.setItem(SESS_KEY(), JSON.stringify(Array.from(trCache.entries()).slice(-600)));
+        sessionStorage.setItem(SESS_KEY(), JSON.stringify(Array.from(trCache.entries()).slice(-400)));
       } catch {}
     }, 350);
   }
@@ -134,6 +144,14 @@
     return { src, nodes };
   }
 
+  function isDirectActiveEdit(u) {
+    const active = document.activeElement;
+    if (!active || !u.contains(active)) return false;
+    // Фокус внутри ATOMIC-потомка (MathQuill / <input> в вопросе с пропусками) не должен блокировать перевод текста вопроса
+    if (active !== u && active.closest(ATOMIC)) return false;
+    return true;
+  }
+
   function collect(root, { includeRawTex = false } = {}) {
     const units = new Set();
     const displayCache = new Map();
@@ -149,7 +167,7 @@
       if (LAZY && !near(u)) continue;
       const d = done.get(u);
       if (d && ownText(u, d.atomicSet) === d.text) continue;   // уже переведено нами
-      if (document.activeElement && u.contains(document.activeElement)) {
+      if (isDirectActiveEdit(u)) {
         clearLoading(u);
         continue;
       }
@@ -245,7 +263,7 @@
     'button', 'a.button', '.button', '.continueButton', '.questionWidget-submitButton', '.questionWidget-skipButton',
     '[data-mat-w="cta"]', '[data-mat-w-spot="1"]', '[role="button"]', '[id^="stepButton-"]',
     '#header', '#exitButton', '#progressBar', '#progressBarPreviousButton', '#progressBarNextButton',
-    '#i1122', '#i919', '#i473', '#i474', '#helpMenu-reportError',
+    'table#buttonBar', 'table#buttonBar td', '#i1122', '#i919', '#i473', '#i474', '#helpMenu-reportError',
     '.sidebarFrame', '[id^="task-"]', 'div.step', 'div.question', 'div.questionWidget', 'div.unit',
   ].join(',');
 
@@ -259,6 +277,37 @@
     return many;
   }
   const FAST_UI_RU = {
+    'Introduction': 'Введение',
+    'Example': 'Пример',
+    'Explanation': 'Объяснение',
+    'EXPLANATION': 'ОБЪЯСНЕНИЕ',
+    'Summary': 'Итог',
+    'Submit': 'Отправить',
+    'SUBMIT': 'ОТПРАВИТЬ',
+    'Continue': 'Продолжить',
+    'CONTINUE': 'ПРОДОЛЖИТЬ',
+    'Skip': 'Пропустить',
+    'SKIP': 'ПРОПУСТИТЬ',
+    'Next': 'Далее',
+    'NEXT': 'ДАЛЕЕ',
+    'Back': 'Назад',
+    'BACK': 'НАЗАД',
+    'Previous': 'Назад',
+    'PREVIOUS': 'НАЗАД',
+    'Submit Quiz': 'Отправить тест',
+    'SUBMIT QUIZ': 'ОТПРАВИТЬ ТЕСТ',
+    'Correct!': 'Верно!',
+    'Correct': 'Верно',
+    'Incorrect': 'Неверно',
+    'Incorrect.': 'Неверно.',
+    'Review': 'Обзор',
+    'Lesson': 'Урок',
+    'Quiz': 'Оценивание',
+    'Multistep': 'Многошаговая',
+    'Today': 'Сегодня',
+    'TODAY': 'СЕГОДНЯ',
+    'Yesterday': 'Вчера',
+    'YESTERDAY': 'ВЧЕРА',
     'Does something look wrong?': 'Что-то выглядит неправильно?',
     'Report a content error': 'Сообщить об ошибке в содержании',
     'Report Content Error': 'Сообщить об ошибке в содержании',
@@ -270,7 +319,15 @@
     if (!/^(ru|рус)/i.test(targetLang)) return null;
     const s = src.trim();
     if (FAST_UI_RU[s]) return FAST_UI_RU[s];
-    let m = /^(<g0>)?(\d+)(<\/g0>)?\s+minutes?\s+remaining\.?$/i.exec(s);
+    let m = /^Question\s+(\d+)$/i.exec(s);
+    if (m) return `Вопрос ${m[1]}`;
+    m = /^Example\s+(\d+)$/i.exec(s);
+    if (m) return `Пример ${m[1]}`;
+    m = /^Quiz\s+(\d+)$/i.exec(s);
+    if (m) return `Тест ${m[1]}`;
+    m = /^Completed(?:\s+at|\s*@)\s+(.+)$/i.exec(s);
+    if (m) return `Завершено в ${m[1]}`;
+    m = /^(<g0>)?(\d+)(<\/g0>)?\s+minutes?\s+remaining\.?$/i.exec(s);
     if (m) {
       const n = Number(m[2]);
       const num = m[1] ? `<g0>${m[2]}</g0>` : m[2];
@@ -352,7 +409,7 @@
     };
   }
 
-  function applyLoading(u, m, ttlMs = 12000) {
+  function applyLoading(u, m, ttlMs = 28000) {
     if (!u || !m) return;
     if (m.needsRel) u.classList.add('mat-tr-rel');
     u.style.setProperty('--mat-lh', m.lh);
@@ -374,10 +431,16 @@
     const wasLoading = u.classList.contains('mat-tr-loading');
     clearLoading(u);
     if (!u.isConnected) return false;
-    if (document.activeElement && u.contains(document.activeElement)) {
-      trCache.set(src, tr);
+    if (isDirectActiveEdit(u)) {
+      putTrCache(src, tr);
       saveSessionCache();
       return false;
+    }
+    const prevActive = document.activeElement;
+    const restoreFocus = prevActive && prevActive !== u && u.contains(prevActive);
+    let selStart = null, selEnd = null;
+    if (restoreFocus && (prevActive.tagName === 'INPUT' || prevActive.tagName === 'TEXTAREA')) {
+      try { selStart = prevActive.selectionStart; selEnd = prevActive.selectionEnd; } catch {}
     }
     const cur = serialize(u);
     if (cur.src !== src) return false;
@@ -397,14 +460,20 @@
       return false;
     }
     const { frag } = build(tr, nodes, repair);
-    const shouldReveal = (reveal || wasLoading) && u.id !== 'i1122' && u.id !== 'i919';
+    const shouldReveal = (reveal || wasLoading) && u.id !== 'i1122' && u.id !== 'i919' && !u.closest('#buttonBar');
     withMutating(() => {
       u.replaceChildren(frag);
+      if (restoreFocus && prevActive.isConnected && document.activeElement !== prevActive) {
+        try {
+          prevActive.focus({ preventScroll: true });
+          if (selStart != null && selEnd != null) prevActive.setSelectionRange(selStart, selEnd);
+        } catch {}
+      }
       if (shouldReveal) u.classList.add('mat-tr-reveal');
     });
     if (shouldReveal) setTimeout(() => withMutating(() => u.classList.remove('mat-tr-reveal')), 280);
     done.set(u, { src, tr, nodes, groups, atomicSet, orig, origKids, text: ownText(u, atomicSet), repair });
-    trCache.set(src, tr);
+    putTrCache(src, tr);
     saveSessionCache();
     all.add(u);
     return true;
@@ -484,7 +553,7 @@
     try {
       const work = (async () => {
         if (globalThis.crypto?.subtle && api.storage?.local) {
-          const prefix = `t:deepseek:${targetLang}:`;
+          const prefix = `t:gemini:${targetLang}:`;
           const keys = await Promise.all(items.map((it) => sha1Hex(it.src).then((h) => prefix + h)));
           const cached = await api.storage.local.get(keys);
           return keys.map((k) => cached[k] ?? null);
@@ -509,7 +578,7 @@
     try {
       const res = await Promise.race([
         api.runtime.sendMessage({ type: 'translate', sources: batch.map((b) => b.src) }),
-        new Promise((_, rej) => setTimeout(() => rej(new Error('перевод не ответил за 35 с')), 35000)),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('перевод не ответил за 95 с')), 95000)),
       ]);
       if (gen !== generation) return;
       if (!res?.ok) throw new Error(res?.error || 'нет ответа от расширения');
@@ -531,11 +600,11 @@
       if (gen === generation) {
         errors++; lastError = String(e.message || e); console.warn('[MA translator]', e);
         const isOffline = navigator.onLine === false;
-        const isRateLimit = /\b429\b/.test(lastError);
-        if (!isOffline && !isRateLimit) {
+        const isTransient = /\b(429|503|504)\b|RESOURCE_EXHAUSTED|overloaded|timed out|таймаут|не ответил/i.test(lastError);
+        if (!isOffline && !isTransient) {
           batch.forEach((b) => bumpFailCount(netFails, b.u, b.src));
         }
-        const delayMs = Math.min(30000, 2000 * (2 ** Math.min(errors - 1, 4)));
+        const delayMs = Math.min(45000, 3000 * (2 ** Math.min(errors - 1, 4)));
         retryAfter = Math.max(retryAfter, Date.now() + delayMs);
         if (enabled && !isOffline) armRetryTimer();
       }
@@ -686,11 +755,11 @@
           }
         });
       }
-      for (const [u, m] of toLoad) applyLoading(u, m, 12000);
+      for (const [u, m] of toLoad) applyLoading(u, m, 28000);
       for (const u of toExtend) {
         const prev = loadTimers.get(u);
         if (prev) clearTimeout(prev);
-        loadTimers.set(u, setTimeout(() => withMutating(() => clearLoading(u)), 12000));
+        loadTimers.set(u, setTimeout(() => withMutating(() => clearLoading(u)), 28000));
       }
     });
     if (missed && enabled) schedule(250);
@@ -713,16 +782,25 @@
     try {
       await scan();
     } finally {
+      // Чистим detached DOM-узлы из сильного Set all, чтобы WeakMap done не держал старые шаги/SVG в памяти WebView
+      if (all.size > 80) {
+        for (const el of all) {
+          if (!el.isConnected) {
+            all.delete(el);
+            done.delete(el);
+          }
+        }
+      }
       scanning = false;
       if (rescanQueued && enabled) {
         rescanQueued = false;
-        schedule(80);
+        schedule(120);
       }
     }
   }
 
   // Единый coalesce-планировщик без двойного запуска rAF + setTimeout и без дёрганья во время скролла
-  const schedule = (ms = 80) => {
+  const schedule = (ms = 120) => {
     if (!enabled) return;
     if (ms <= 0) {
       clearTimeout(timer); timer = 0;
@@ -818,7 +896,7 @@
       if (!it.rawTex && (localFastTranslate(it.src) || trCache.get(it.src))) continue;
       if (inView(it.u)) {
         const m = measureLoading(it.u);
-        if (m) toLoad.push([it.u, m, it.rawTex ? 1800 : 12000]);
+        if (m) toLoad.push([it.u, m, it.rawTex ? 1800 : 28000]);
       }
     }
 
@@ -1132,7 +1210,7 @@
       try {
         for (let i = sessionStorage.length - 1; i >= 0; i--) {
           const k = sessionStorage.key(i);
-          if (k && k.startsWith('mat-hot:')) sessionStorage.removeItem(k);
+          if (k && (k.startsWith('mat-hot:') || k.startsWith('mat-hot-g:'))) sessionStorage.removeItem(k);
         }
       } catch {}
       if (enabled) schedule(0);

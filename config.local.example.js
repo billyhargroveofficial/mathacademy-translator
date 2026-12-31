@@ -1,5 +1,7 @@
-// Copy to config.local.js (ignored by git) to set a default DeepSeek API key.
+// Copy to config.local.js (ignored by git) to set a default Gemini (AI Studio) API key.
 // Otherwise enter your key in the extension's Options page.
 globalThis.MAT_LOCAL_DEFAULTS = {
-  deepseekKey: '',
+  geminiKey: '',
+  geminiModel: 'gemini-4-helium',
+  geminiThinkingLevel: 'MINIMAL',
 };

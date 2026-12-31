@@ -772,7 +772,7 @@
     scannedEls = new WeakSet();
     activeSpotEl = null;
     activeSpotRect = null;
-    const attrs = ['data-mat-w', 'data-mat-w-ink', 'data-mat-w-bd', 'data-mat-w-m', 'data-mat-w-dis', 'data-mat-w-step', 'data-mat-w-choice', 'data-mat-w-health', 'data-mat-w-open', 'data-mat-w-spot'];
+    const attrs = ['data-mat-w', 'data-mat-w-ink', 'data-mat-w-bd', 'data-mat-w-m', 'data-mat-w-dis', 'data-mat-w-step', 'data-mat-w-qseg', 'data-mat-w-choice', 'data-mat-w-health', 'data-mat-w-open', 'data-mat-w-spot'];
     for (const el of document.querySelectorAll(attrs.map((a) => `[${a}]`).join(','))) {
       for (const a of attrs) el.removeAttribute(a);
       el.style.removeProperty('--mx');
@@ -780,7 +780,7 @@
     }
   }
 
-  const STATIC_EXACT_SKIP = '#header, #stepsFrame, #stepsFrame > div, #progressBar, #progressBarPreviousButton, #progressBarNextButton, #exitButton, [id^="stepButton-"], #dailyGoalProgressBarFrame, #dailyGoalProgressBarFrame > div, [id^="day"], .button, a.button, .continueButton, .questionWidget-submitButton, .questionWidget-skipButton, #i406, #i701, #i403, #i188, #i190, #i1071, .enabledButton, .c281, .c110, .questionWidget-choiceLetterCircle, .questionWidget-healthFrame, .questionWidget-healthFrame *, .selectListFrame, .selectListOptions, .selectListOption, .c833, .selected, #confirmationDialog, #processingDialog, #flagContentDialog, #messageBox, #supportDialog, #xpGoalsDialog, #courseDialog, #i672, #i884, #coursesMenu, #userMenu, #adminMenu, #contentMenu, #i473, div.menu, div.c938, div.c396, div.unitProgressBarFrame, div.unitProgressBarFrame table, .mathIcon, [class^="matheditor-"], .matheditor-wrapper-answer, .taskProgressBarFrame, .taskProgressBarFrame *, .leagueLevelColorFrame, .leagueLevelColorFrame *, .sidebarFrame div.course, .c75, .difficultyEasy, .difficultyModerate, .difficultyHard, span.c998';
+  const STATIC_EXACT_SKIP = '#header, #stepsFrame, #stepsFrame > div, #progressBar, #progressBarPreviousButton, #progressBarNextButton, #exitButton, [id^="stepButton-"], #questions, table#buttonBar, table#buttonBar *, div:has(+ #questions), div:has(+ #questions) *, body > div:has(#questions), body > div:has(table#buttonBar), table.choicesTable, table.choicesTable td:first-child > div, #dailyGoalProgressBarFrame, #dailyGoalProgressBarFrame > div, [id^="day"], .button, a.button, .continueButton, .questionWidget-submitButton, .questionWidget-skipButton, #i406, #i701, #i403, #i188, #i190, #i1071, .enabledButton, .c281, .c110, .questionWidget-choiceLetterCircle, .questionWidget-healthFrame, .questionWidget-healthFrame *, .selectListFrame, .selectListOptions, .selectListOption, .c833, .selected, #confirmationDialog, #processingDialog, #flagContentDialog, #messageBox, #supportDialog, #xpGoalsDialog, #courseDialog, #i672, #i884, #coursesMenu, #userMenu, #adminMenu, #contentMenu, #i473, div.menu, [data-mat-w="tooltip"], div.c396, div.unitProgressBarFrame, div.unitProgressBarFrame table, .mathIcon, [class^="matheditor-"], .matheditor-wrapper-answer, .taskProgressBarFrame, .taskProgressBarFrame *, .leagueLevelColorFrame, .leagueLevelColorFrame *, .sidebarFrame div.course, .c75, .difficultyEasy, .difficultyModerate, .difficultyHard';
   const GLASS_CARDS_SEL = '.sidebarFrame, [id^="task-"], .step, .question, .questionWidget, .unit, #courseProgress > div, div.taskCompleted';
   const CTA_ANCESTOR_SEL = '.selected, .selectListOption, .button, a.button, .continueButton, .questionWidget-submitButton, #i406, #i701, #i190, #i1071.enabledButton, .enabledButton, [data-mat-w="cta"]';
 
@@ -792,9 +792,60 @@
     }
   }
 
+  let cachedSheetSig = '';
+  let siteCls = { selected: new Set(), qCurrent: new Set(), qDone: new Set(), caretDisabled: new Set(), tooltip: new Set() };
+  function getSiteClasses() {
+    let totalRules = 0;
+    for (const ss of document.styleSheets) {
+      if (ss.href && !/mathacademy\.com/i.test(ss.href)) continue;
+      try { totalRules += ss.cssRules.length; } catch {}
+    }
+    const sig = document.styleSheets.length + ':' + totalRules;
+    if (sig === cachedSheetSig) return siteCls;
+    const selected = new Set();
+    const qCurrent = new Set();
+    const qDone = new Set(['c87']);
+    const caretDisabled = new Set();
+    const tooltip = new Set();
+    for (const ss of document.styleSheets) {
+      if (ss.href && !/mathacademy\.com/i.test(ss.href)) continue;
+      let rules;
+      try { rules = ss.cssRules; } catch { continue; }
+      for (const r of rules) {
+        if (!r.selectorText || !r.style) continue;
+        const m = /^(div|span)?\.(c\d+)$/.exec(r.selectorText.trim());
+        if (!m) continue;
+        const tag = m[1] || '', cls = m[2];
+        const bg = r.style.backgroundColor;
+        const col = r.style.color;
+        if (tag !== 'span') {
+          if (bg === 'rgb(64, 64, 64)' && col === 'rgb(255, 255, 255)') selected.add(cls);
+          else if (bg === 'rgb(0, 165, 255)') qCurrent.add(cls);
+          else if (bg === 'rgb(9, 107, 183)') qDone.add(cls);
+          const bgImg = r.style.backgroundImage || '';
+          if (bgImg.includes('caret') && (bgImg.includes('disabled') || r.style.cursor === 'default')) {
+            caretDisabled.add(cls);
+          }
+        }
+        if (r.style.position === 'absolute' && bg === 'rgb(30, 25, 78)' && parseInt(r.style.zIndex, 10) >= 100) {
+          tooltip.add(cls);
+        }
+      }
+    }
+    cachedSheetSig = sig;
+    siteCls = { selected, qCurrent, qDone, caretDisabled, tooltip };
+    return siteCls;
+  }
+
+  function hasAnyClass(el, set) {
+    for (const c of el.classList) if (set.has(c)) return true;
+    return false;
+  }
+
   // Динамическая синхронизация интерактивных состояний урока/квиза/прогресса (read -> write без layout thrashing)
   function syncDynamicControls() {
     if (!isWinter()) return;
+    const sc = getSiteClasses();
     const ops = [];
     for (const hb of document.querySelectorAll('div.questionWidget-healthFrame > div')) {
       const bg = parseRgb(getComputedStyle(hb).backgroundColor);
@@ -807,8 +858,15 @@
     for (const id of ['progressBarPreviousButton', 'progressBarNextButton']) {
       const btn = document.getElementById(id);
       if (!btn) continue;
-      const dis = btn.classList.contains('c670') || btn.classList.contains('c668');
+      const dis = hasAnyClass(btn, sc.caretDisabled);
       ops.push([btn, 'data-mat-w-dis', dis ? '1' : null]);
+    }
+    if (sc.tooltip.size && document.body) {
+      for (const el of document.body.children) {
+        if ((el.tagName === 'DIV' || el.tagName === 'SPAN') && hasAnyClass(el, sc.tooltip)) {
+          ops.push([el, 'data-mat-w', 'tooltip']);
+        }
+      }
     }
     for (const seg of document.querySelectorAll('[id^="stepButton-"]')) {
       const raw = (seg.style.backgroundColor || '').toLowerCase();
@@ -816,10 +874,10 @@
       let val = null;
       if (/correct|green/.test(cls) || /rgb\(\s*0\s*,\s*1[02]\d/.test(raw) || raw === 'green') val = 'correct';
       else if (/incorrect|wrong|red/.test(cls) || /rgb\(\s*2\d\d\s*,\s*0/.test(raw) || raw === 'red') val = 'incorrect';
-      else if (seg.classList.contains('c1076') || /completed|done|visited/.test(cls) || (raw && !seg.classList.contains('current'))) val = 'done';
+      else if (hasAnyClass(seg, sc.qDone) || /completed|done|visited/.test(cls) || (raw && !seg.classList.contains('current'))) val = 'done';
       ops.push([seg, 'data-mat-w-step', val]);
     }
-    for (const c of document.querySelectorAll('div.questionWidget-choiceLetterCircle')) {
+    for (const c of document.querySelectorAll('div.questionWidget-choiceLetterCircle, table.choicesTable td:first-child > div')) {
       const bg = parseRgb(c.style.backgroundColor);
       const isFilled = !!(bg && bg[3] > 0.2 && (bg[0] + bg[1] + bg[2]) < 680);
       const colRaw = (c.style.color || '').toLowerCase();
@@ -827,7 +885,7 @@
       let val = null;
       if (bg && bg[1] > bg[0] + 25 && bg[1] > bg[2] + 20) val = 'correct';
       else if (bg && bg[0] > bg[1] + 40 && bg[0] > bg[2] + 40) val = 'incorrect';
-      else if (c.classList.contains('selected') || isFilled || whiteInk) val = 'selected';
+      else if (c.classList.contains('selected') || hasAnyClass(c, sc.selected) || isFilled || whiteInk) val = 'selected';
       ops.push([c, 'data-mat-w-choice', val]);
     }
     for (const sb of document.querySelectorAll('div.questionWidget-submitButton')) {
@@ -835,6 +893,31 @@
       const dis = sb.classList.contains('c110') || sb.classList.contains('disabled')
         || (bg && bg[0] > 180 && bg[1] > 180 && bg[2] > 180 && Math.abs(bg[0] - bg[2]) < 15);
       ops.push([sb, 'data-mat-w-dis', dis ? '1' : null]);
+    }
+    // Страница теста / квиза: стрелки листания (< / >), нижние кнопки Назад/Далее и сегменты прогресса
+    const qProg = document.querySelector('div:has(+ #questions)');
+    if (qProg) {
+      for (const arrow of [qProg.firstElementChild, qProg.lastElementChild]) {
+        if (!arrow || arrow.tagName !== 'DIV') continue;
+        const cs = getComputedStyle(arrow);
+        const dis = cs.cursor === 'default' || cs.backgroundImage.includes('disabled');
+        ops.push([arrow, 'data-mat-w-dis', dis ? '1' : null]);
+      }
+      const kids = qProg.children;
+      for (let i = 1; i < kids.length - 1; i++) {
+        const bar = kids[i].lastElementChild;
+        if (!bar) continue;
+        const cls = bar.className || '';
+        let state = null;
+        if (hasAnyClass(bar, sc.qCurrent) || /current/i.test(cls)) state = 'current';
+        else if (hasAnyClass(bar, sc.qDone) || /answered|done|complete/i.test(cls)) state = 'done';
+        else if (bar.classList.contains('c1050') || bar.classList.contains('c1049')) state = 'empty';
+        ops.push([bar, 'data-mat-w-qseg', state]);
+      }
+    }
+    for (const btn of document.querySelectorAll('table#buttonBar td#buttons > div:nth-child(1), table#buttonBar td#buttons > div:nth-child(2)')) {
+      const dis = btn.classList.contains('c287') || btn.classList.contains('disabled') || getComputedStyle(btn).cursor === 'default';
+      ops.push([btn, 'data-mat-w-dis', dis ? '1' : null]);
     }
     for (const [el, attr, val] of ops) setAttrIfChanged(el, attr, val);
   }
@@ -943,11 +1026,18 @@
       }
     }
 
-    const base = scanRoot || document.getElementById('wrap');
-    if (base && base.isConnected) {
+    const bases = scanRoot
+      ? [scanRoot]
+      : [document.getElementById('wrap'), ...document.querySelectorAll('body > div:has(#questions), body > div:has(table#buttonBar)')]
+          .filter((el, i, arr) => el && el.isConnected && arr.indexOf(el) === i);
+    if (bases.length) {
       const mode = winterMode();
       const sel = 'div, section, article, aside, table, td, th, tr, span, p, li, h1, h2, h3, h4, h5, h6, label, blockquote, button, a, strong, b, em, small, dt, dd';
-      const nodes = base.matches?.(sel) ? [base, ...base.querySelectorAll(sel)] : base.querySelectorAll(sel);
+      const nodes = [];
+      for (const base of bases) {
+        if (base.matches?.(sel)) nodes.push(base);
+        for (const n of base.querySelectorAll(sel)) nodes.push(n);
+      }
 
       // ФАЗА 1: ТОЛЬКО ЧТЕНИЕ (0 forced synchronous reflow!)
       for (const el of nodes) {
@@ -1057,7 +1147,7 @@
     scanTimer = setTimeout(() => {
       const roots = [...pendingRoots];
       pendingRoots.clear();
-      if (roots.includes(null)) {
+      if (roots.includes(null) || roots.length > 60) {
         scanSurfaces(null);
       } else {
         const live = roots.filter((r) => r?.isConnected);
@@ -1141,11 +1231,14 @@
               .trim();
             if (strip(m.oldValue) === strip(el.getAttribute('style'))) continue;
           }
+          const qBar = document.getElementById('questions')?.previousElementSibling;
           if (el.id === 'progressBarPreviousButton' || el.id === 'progressBarNextButton'
               || el.id?.startsWith('stepButton-') || el.id?.startsWith('unitModules-')
               || el.classList?.contains('questionWidget-choiceLetterCircle')
               || el.classList?.contains('questionWidget-submitButton')
-              || el.parentElement?.classList?.contains('questionWidget-healthFrame')) {
+              || el.parentElement?.classList?.contains('questionWidget-healthFrame')
+              || (qBar && qBar.contains(el))
+              || el.closest?.('table#buttonBar, table.choicesTable')) {
             needsDyn = true;
             if (el.id?.startsWith('unitModules-')) scheduleScan(60, el);
           } else if (el.matches?.('.step, .questionWidget, .question, #confirmationDialog, #flagContentDialog, #messageBox, #supportDialog, #xpGoalsDialog, #courseDialog, #coursesMenu, #userMenu, #i473')) {
@@ -1162,6 +1255,12 @@
       attributeFilter: ['style', 'class'],
     });
   }
+
+  window.addEventListener('load', () => {
+    if (!isWinter()) return;
+    cachedSheetSig = '';
+    scheduleDynSync();
+  }, { passive: true });
 
   window.addEventListener('resize', () => {
     activeSpotRect = null;

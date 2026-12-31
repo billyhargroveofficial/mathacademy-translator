@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "MathAcademy Translator",
   "version": "0.1.0",
-  "description": "Переводит уроки MathAcademy и статьи arXiv через DeepSeek, не трогая формулы.",
+  "description": "Переводит уроки MathAcademy и статьи arXiv через Gemini (AI Studio), не трогая формулы.",
   "browser_specific_settings": {
     "gecko": {
       "id": "ma-translator@billy.local",
@@ -18,7 +18,7 @@
     "*://*.mathacademy.com/*",
     "*://arxiv.org/*",
     "*://*.arxiv.org/*",
-    "https://api.deepseek.com/*"
+    "https://generativelanguage.googleapis.com/*"
   ],
   "background": {
     "scripts": [

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "MathAcademy Translator",
   "version": "0.1.0",
-  "description": "Переводит уроки MathAcademy и статьи arXiv через DeepSeek и включает тёмную тему.",
+  "description": "Переводит уроки MathAcademy и статьи arXiv через Gemini (AI Studio) и включает тёмную тему.",
   "permissions": [
     "storage",
     "unlimitedStorage",
@@ -26,7 +26,7 @@
     "*://gemini.google.com/*",
     "*://accounts.google.com/*",
     "*://ogs.google.com/*",
-    "https://api.deepseek.com/*"
+    "https://generativelanguage.googleapis.com/*"
   ],
   "background": {
     "service_worker": "sw.js"

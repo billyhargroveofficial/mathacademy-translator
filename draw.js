@@ -1028,6 +1028,10 @@
     hoverResetTimer = 0;
     setHoverPassThrough(false);
 
+    if (document.activeElement && isTypingTarget(document.activeElement)) {
+      try { document.activeElement.blur(); } catch {}
+    }
+
     e.preventDefault();
     activePointerId = e.pointerId;
     try { hitLayer.setPointerCapture(e.pointerId); } catch {}
@@ -1238,9 +1242,11 @@
       return;
     }
 
-    const typing = isTypingTarget(document.activeElement) || isTypingTarget(e.target);
+    const activeEl = document.activeElement;
+    const inCalc = !!(activeEl?.closest?.('[data-mat-calc]') || e.target?.closest?.('[data-mat-calc]'));
+    const typing = isTypingTarget(activeEl) || isTypingTarget(e.target);
 
-    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.code === 'KeyZ' && tool !== 'cursor' && !typing) {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.code === 'KeyZ' && tool !== 'cursor' && (!typing || inCalc)) {
       e.preventDefault();
       e.stopPropagation();
       if (e.shiftKey) redo(); else undo();
@@ -1296,6 +1302,8 @@
       currentPathKey = location.pathname;
       if (activeStroke) finishActiveStroke();
       loadStrokesForCurrentPath();
+    } else if (isAndroidNativeInk()) {
+      scheduleMetricsPush(true);
     }
   }
   for (const fn of ['pushState', 'replaceState']) {
@@ -1325,6 +1333,16 @@
   });
 
   addEventListener('popstate', checkRoute);
+  addEventListener('pagehide', () => {
+    if (isAndroidNativeInk()) {
+      strokes = [];
+      undoStack = [];
+      redoStack = [];
+      committedNativeIds.clear();
+      if (penLayer) penLayer.replaceChildren();
+      if (hlLayer) hlLayer.replaceChildren();
+    }
+  }, { passive: true });
   addEventListener('pageshow', (e) => {
     if (isAndroidNativeInk()) {
       if (e && e.persisted) documentEpoch++;
@@ -1379,7 +1397,13 @@
     }
     strokes.push(s);
     createStrokeElement(s);
-    if (extId) committedNativeIds.add(extId);
+    if (extId) {
+      committedNativeIds.add(extId);
+      if (committedNativeIds.size > 500) {
+        const first = committedNativeIds.values().next().value;
+        if (first !== undefined) committedNativeIds.delete(first);
+      }
+    }
     return { ok: true, id: extId, count: strokes.length };
   }
 

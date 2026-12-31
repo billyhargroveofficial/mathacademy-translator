@@ -2,8 +2,9 @@
 const api = globalThis.browser ?? globalThis.chrome;
 
 const DEFAULTS = {
-  deepseekKey: '',
-  deepseekModel: 'deepseek-chat',
+  geminiKey: '',
+  geminiModel: 'gemini-4-helium',
+  geminiThinkingLevel: 'MINIMAL',
   targetLang: 'русский',
   autoTranslate: true,
   ...(globalThis.MAT_LOCAL_DEFAULTS || {}),
@@ -11,10 +12,13 @@ const DEFAULTS = {
 
 async function getSettings() {
   const saved = { ...((await api.storage.local.get('settings')).settings || {}) };
-  if (!saved.deepseekKey) delete saved.deepseekKey;
-  if (!saved.deepseekModel) delete saved.deepseekModel;
+  if (!saved.geminiKey) delete saved.geminiKey;
+  if (!saved.geminiModel) delete saved.geminiModel;
+  if (!saved.geminiThinkingLevel) delete saved.geminiThinkingLevel;
   if (!saved.targetLang) delete saved.targetLang;
   delete saved.provider;
+  delete saved.deepseekKey;
+  delete saved.deepseekModel;
   delete saved.anthropicKey;
   delete saved.anthropicModel;
   delete saved.anthropicEffort;
@@ -23,14 +27,18 @@ async function getSettings() {
 
 const SYSTEM = (lang) => `You translate fragments of a math or science web page (MathAcademy lessons, arXiv papers) from English into ${lang}.
 Input: a JSON object mapping ids to HTML-like fragments. Output: ONLY a JSON object with exactly the same keys, each value the translated fragment.
-Rules:
+Style & tone:
+- Write clear, lively, engaging, natural ${lang} — like a great, sharp math teacher explaining an idea so it immediately clicks.
+- Never translate word-for-word or use stiff, bureaucratic phrasing (e.g. avoid clunky calques like "нашим первым решением является", "следующим образом", "данное уравнение имеет место быть"). Rephrase smoothly into idiomatic, readable ${lang} while keeping the exact mathematical meaning and rigor.
+- Make transitions, motivations, and explanations feel natural and effortless to read, without adding extra sentences or filler that aren't in the source.
+Technical rules:
 - <x i="N"></x> marks a formula, image or widget. Copy every such tag exactly once, unchanged, and place it where it belongs grammatically in the translation.
 - A formula tag may already include its trailing punctuation (comma, period); never add the same punctuation right after the tag again.
 - <gN>...</gN> marks formatting (bold, italic, link). Keep every such pair exactly once and translate the text inside it.
-- Never translate or alter math, variable names, numbers or code. Do not add explanations.
-- Use standard school/university math terminology in ${lang} (e.g. vertex → вершина, upward-opening parabola → парабола с ветвями вверх, determinant → определитель; in research papers use the established terms of the field, e.g. attention → внимание, embedding → эмбеддинг, theorem → теорема, lemma → лемма).
-- Short UI labels (buttons, headers like EXPLANATION, Example:) stay short; keep their letter case style.
-- Fragments come from one page; keep terminology consistent between them.`;
+- Never translate or alter math, variable names, numbers or code. Do not add explanations outside the source meaning.
+- Use standard, natural school/university math terminology in ${lang} (e.g. vertex → вершина, upward-opening parabola → парабола с ветвями вверх, determinant → определитель, reference angle → опорный угол; in research papers use established field terms like attention → внимание, embedding → эмбеддинг, theorem → теорема, lemma → лемма).
+- Short UI labels (buttons, headers like EXPLANATION, Example:) stay crisp and short; keep their letter case style.
+- Fragments come from one page; keep terminology and voice consistent between them.`;
 
 async function sha1(s) {
   const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(s));
@@ -92,50 +100,185 @@ function parseJsonObject(text, repairLatex = false) {
   throw new Error('Модель вернула не JSON');
 }
 
-async function callDeepSeek(s, payload, system = SYSTEM(s.targetLang), { timeoutMs = 30000, repairLatex = false } = {}) {
-  const r = await fetch('https://api.deepseek.com/chat/completions', {
-    method: 'POST',
-    signal: AbortSignal.timeout(timeoutMs),
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.deepseekKey}` },
-    body: JSON.stringify({
-      model: s.deepseekModel,
-      temperature: 1.0,
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: JSON.stringify(payload) },
-      ],
-    }),
+// Глобальный ограничитель параллелизма + пауза по Retry-After/retryDelay и дедупликация запросов между вкладками
+const GEMINI_MAX_CONCURRENT = 2;
+const GEMINI_MIN_SPACING_MS = 350;
+let geminiActive = 0;
+let geminiNextStart = 0;
+let geminiRateLimitUntil = 0;
+const geminiWaiters = [];
+const inFlightTrans = new Map();
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function parseRetryDelayMs(resp, bodyText, attempt) {
+  const hdr = resp.headers?.get?.('retry-after')?.trim();
+  if (hdr) {
+    const sec = Number(hdr);
+    if (Number.isFinite(sec) && sec > 0) return Math.min(45000, Math.max(2000, Math.round(sec * 1000)));
+  }
+  const m = /"retryDelay"\s*:\s*"([\d.]+)s"/i.exec(bodyText || '')
+    || /retry in\s+([\d.]+)\s*s/i.exec(bodyText || '');
+  if (m) {
+    const sec = parseFloat(m[1]);
+    if (Number.isFinite(sec) && sec > 0) return Math.min(45000, Math.max(2000, Math.ceil(sec * 1000) + 400));
+  }
+  return Math.min(30000, 3000 * (2 ** attempt)) + Math.floor(Math.random() * 600);
+}
+
+async function acquireGeminiSlot() {
+  if (geminiActive >= GEMINI_MAX_CONCURRENT) {
+    await new Promise((res) => geminiWaiters.push(res));
+  }
+  geminiActive++;
+  try {
+    for (;;) {
+      const now = Date.now();
+      const waitUntil = Math.max(geminiNextStart, geminiRateLimitUntil);
+      if (waitUntil <= now) {
+        geminiNextStart = now + GEMINI_MIN_SPACING_MS;
+        return;
+      }
+      await sleep(waitUntil - now);
+    }
+  } catch (e) {
+    releaseGeminiSlot();
+    throw e;
+  }
+}
+
+function releaseGeminiSlot() {
+  geminiActive = Math.max(0, geminiActive - 1);
+  if (geminiWaiters.length && geminiActive < GEMINI_MAX_CONCURRENT) {
+    geminiWaiters.shift()();
+  }
+}
+
+async function callGemini(s, payload, system = SYSTEM(s.targetLang), { timeoutMs = 60000, repairLatex = false, maxRetries = 3 } = {}) {
+  const model = (s.geminiModel || 'gemini-4-helium').replace(/^models\//, '');
+  const thinkingLevel = (s.geminiThinkingLevel || 'MINIMAL').toUpperCase();
+  const generationConfig = {
+    responseMimeType: 'application/json',
+  };
+  if (thinkingLevel && thinkingLevel !== 'OFF' && thinkingLevel !== 'NONE') {
+    generationConfig.thinkingConfig = { thinkingLevel };
+  }
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const reqBody = JSON.stringify({
+    systemInstruction: { parts: [{ text: system }] },
+    contents: [{ role: 'user', parts: [{ text: JSON.stringify(payload) }] }],
+    generationConfig,
   });
-  if (!r.ok) throw new Error(`DeepSeek ${r.status}: ${(await r.text()).slice(0, 300)}`);
-  const j = await r.json();
-  return parseJsonObject(j.choices?.[0]?.message?.content, repairLatex);
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    await acquireGeminiSlot();
+    let r, bodyText;
+    try {
+      r = await fetch(url, {
+        method: 'POST',
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': s.geminiKey,
+        },
+        body: reqBody,
+      });
+      bodyText = await r.text();
+    } finally {
+      releaseGeminiSlot();
+    }
+    if (r.ok) {
+      const j = JSON.parse(bodyText);
+      const parts = j.candidates?.[0]?.content?.parts || [];
+      const text = parts.filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('');
+      return parseJsonObject(text, repairLatex);
+    }
+    const retryable = r.status === 429 || r.status === 503 || r.status === 504;
+    if (retryable) {
+      const delayMs = parseRetryDelayMs(r, bodyText, attempt);
+      geminiRateLimitUntil = Math.max(geminiRateLimitUntil, Date.now() + delayMs);
+      if (attempt < maxRetries) {
+        await sleep(delayMs);
+        continue;
+      }
+    }
+    throw new Error(`Gemini ${r.status}: ${bodyText.slice(0, 300)}`);
+  }
 }
 
 async function translate(sources) {
   const ep = cacheEpoch;
   const s = await getSettings();
-  const prefix = `t:deepseek:${s.targetLang}:`;
+  const prefix = `t:gemini:${s.targetLang}:`;
   const keys = await Promise.all(sources.map((src) => sha1(src).then((h) => prefix + h)));
   const cached = await api.storage.local.get(keys);
   const out = sources.map((_, i) => cached[keys[i]] || null);
-  const missing = out.map((v, i) => (v == null ? i : -1)).filter((i) => i >= 0);
-  if (missing.length) {
-    const payload = Object.fromEntries(missing.map((i) => [String(i), sources[i]]));
-    if (!s.deepseekKey) throw new Error('Нет ключа DeepSeek — откройте настройки расширения');
-    const res = await callDeepSeek(s, payload, SYSTEM(s.targetLang), { repairLatex: true });
-    const toStore = {};
-    for (const i of missing) {
-      const t = res[String(i)];
-      if (typeof t === 'string' && t.length > 0) { out[i] = t; toStore[keys[i]] = t; }
+
+  const owned = [];
+  const awaited = new Map();
+  const missingIdx = [];
+  for (let i = 0; i < sources.length; i++) {
+    if (out[i] != null) continue;
+    missingIdx.push(i);
+    const k = keys[i];
+    if (awaited.has(k) || owned.some((o) => o.k === k)) continue;
+    const fKey = `${ep}:${k}`;
+    const existing = inFlightTrans.get(fKey);
+    if (existing) {
+      awaited.set(k, existing);
+    } else {
+      let resolve, reject;
+      const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+      promise.catch(() => {});
+      inFlightTrans.set(fKey, promise);
+      owned.push({ k, fKey, src: sources[i], resolve, reject });
     }
-    if (ep === cacheEpoch && Object.keys(toStore).length) await api.storage.local.set(toStore).catch(() => {});
+  }
+
+  const resolved = new Map();
+  if (owned.length) {
+    try {
+      if (!s.geminiKey) throw new Error('Нет ключа Gemini — откройте настройки расширения');
+      const payload = Object.fromEntries(owned.map((o, idx) => [String(idx), o.src]));
+      const res = await callGemini(s, payload, SYSTEM(s.targetLang), { timeoutMs: 65000, repairLatex: true });
+      const toStore = {};
+      owned.forEach((o, idx) => {
+        const t = res[String(idx)];
+        const val = typeof t === 'string' && t.length > 0 ? t : null;
+        if (val != null) { resolved.set(o.k, val); toStore[o.k] = val; }
+        inFlightTrans.delete(o.fKey);
+        o.resolve(val);
+      });
+      if (ep === cacheEpoch && Object.keys(toStore).length) await api.storage.local.set(toStore).catch(() => {});
+    } catch (e) {
+      for (const o of owned) {
+        inFlightTrans.delete(o.fKey);
+        o.reject(e);
+      }
+      throw e;
+    }
+  }
+
+  let firstErr = null;
+  for (const [k, prom] of awaited) {
+    try {
+      const v = await prom;
+      if (v != null) resolved.set(k, v);
+    } catch (e) {
+      if (!firstErr) firstErr = e;
+    }
+  }
+  if (!resolved.size && missingIdx.length === sources.length && firstErr) throw firstErr;
+
+  for (const i of missingIdx) {
+    const v = resolved.get(keys[i]);
+    if (v != null) out[i] = v;
   }
   return out;
 }
 
 // Короткие объяснения «чем интересна статья» для списков arXiv: аннотации берём одним запросом
-// к API arXiv, объяснения пишет DeepSeek, кэш по id статьи.
+// к API arXiv, объяснения пишет Gemini, кэш по id статьи.
 const WHY_SYSTEM = (lang) => `You explain new arXiv papers to a curious non-specialist (a student who knows basic university math).
 Input: a JSON object mapping arXiv ids to {title, abstract}. Output: ONLY a JSON object with the same keys.
 Each value: 1–2 short sentences in ${lang}, plain language, no jargon without a hint of meaning.
@@ -185,8 +328,8 @@ async function explain(ids, cacheOnly = false) {
     if (!missing.some((id) => abs[id])) throw new Error('arXiv API не отдал аннотации');
     const payload = Object.fromEntries(missing.filter((id) => abs[id]).map((id) => [id, abs[id]]));
     if (Object.keys(payload).length) {
-      if (!s.deepseekKey) throw new Error('Нет ключа DeepSeek — откройте настройки расширения');
-      const res = await callDeepSeek(s, payload, WHY_SYSTEM(s.targetLang), { timeoutMs: 60000, repairLatex: true });
+      if (!s.geminiKey) throw new Error('Нет ключа Gemini — откройте настройки расширения');
+      const res = await callGemini(s, payload, WHY_SYSTEM(s.targetLang), { timeoutMs: 90000, repairLatex: true });
       const toStore = {};
       ids.forEach((id, i) => {
         if (typeof res[id] === 'string' && res[id].length > 0) { out[i] = res[id]; toStore[keys[i]] = res[id]; }
@@ -216,7 +359,7 @@ function handle(msg, sender) {
     if (!Array.isArray(msg.sources)) return Promise.resolve({ ok: false, error: 'Некорректный список sources' });
     return (async () => {
       const s = await getSettings();
-      const prefix = `t:deepseek:${s.targetLang}:`;
+      const prefix = `t:gemini:${s.targetLang}:`;
       const keys = await Promise.all(msg.sources.map((src) => sha1(src).then((h) => prefix + h)));
       const cached = await api.storage.local.get(keys);
       return { ok: true, t: keys.map((k) => cached[k] || null) };
@@ -235,7 +378,7 @@ function handle(msg, sender) {
     if (!Array.isArray(msg.sources)) return Promise.resolve();
     return Promise.all(msg.sources.map(sha1)).then(async (hs) => {
       const s = await getSettings();
-      await api.storage.local.remove(hs.map((h) => `t:deepseek:${s.targetLang}:${h}`));
+      await api.storage.local.remove(hs.map((h) => `t:gemini:${s.targetLang}:${h}`));
     });
   }
   if (msg?.type === 'openOptions') return api.runtime.openOptionsPage();

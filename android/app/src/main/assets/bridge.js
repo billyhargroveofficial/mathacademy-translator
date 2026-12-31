@@ -113,6 +113,7 @@
   // Deduplicated <meta name="viewport"> scaling that waits for <head> so site <meta> cannot shadow it
   let scaleReleaseTimer = 0;
   let pendingScaleArgs = null;
+  let lastAppliedScaleKey = '';
   function applyScaleToHead(scalePercent, webViewDpWidth) {
     const head = document.head;
     if (!head) {
@@ -124,6 +125,12 @@
     const s = Math.round(pct) / 100;
     const dpW = Math.max(360, Number(webViewDpWidth) || window.screen.width || 1280);
     const vw = Math.max(640, Math.round(dpW / s));
+    const scaleKey = `${pct}:${vw}`;
+    const existingMeta = document.querySelector('meta[name="viewport"]');
+    if (scaleKey === lastAppliedScaleKey && existingMeta && existingMeta.parentNode === head && !scaleReleaseTimer) {
+      return;
+    }
+    lastAppliedScaleKey = scaleKey;
 
     const metas = Array.from(document.querySelectorAll('meta[name="viewport"]'));
     let meta = metas.pop() || null;
@@ -638,10 +645,12 @@
   }
 
   function dispatchEnter(el) {
-    if (!el) return;
-    el.dispatchEvent(makeEnterEvent('keydown'));
+    if (!el) return false;
+    const kd = makeEnterEvent('keydown');
+    el.dispatchEvent(kd);
     el.dispatchEvent(makeEnterEvent('keypress'));
     el.dispatchEvent(makeEnterEvent('keyup'));
+    return kd.defaultPrevented;
   }
 
   function handleEnter(el, mf) {
@@ -676,10 +685,10 @@
     // Multi-part question: move to next field forward without wrapping
     if (jumpToNextField(el, false)) return;
 
-    // On Quiz pages (#buttonBar present, no per-question submit): click Next (#i741) if enabled, NEVER Submit Quiz (#i1071)!
+    // On Quiz pages (#buttonBar present, no per-question submit): click Next (2nd button in #buttons) if enabled, NEVER Submit Quiz (3rd button)!
     const bar = document.getElementById('buttonBar');
     if (bar) {
-      const nextBtn = document.getElementById('i741');
+      const nextBtn = bar.querySelector('#buttons > div:nth-child(2)') || document.getElementById('i741');
       if (nextBtn && isElementVisible(nextBtn) && !isSubmitBtnDisabled(nextBtn)) {
         nextBtn.click();
       }
@@ -691,8 +700,8 @@
       return;
     }
 
-    dispatchEnter(el);
-    if (el && el.form) {
+    const canceled = dispatchEnter(el);
+    if (!canceled && el && el.form) {
       try {
         if (typeof el.form.requestSubmit === 'function') el.form.requestSubmit();
         else el.form.submit();

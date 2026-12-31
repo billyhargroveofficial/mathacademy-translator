@@ -202,6 +202,15 @@ class InkHostLayout @JvmOverloads constructor(
     }
 
     private var nextStrokeId = 1L
+    private var predictorStreamActive = false
+
+    private fun safeRecordPredictor(e: MotionEvent) {
+        try {
+            predictor?.record(e)
+        } catch (_: Throwable) {
+            predictorStreamActive = false
+        }
+    }
 
     fun attach(webView: WebView, inkOverlay: NativeInkOverlayView) {
         this.webView = webView
@@ -211,6 +220,11 @@ class InkHostLayout @JvmOverloads constructor(
         } catch (_: Throwable) {
             null
         }
+    }
+
+    fun detachWebView() {
+        resetForNavigation()
+        this.webView = null
     }
 
     fun updateViewportMetrics(json: JSONObject) {
@@ -417,8 +431,9 @@ class InkHostLayout @JvmOverloads constructor(
             return super.dispatchTouchEvent(e)
         }
 
+        if (e.pointerCount <= 0) return super.dispatchTouchEvent(e)
         val action = e.actionMasked
-        val actionIdx = e.actionIndex
+        val actionIdx = e.actionIndex.coerceIn(0, e.pointerCount - 1)
 
         // Device-scoped ACTION_CANCEL: ignore touchscreen hardware palm-rejection (deviceId > 0 != activePen),
         // but ALWAYS honor synthetic framework ACTION_CANCEL (deviceId <= 0) or matching pen device!
@@ -432,7 +447,8 @@ class InkHostLayout @JvmOverloads constructor(
                     }
                     return true
                 }
-                predictor?.record(e)
+                if (predictorStreamActive && e.deviceId == activePenDeviceId) safeRecordPredictor(e)
+                predictorStreamActive = false
                 cancelActivePen(discard = true)
                 return true
             }
@@ -474,7 +490,8 @@ class InkHostLayout @JvmOverloads constructor(
             val leaving = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP
             when {
                 leaving && actionIdx == j -> {
-                    predictor?.record(e)
+                    if (predictorStreamActive) safeRecordPredictor(e)
+                    predictorStreamActive = false
                     val canceled = e.wasPointerCanceled()
                     finishPenGesture(e, j, canceled)
                     penDown = false
@@ -682,11 +699,15 @@ class InkHostLayout @JvmOverloads constructor(
                 pendingEraseSegs.clear()
                 activeBuf.clear()
                 activePenMode = PenMode.PASS_TO_WEB
-                for (ev in pendingHitEvents) {
-                    super.dispatchTouchEvent(ev)
-                    ev.recycle()
-                }
+                val replay = ArrayList(pendingHitEvents)
                 pendingHitEvents.clear()
+                for (ev in replay) {
+                    try {
+                        if (activePenMode == PenMode.PASS_TO_WEB) super.dispatchTouchEvent(ev)
+                    } finally {
+                        ev.recycle()
+                    }
+                }
             } else {
                 commitPendingHitToInk()
             }
@@ -809,7 +830,8 @@ class InkHostLayout @JvmOverloads constructor(
         lastRawCssX = cssX
         lastRawCssY = cssY
 
-        predictor?.record(e)
+        predictorStreamActive = true
+        safeRecordPredictor(e)
         val rCss = InkGeometry.computeCssRadius(activeStrokeWidthCss, 0f, e.getPressure(idx), hasPhysicalPressure = true)
         activeBuf.add(xPx, yPx, rCss * m.k, cssX, cssY, rCss)
         if (immediate) {
@@ -854,7 +876,7 @@ class InkHostLayout @JvmOverloads constructor(
             return
         }
 
-        predictor?.record(e)
+        if (predictorStreamActive) safeRecordPredictor(e)
         val hist = e.historySize
         for (h in 0 until hist) {
             appendPenSample(
@@ -1229,6 +1251,7 @@ class InkHostLayout @JvmOverloads constructor(
         eraseFlushScheduled = false
         pendingHitReqId++
         penDown = false
+        predictorStreamActive = false
         activePenMode = null
         activePenDeviceId = -1
         activePenPointerId = -1
@@ -1292,6 +1315,7 @@ class InkHostLayout @JvmOverloads constructor(
     private fun buildEraseArray(segs: List<FloatArray>): JSONArray {
         val arr = JSONArray()
         for (seg in segs) {
+            if (seg.size < 4 || !seg[0].isFinite() || !seg[1].isFinite() || !seg[2].isFinite() || !seg[3].isFinite()) continue
             val item = JSONArray()
             item.put(seg[0].toDouble())
             item.put(seg[1].toDouble())

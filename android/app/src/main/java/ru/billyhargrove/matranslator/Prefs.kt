@@ -12,15 +12,22 @@ class Prefs(context: Context) {
         loadLocalDefaults(appContext)
     }
 
-    var deepseekKey: String
-        get() = sp.getString("deepseekKey", "")?.takeIf { it.isNotBlank() }
-            ?: localDefaults["deepseekKey"].orEmpty()
-        set(v) = sp.edit().putString("deepseekKey", v.trim()).apply()
+    var geminiKey: String
+        get() = sp.getString("geminiKey", "")?.takeIf { it.isNotBlank() }
+            ?: localDefaults["geminiKey"].orEmpty()
+        set(v) = sp.edit().putString("geminiKey", v.trim()).apply()
 
-    var deepseekModel: String
-        get() = sp.getString("deepseekModel", "deepseek-chat")?.takeIf { it.isNotBlank() }
-            ?: "deepseek-chat"
-        set(v) = sp.edit().putString("deepseekModel", v.trim()).apply()
+    var geminiModel: String
+        get() = sp.getString("geminiModel", "")?.takeIf { it.isNotBlank() }
+            ?: localDefaults["geminiModel"]?.takeIf { it.isNotBlank() }
+            ?: "gemini-4-helium"
+        set(v) = sp.edit().putString("geminiModel", v.trim()).apply()
+
+    var geminiThinkingLevel: String
+        get() = sp.getString("geminiThinkingLevel", "")?.takeIf { it.isNotBlank() }
+            ?: localDefaults["geminiThinkingLevel"]?.takeIf { it.isNotBlank() }
+            ?: "MINIMAL"
+        set(v) = sp.edit().putString("geminiThinkingLevel", v.trim().uppercase()).apply()
 
     var targetLang: String
         get() = sp.getString("targetLang", "русский")?.takeIf { it.isNotBlank() } ?: "русский"
@@ -65,9 +72,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("immersiveMode", false)
         set(v) = sp.edit().putBoolean("immersiveMode", v).apply()
 
+    // На API < 33 (HarmonyOS MatePad 12X = API 31) V29 CanvasFrontBufferedRenderer держит 80-200 МБ gralloc
+    // и конфликтует с Rosen при ресайзе MathPad; аппаратно ускоренный FallbackCanvasView даёт 144Hz без крэшей.
     var frontBufferInk: Boolean
-        get() = sp.getBoolean("frontBufferInk", true)
-        set(v) = sp.edit().putBoolean("frontBufferInk", v).apply()
+        get() = sp.getBoolean("frontBufferInkV2", android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU)
+        set(v) = sp.edit().putBoolean("frontBufferInkV2", v).apply()
 
     var stylusOnlyMode: Boolean
         get() = sp.getBoolean("stylusOnlyMode", false)
@@ -87,7 +96,7 @@ class Prefs(context: Context) {
 
     fun hasSavedXp(): Boolean = sp.contains("xpCount") || sp.contains("xpGoal")
 
-    fun hasCustomDeepseekKey(): Boolean = !sp.getString("deepseekKey", "").isNullOrBlank()
+    fun hasCustomGeminiKey(): Boolean = !sp.getString("geminiKey", "").isNullOrBlank()
 
     companion object {
         const val HOME_URL = "https://www.mathacademy.com/"
@@ -99,7 +108,7 @@ class Prefs(context: Context) {
             } catch (_: Exception) {
                 return out
             }
-            val regex = Regex("""(deepseekKey)\s*:\s*['"]([^'"]+)['"]""")
+            val regex = Regex("""(geminiKey|geminiModel|geminiThinkingLevel)\s*:\s*['"]([^'"]+)['"]""")
             for (m in regex.findAll(text)) {
                 out[m.groupValues[1]] = m.groupValues[2]
             }

@@ -1,6 +1,6 @@
 'use strict';
 const api = globalThis.browser ?? globalThis.chrome;
-const F = ['deepseekKey', 'deepseekModel', 'targetLang', 'autoTranslate'];
+const F = ['geminiKey', 'geminiModel', 'geminiThinkingLevel', 'targetLang', 'autoTranslate'];
 const $ = (id) => document.getElementById(id);
 let statusTimer = 0;
 const say = (t) => {
@@ -11,7 +11,7 @@ const say = (t) => {
 
 $('save').disabled = true;
 api.runtime.sendMessage({ type: 'settings' }).then((s) => {
-  if (!s || s.ok === false || typeof s.deepseekKey !== 'string') {
+  if (!s || s.ok === false || typeof s.geminiKey !== 'string') {
     throw new Error(s?.error || 'Нет ответа от расширения');
   }
   for (const k of F) $(k).type === 'checkbox' ? ($(k).checked = !!s[k]) : ($(k).value = s[k] ?? '');

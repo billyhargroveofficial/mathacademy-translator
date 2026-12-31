@@ -113,9 +113,6 @@ class MatApplication : Application() {
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
                 val profile = ProfileStore.getInstance().getOrCreateProfile(Profile.DEFAULT_PROFILE_NAME)
-                if (WebViewFeature.isFeatureSupported(WebViewFeature.WARM_UP_RENDERER_PROCESS)) {
-                    profile.warmUpRendererProcess()
-                }
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.PRECONNECT)) {
                     profile.preconnect("https://www.mathacademy.com")
                 }

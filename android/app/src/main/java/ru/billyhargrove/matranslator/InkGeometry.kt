@@ -60,14 +60,17 @@ object InkGeometry {
         pressure: Float,
         hasPhysicalPressure: Boolean
     ): Float {
-        val normV = ((velocityCssPxPerMs - 0.10f) / 1.15f).coerceIn(0f, 1f)
+        val safeW = if (baseWidthCss.isFinite() && baseWidthCss > 0f) baseWidthCss else 3f
+        val safeV = if (velocityCssPxPerMs.isFinite()) velocityCssPxPerMs else 0f
+        val safeP = if (pressure.isFinite()) pressure else 0f
+        val normV = ((safeV - 0.10f) / 1.15f).coerceIn(0f, 1f)
         val speedMul = 0.68f + 1.17f * normV.pow(0.72f)
-        val pressMul = if (hasPhysicalPressure && pressure > 0.005f) {
-            0.72f + 0.56f * pressure.coerceIn(0.05f, 1.0f)
+        val pressMul = if (hasPhysicalPressure && safeP > 0.005f) {
+            0.72f + 0.56f * safeP.coerceIn(0.05f, 1.0f)
         } else {
             1.0f
         }
-        return max(0.55f, baseWidthCss * 0.5f * speedMul * pressMul)
+        return max(0.55f, safeW * 0.5f * speedMul * pressMul)
     }
 
     private fun sampleSmoothPoints(

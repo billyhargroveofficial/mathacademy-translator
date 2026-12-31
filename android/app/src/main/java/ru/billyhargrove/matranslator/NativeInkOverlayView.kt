@@ -95,7 +95,7 @@ class NativeInkOverlayView @JvmOverloads constructor(
     )
 
     private val surfaceView: SurfaceView = SurfaceView(context).apply {
-        setZOrderOnTop(true)
+        setZOrderMediaOverlay(true)
         holder.setFormat(PixelFormat.TRANSLUCENT)
         isClickable = false
         isFocusable = false
@@ -108,7 +108,9 @@ class NativeInkOverlayView @JvmOverloads constructor(
 
     @Volatile
     private var frontRenderer: CanvasFrontBufferedRenderer<Unit>? = null
-    private var useFrontBuffer: Boolean = true
+    @Volatile
+    private var useFrontBuffer: Boolean = false
+    @Volatile
     private var surfaceReady: Boolean = false
     private val frontRenderQueued = AtomicBoolean(false)
 
@@ -156,12 +158,13 @@ class NativeInkOverlayView @JvmOverloads constructor(
             override fun surfaceDestroyed(holder: SurfaceHolder) {
                 surfaceReady = false
                 frontRenderQueued.set(false)
-                releaseFrontRenderer()
+                // Не вызываем releaseFrontRenderer() здесь — CanvasFrontBufferedRenderer сам управляет
+                // своим mHolderCallback при surfaceDestroyed; двойной release() вызывает гонку на API 31.
                 updateModeVisibility()
             }
         })
 
-        setFrontBufferEnabled(true)
+        setFrontBufferEnabled(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
     }
 
     private fun resolveMaxRefreshRate(): Float {
@@ -195,14 +198,14 @@ class NativeInkOverlayView @JvmOverloads constructor(
             try {
                 val sc = surfaceView.surfaceControl
                 if (sc != null && sc.isValid) {
-                    SurfaceControl.Transaction()
-                        .setFrameRate(
+                    SurfaceControl.Transaction().use { tx ->
+                        tx.setFrameRate(
                             sc,
                             maxHz,
                             Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
                             Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS
-                        )
-                        .apply()
+                        ).apply()
+                    }
                 }
             } catch (_: Throwable) {
             }
@@ -247,29 +250,34 @@ class NativeInkOverlayView @JvmOverloads constructor(
                         param: Unit
                     ) {
                         frontRenderQueued.set(false)
-                        canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-                        val hasData = synchronized(wetLock) {
-                            if (!hasActiveWet || frontStage.count <= 0) {
-                                false
-                            } else {
-                                cbRenderBuf.copyFrom(
-                                    frontStage.strokeId,
-                                    frontStage.style,
-                                    frontStage.xPx,
-                                    frontStage.yPx,
-                                    frontStage.rPx,
-                                    frontStage.count,
-                                    frontStage.hasPred,
-                                    frontStage.predX,
-                                    frontStage.predY,
-                                    frontStage.predR,
-                                    frontStage.scaleK
-                                )
-                                true
+                        if (bufferWidth <= 0 || bufferHeight <= 0) return
+                        try {
+                            canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+                            val hasData = synchronized(wetLock) {
+                                if (!hasActiveWet || frontStage.count <= 0) {
+                                    false
+                                } else {
+                                    cbRenderBuf.copyFrom(
+                                        frontStage.strokeId,
+                                        frontStage.style,
+                                        frontStage.xPx,
+                                        frontStage.yPx,
+                                        frontStage.rPx,
+                                        frontStage.count,
+                                        frontStage.hasPred,
+                                        frontStage.predX,
+                                        frontStage.predY,
+                                        frontStage.predR,
+                                        frontStage.scaleK
+                                    )
+                                    true
+                                }
                             }
-                        }
-                        if (hasData) {
-                            drawWetBufferOnCanvas(canvas, cbRenderBuf, cbActivePath, cbScratch, cbPenPaint, cbHlPaint)
+                            if (hasData) {
+                                drawWetBufferOnCanvas(canvas, cbRenderBuf, cbActivePath, cbScratch, cbPenPaint, cbHlPaint)
+                            }
+                        } catch (_: Throwable) {
+                            fallbackToSoftwareView()
                         }
                     }
 
@@ -279,17 +287,22 @@ class NativeInkOverlayView @JvmOverloads constructor(
                         bufferHeight: Int,
                         params: Collection<Unit>
                     ) {
-                        canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-                        val pendingSnapshot: List<BakedPendingStroke>
-                        synchronized(pendingLock) {
-                            if (pendingOrder.isEmpty()) return
-                            pendingSnapshot = ArrayList(pendingOrder.size)
-                            for (id in pendingOrder) {
-                                pendingStrokes[id]?.let { pendingSnapshot.add(it) }
+                        if (bufferWidth <= 0 || bufferHeight <= 0) return
+                        try {
+                            canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+                            val pendingSnapshot: List<BakedPendingStroke>
+                            synchronized(pendingLock) {
+                                if (pendingOrder.isEmpty()) return
+                                pendingSnapshot = ArrayList(pendingOrder.size)
+                                for (id in pendingOrder) {
+                                    pendingStrokes[id]?.let { pendingSnapshot.add(it) }
+                                }
                             }
-                        }
-                        for (p in pendingSnapshot) {
-                            drawBakedOnCanvas(canvas, p, cbPenPaint, cbHlPaint)
+                            for (p in pendingSnapshot) {
+                                drawBakedOnCanvas(canvas, p, cbPenPaint, cbHlPaint)
+                            }
+                        } catch (_: Throwable) {
+                            fallbackToSoftwareView()
                         }
                     }
 
@@ -405,9 +418,10 @@ class NativeInkOverlayView @JvmOverloads constructor(
             frontStage.copyFrom(strokeId, style, xPx, yPx, rPx, count, hasPred, predX, predY, predR, scaleK)
             hasActiveWet = true
         }
-        if (useFrontBuffer && surfaceReady && (frontRenderer == null || frontRenderer?.isValid() == false)) {
-            releaseFrontRenderer()
+        if (useFrontBuffer && surfaceReady && frontRenderer == null) {
             initFrontRenderer()
+        } else if (useFrontBuffer && frontRenderer?.isValid() == false) {
+            fallbackToSoftwareView()
         }
         val fr = frontRenderer
         if (useFrontBuffer && fr != null && surfaceReady && fr.isValid()) {
@@ -568,7 +582,13 @@ class NativeInkOverlayView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
-        clearAll()
+        synchronized(pendingLock) {
+            pendingStrokes.clear()
+            pendingOrder.clear()
+        }
+        synchronized(wetLock) {
+            hasActiveWet = false
+        }
         releaseFrontRenderer()
         super.onDetachedFromWindow()
     }

@@ -9,8 +9,16 @@
  small{color:#888}
 </style></head><body>
 <h2>MathAcademy Translator</h2>
-<label>Ключ DeepSeek</label><input id="deepseekKey" type="password" autocomplete="off">
-<label>Модель DeepSeek</label><input id="deepseekModel">
+<label>Ключ Gemini (AI Studio)</label><input id="geminiKey" type="password" autocomplete="off">
+<label>Модель Gemini</label><input id="geminiModel" placeholder="gemini-4-helium">
+<label>Уровень размышлений (Thinking)</label>
+<select id="geminiThinkingLevel">
+  <option value="HIGH">HIGH</option>
+  <option value="MEDIUM">MEDIUM</option>
+  <option value="LOW">LOW</option>
+  <option value="MINIMAL">MINIMAL</option>
+  <option value="OFF">OFF</option>
+</select>
 <label>Язык перевода</label><input id="targetLang">
 <div class="row"><input id="autoTranslate" type="checkbox"><span>Переводить автоматически при открытии</span></div>
 <button id="save">Сохранить</button> <button id="clear">Очистить кэш переводов</button>

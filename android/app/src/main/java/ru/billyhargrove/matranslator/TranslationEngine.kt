@@ -24,15 +24,15 @@ class TranslationEngine(
     private val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .dispatcher(Dispatcher().apply {
-                maxRequests = 32
-                maxRequestsPerHost = 12
+                maxRequests = 8
+                maxRequestsPerHost = 2
             })
             .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
             .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
             .connectTimeout(10, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(32, TimeUnit.SECONDS)
-            .callTimeout(34, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .callTimeout(65, TimeUnit.SECONDS)
             .pingInterval(20, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
@@ -40,8 +40,8 @@ class TranslationEngine(
 
     private val explainHttp: OkHttpClient by lazy {
         http.newBuilder()
-            .readTimeout(60, TimeUnit.SECONDS)
-            .callTimeout(65, TimeUnit.SECONDS)
+            .readTimeout(90, TimeUnit.SECONDS)
+            .callTimeout(95, TimeUnit.SECONDS)
             .build()
     }
 
@@ -71,26 +71,44 @@ class TranslationEngine(
 
     @Volatile
     private var rateLimitUntilNanos = 0L
+    private val retryDelayRegex = Regex(""""retryDelay"\s*:\s*"([\d.]+)s"|retry in\s+([\d.]+)\s*s""", RegexOption.IGNORE_CASE)
+
+    private fun parseRetryDelayMs(respHeader: String?, body: String, attempt: Int): Long {
+        respHeader?.trim()?.toDoubleOrNull()?.let { sec ->
+            if (sec > 0) return (sec * 1000.0).toLong().coerceIn(2000L, 45000L)
+        }
+        retryDelayRegex.find(body)?.let { m ->
+            val raw = m.groupValues[1].ifEmpty { m.groupValues[2] }
+            raw.toDoubleOrNull()?.let { sec ->
+                if (sec > 0) return ((sec * 1000.0).toLong() + 400L).coerceIn(2000L, 45000L)
+            }
+        }
+        return (3000L shl attempt.coerceAtMost(3)).coerceAtMost(30000L)
+    }
 
     fun onConfigChanged() {
         configGen.incrementAndGet()
     }
 
     fun prewarm() {
-        try { Dns.SYSTEM.lookup("api.deepseek.com") } catch (_: Exception) {}
+        try { Dns.SYSTEM.lookup("generativelanguage.googleapis.com") } catch (_: Exception) {}
     }
 
     private fun systemPrompt(lang: String): String = promptCache.computeIfAbsent(lang) {
         """You translate fragments of a math or science web page (MathAcademy lessons, arXiv papers) from English into $lang.
 Input: a JSON object mapping ids to HTML-like fragments. Output: ONLY a JSON object with exactly the same keys, each value the translated fragment.
-Rules:
+Style & tone:
+- Write clear, lively, engaging, natural $lang — like a great, sharp math teacher explaining an idea so it immediately clicks.
+- Never translate word-for-word or use stiff, bureaucratic phrasing (e.g. avoid clunky calques like "нашим первым решением является", "следующим образом", "данное уравнение имеет место быть"). Rephrase smoothly into idiomatic, readable $lang while keeping the exact mathematical meaning and rigor.
+- Make transitions, motivations, and explanations feel natural and effortless to read, without adding extra sentences or filler that aren't in the source.
+Technical rules:
 - <x i="N"></x> marks a formula, image or widget. Copy every such tag exactly once, unchanged, and place it where it belongs grammatically in the translation.
 - A formula tag may already include its trailing punctuation (comma, period); never add the same punctuation right after the tag again.
 - <gN>...</gN> marks formatting (bold, italic, link). Keep every such pair exactly once and translate the text inside it.
-- Never translate or alter math, variable names, numbers or code. Do not add explanations.
-- Use standard school/university math terminology in $lang (e.g. vertex → вершина, upward-opening parabola → парабола с ветвями вверх, determinant → определитель; in research papers use the established terms of the field, e.g. attention → внимание, embedding → эмбеддинг, theorem → теорема, lemma → лемма).
-- Short UI labels (buttons, headers like EXPLANATION, Example:) stay short; keep their letter case style.
-- Fragments come from one page; keep terminology consistent between them."""
+- Never translate or alter math, variable names, numbers or code. Do not add explanations outside the source meaning.
+- Use standard, natural school/university math terminology in $lang (e.g. vertex → вершина, upward-opening parabola → парабола с ветвями вверх, determinant → определитель, reference angle → опорный угол; in research papers use established field terms like attention → внимание, embedding → эмбеддинг, theorem → теорема, lemma → лемма).
+- Short UI labels (buttons, headers like EXPLANATION, Example:) stay crisp and short; keep their letter case style.
+- Fragments come from one page; keep terminology and voice consistent between them."""
     }
 
     private fun whySystemPrompt(lang: String): String =
@@ -154,57 +172,85 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
         throw IllegalStateException("Модель вернула не JSON")
     }
 
-    private fun callDeepSeek(
+    private fun callGemini(
         payload: JSONObject,
         system: String,
         client: OkHttpClient = http,
         repairLatex: Boolean = false
     ): JSONObject {
-        val key = prefs.deepseekKey
-        if (key.isBlank()) throw IllegalStateException("Нет ключа DeepSeek — откройте настройки")
-        val nowNanos = System.nanoTime()
-        val cooldownRemMs = TimeUnit.NANOSECONDS.toMillis(rateLimitUntilNanos - nowNanos)
-        if (cooldownRemMs > 0L) {
-            val sec = ((cooldownRemMs + 999L) / 1000L).coerceAtLeast(1L)
-            throw IllegalStateException("DeepSeek 429: пауза ${sec}с")
+        val key = prefs.geminiKey
+        if (key.isBlank()) throw IllegalStateException("Нет ключа Gemini — откройте настройки")
+        val model = prefs.geminiModel.removePrefix("models/").ifBlank { "gemini-4-helium" }
+        val thinkingLevel = prefs.geminiThinkingLevel.trim().uppercase()
+        val genCfg = JSONObject().put("responseMimeType", "application/json")
+        if (thinkingLevel.isNotEmpty() && thinkingLevel != "OFF" && thinkingLevel != "NONE") {
+            genCfg.put("thinkingConfig", JSONObject().put("thinkingLevel", thinkingLevel))
         }
         val body = JSONObject().apply {
-            put("model", prefs.deepseekModel)
-            put("temperature", 1.0)
-            put("response_format", JSONObject().put("type", "json_object"))
+            put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
             put(
-                "messages",
-                JSONArray()
-                    .put(JSONObject().put("role", "system").put("content", system))
-                    .put(JSONObject().put("role", "user").put("content", payload.toString()))
+                "contents",
+                JSONArray().put(
+                    JSONObject()
+                        .put("role", "user")
+                        .put("parts", JSONArray().put(JSONObject().put("text", payload.toString())))
+                )
             )
+            put("generationConfig", genCfg)
         }
-        val req = Request.Builder()
-            .url("https://api.deepseek.com/chat/completions")
-            .header("Authorization", "Bearer $key")
-            .post(body.toString().toRequestBody(jsonType))
-            .build()
-        client.newCall(req).execute().use { resp ->
-            val respBody = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                if (resp.code == 429) {
-                    val retrySec = resp.header("Retry-After")?.trim()?.toLongOrNull()?.coerceIn(2L, 60L) ?: 5L
-                    rateLimitUntilNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(retrySec)
+        val reqBodyStr = body.toString()
+        val maxRetries = 2
+        for (attempt in 0..maxRetries) {
+            val cooldownRemMs = TimeUnit.NANOSECONDS.toMillis(rateLimitUntilNanos - System.nanoTime())
+            if (cooldownRemMs > 0L) {
+                if (cooldownRemMs > 45000L) {
+                    val sec = ((cooldownRemMs + 999L) / 1000L).coerceAtLeast(1L)
+                    throw IllegalStateException("Gemini 429: пауза ${sec}с")
                 }
-                throw IllegalStateException("DeepSeek ${resp.code}: ${respBody.take(300)}")
+                Thread.sleep(cooldownRemMs)
             }
-            val j = JSONObject(respBody)
-            val content = j.getJSONArray("choices").getJSONObject(0)
-                .getJSONObject("message").getString("content")
-            return parseJsonObject(content, repairLatex = repairLatex)
+            val req = Request.Builder()
+                .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+                .header("x-goog-api-key", key)
+                .post(reqBodyStr.toRequestBody(jsonType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val respBody = resp.body?.string().orEmpty()
+                if (resp.isSuccessful) {
+                    val j = JSONObject(respBody)
+                    val parts = j.optJSONArray("candidates")?.optJSONObject(0)
+                        ?.optJSONObject("content")?.optJSONArray("parts")
+                    val sb = StringBuilder()
+                    if (parts != null) {
+                        for (i in 0 until parts.length()) {
+                            val part = parts.optJSONObject(i) ?: continue
+                            if (part.optBoolean("thought", false)) continue
+                            val t = part.optString("text", "")
+                            if (t.isNotEmpty()) sb.append(t)
+                        }
+                    }
+                    return parseJsonObject(sb.toString(), repairLatex = repairLatex)
+                }
+                val retryable = resp.code == 429 || resp.code == 503 || resp.code == 504
+                if (retryable) {
+                    val delayMs = parseRetryDelayMs(resp.header("Retry-After"), respBody, attempt)
+                    rateLimitUntilNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(delayMs)
+                    if (attempt < maxRetries) {
+                        Thread.sleep(delayMs)
+                        return@use
+                    }
+                }
+                throw IllegalStateException("Gemini ${resp.code}: ${respBody.take(300)}")
+            }
         }
+        throw IllegalStateException("Gemini: не удалось получить ответ")
     }
 
     fun translate(sources: List<String>): JSONArray {
         val lang = prefs.targetLang
         val gen = configGen.get()
         val clearEp = cache.currentClearEpoch()
-        val prefix = "t:deepseek:$lang:"
+        val prefix = "t:gemini:$lang:"
         val keys = sources.map { prefix + sha1(it) }
         val cached = cache.getBatch(keys)
         val out = arrayOfNulls<String>(sources.size)
@@ -233,7 +279,7 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
             }
         }
 
-        val deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(35)
+        val deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(95)
         val resolved = HashMap<String, String>(owned.size + awaited.size)
 
         if (owned.isNotEmpty()) {
@@ -243,7 +289,7 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
                 ownedList.forEachIndexed { idx, (_, triple) ->
                     payload.put(idx.toString(), triple.second)
                 }
-                val res = callDeepSeek(payload, systemPrompt(lang), http, repairLatex = true)
+                val res = callGemini(payload, systemPrompt(lang), http, repairLatex = true)
                 val toStore = HashMap<String, String>(ownedList.size)
                 val results = ArrayList<Pair<CompletableFuture<String?>, String?>>(ownedList.size)
                 ownedList.forEachIndexed { idx, (k, triple) ->
@@ -310,7 +356,7 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
 
     fun cacheGet(sources: List<String>): JSONArray {
         val lang = prefs.targetLang
-        val prefix = "t:deepseek:$lang:"
+        val prefix = "t:gemini:$lang:"
         val keys = sources.map { prefix + sha1(it) }
         val cached = cache.getBatch(keys)
         val arr = JSONArray()
@@ -320,7 +366,7 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
 
     fun cacheGetMem(sources: List<String>): JSONArray {
         val lang = prefs.targetLang
-        val prefix = "t:deepseek:$lang:"
+        val prefix = "t:gemini:$lang:"
         val keys = sources.map { prefix + sha1(it) }
         val cached = cache.getMemBatch(keys)
         val arr = JSONArray()
@@ -329,7 +375,7 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
     }
 
     fun invalidate(sources: List<String>) {
-        val prefix = "t:deepseek:${prefs.targetLang}:"
+        val prefix = "t:gemini:${prefs.targetLang}:"
         cache.removeBatch(sources.map { prefix + sha1(it) })
     }
 
@@ -399,7 +445,7 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
             for (id in missing) abs[id]?.let { payload.put(id, it) }
             if (payload.length() > 0) {
                 val sys = whySystemPrompt(lang)
-                val res = callDeepSeek(payload, sys, explainHttp, repairLatex = true)
+                val res = callGemini(payload, sys, explainHttp, repairLatex = true)
                 val toStore = HashMap<String, String>()
                 ids.forEachIndexed { i, id ->
                     val t = (res.opt(id) as? String).orEmpty()

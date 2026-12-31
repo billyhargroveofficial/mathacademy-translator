@@ -393,14 +393,7 @@ html.mat-winter #content div#header::after {
 html.mat-winter #content div#header *,
 html.mat-winter h1#i821,
 html.mat-winter div.c238,
-html.mat-winter div#i1239,
-html.mat-winter div.c755,
-html.mat-winter div.c768,
-html.mat-winter div.c753,
-html.mat-winter div.c752,
-html.mat-winter div.c759,
-html.mat-winter div.c757,
-html.mat-winter span.c764 {
+html.mat-winter div#i1239 {
   color: var(--mw-text-strong) !important;
 }
 
@@ -442,17 +435,13 @@ html.mat-winter #progressBarNextButton:active {
   transform: scale(0.94);
 }
 html.mat-winter #progressBarPreviousButton[data-mat-w-dis="1"],
-html.mat-winter #progressBarNextButton[data-mat-w-dis="1"],
-html.mat-winter div.c670,
-html.mat-winter div.c668 {
+html.mat-winter #progressBarNextButton[data-mat-w-dis="1"] {
   opacity: 0.30 !important;
   cursor: default !important;
   transform: none !important;
 }
 html.mat-winter #progressBarPreviousButton[data-mat-w-dis="1"]:hover,
-html.mat-winter #progressBarNextButton[data-mat-w-dis="1"]:hover,
-html.mat-winter div.c670:hover,
-html.mat-winter div.c668:hover {
+html.mat-winter #progressBarNextButton[data-mat-w-dis="1"]:hover {
   border-color: var(--mw-border) !important;
   transform: none !important;
 }
@@ -502,7 +491,6 @@ html.mat-winter [id^="stepButton-"] {
   transition: background-color 0.2s ease, border-color 0.2s ease, transform 240ms var(--mw-spring-hover) !important;
 }
 html.mat-winter [id^="stepButton-"][data-mat-w-step="done"],
-html.mat-winter [id^="stepButton-"].c1076,
 html.mat-winter [id^="stepButton-"].completed,
 html.mat-winter [id^="stepButton-"].done {
   background: var(--mw-m3) !important;
@@ -1142,32 +1130,6 @@ html.mat-winter[data-mat-winter="light"] div#taskBackButton {
 }
 html.mat-winter div#taskBackButton:hover { border-color: var(--mw-border-hover) !important; transform: translateX(-1px) scale(1.05); }
 
-html.mat-winter .c1046,
-html.mat-winter .c1048,
-html.mat-winter .c1047 {
-  background-position: center center !important;
-  background-size: 16px 16px !important;
-  background-repeat: no-repeat !important;
-}
-html.mat-winter[data-mat-winter="dark"] .c1046 {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2346b86c' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='2.5' width='13' height='15' rx='2' fill='%2346b86c' fill-opacity='0.12'/%3E%3Cpath d='M7 10.4l2 2.1 4-4.3'/%3E%3C/svg%3E") !important;
-}
-html.mat-winter[data-mat-winter="light"] .c1046 {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23167940' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='2.5' width='13' height='15' rx='2' fill='%23167940' fill-opacity='0.10'/%3E%3Cpath d='M7 10.4l2 2.1 4-4.3'/%3E%3C/svg%3E") !important;
-}
-html.mat-winter[data-mat-winter="dark"] .c1048 {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23e5e5e5' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='2.5' width='13' height='15' rx='2' fill='%23ffffff' fill-opacity='0.07'/%3E%3Cpath d='M10 13V7M7.5 9.5L10 7l2.5 2.5'/%3E%3C/svg%3E") !important;
-}
-html.mat-winter[data-mat-winter="light"] .c1048 {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23262626' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='2.5' width='13' height='15' rx='2' fill='%23000000' fill-opacity='0.05'/%3E%3Cpath d='M10 13V7M7.5 9.5L10 7l2.5 2.5'/%3E%3C/svg%3E") !important;
-}
-html.mat-winter[data-mat-winter="dark"] .c1047 {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%238c8c8c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='2.5' width='13' height='15' rx='2' stroke-dasharray='3 2'/%3E%3Cpath d='M7 8h6M7 11.5h4'/%3E%3C/svg%3E") !important;
-}
-html.mat-winter[data-mat-winter="light"] .c1047 {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%235e5e5e' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='2.5' width='13' height='15' rx='2' stroke-dasharray='3 2'/%3E%3Cpath d='M7 8h6M7 11.5h4'/%3E%3C/svg%3E") !important;
-}
-
 /* ==========================================================================
    КАРТОЧКИ УРОКОВ И ЗАВЕРШЁННЫХ ЗАДАНИЙ
    ========================================================================== */
@@ -1290,9 +1252,8 @@ html.mat-winter div#i884 {
   color: var(--mw-text) !important;
 }
 
-/* Тултипы (span.c998, поповер информации о задаче div.c938, плавающая панель div.c396) и контекстное меню MathJax */
-html.mat-winter span.c998,
-html.mat-winter div.c938,
+/* Тултипы, поповеры информации о задаче (определяются динамически через winter.js -> data-mat-w="tooltip") и контекстное меню MathJax */
+html.mat-winter [data-mat-w="tooltip"],
 html.mat-winter div.c396,
 html.mat-winter .tooltip,
 html.mat-winter [role="tooltip"] {
@@ -1305,18 +1266,11 @@ html.mat-winter [role="tooltip"] {
   backdrop-filter: blur(18px) !important;
   -webkit-backdrop-filter: blur(18px) !important;
 }
-html.mat-winter span.c998 *,
+html.mat-winter [data-mat-w="tooltip"] *,
 html.mat-winter .tooltip *,
-html.mat-winter [role="tooltip"] * { color: inherit !important; }
-html.mat-winter div.c938 .c939 {
-  color: var(--mw-accent-hi) !important;
-  font-weight: 700 !important;
-}
-html.mat-winter div.c938 .c942 {
-  color: var(--mw-text) !important;
-}
-html.mat-winter div.c938 .c941 + .c941 {
-  border-top-color: var(--mw-border-soft) !important;
+html.mat-winter [role="tooltip"] * {
+  color: inherit !important;
+  border-color: var(--mw-border-soft) !important;
 }
 
 html.mat-winter .CtxtMenu_Menu,
@@ -1388,8 +1342,7 @@ html.mat-winter div.questionWidget-choiceLetterCircle:hover {
   border-color: var(--mw-text-strong) !important;
 }
 html.mat-winter div.questionWidget-choiceLetterCircle[data-mat-w-choice="selected"],
-html.mat-winter div.questionWidget-choiceLetterCircle.selected,
-html.mat-winter div.questionWidget-choiceLetterCircle.c760 {
+html.mat-winter div.questionWidget-choiceLetterCircle.selected {
   background: var(--mw-cta-bg) !important;
   color: var(--mw-cta-ink) !important;
   border-color: var(--mw-cta-bg) !important;
@@ -1397,8 +1350,7 @@ html.mat-winter div.questionWidget-choiceLetterCircle.c760 {
   transform: scale(1.06);
 }
 html.mat-winter table.questionWidget-choicesTable tr:has(div.questionWidget-choiceLetterCircle[data-mat-w-choice="selected"]) td.questionWidget-choiceText,
-html.mat-winter table.questionWidget-choicesTable tr:has(div.questionWidget-choiceLetterCircle.selected) td.questionWidget-choiceText,
-html.mat-winter table.questionWidget-choicesTable tr:has(div.questionWidget-choiceLetterCircle.c760) td.questionWidget-choiceText {
+html.mat-winter table.questionWidget-choicesTable tr:has(div.questionWidget-choiceLetterCircle.selected) td.questionWidget-choiceText {
   color: var(--mw-text-strong) !important;
   font-weight: 600;
 }
@@ -1566,17 +1518,6 @@ html.mat-winter div.c402 {
   color: var(--mw-text) !important;
   border: 1px solid var(--mw-border-hover) !important;
   border-radius: 5px !important;
-}
-html.mat-winter div.c919 {
-  background: transparent !important;
-  color: var(--mw-text-secondary) !important;
-  border-bottom-color: var(--mw-border) !important;
-}
-html.mat-winter div.c921 {
-  background: var(--mw-surface-elevated) !important;
-  color: var(--mw-text-strong) !important;
-  border-color: var(--mw-border) !important;
-  border-top: 2px solid var(--mw-text-strong) !important;
 }
 
 /* Прогресс курса, юниты, 6-ступенчатые монохромные полоски мастерства, сайдбар топика */
@@ -2295,10 +2236,9 @@ html.mat-winter #mat-badge .mat-prov { border-left-color: var(--mw-border) !impo
 html.mat-winter #mat-badge > span:hover { background: var(--mw-hover-row) !important; }
 
 /* Заголовки шагов урока («Введение», «Пример», «Вопрос» и кнопка «?»): мгновенно контрастные с 0-й мс, без наведения! */
-html.mat-winter div.step .c884,
-html.mat-winter div.step .c886,
+html.mat-winter div.step > div:first-child,
+html.mat-winter div.questionWidget > div:first-child,
 html.mat-winter div.step .stepType,
-html.mat-winter div.step .c456,
 html.mat-winter div.step .stepHeader,
 html.mat-winter div.step .stepName,
 html.mat-winter div.tutorial > div:first-child,
@@ -2328,10 +2268,14 @@ html.mat-winter .c457 {
 }
 
 /* ==========================================================================
-   СТРАНИЦА ТЕСТА / КВИЗА (/tasks/.../tests/... — #i903, #questions, #buttonBar)
+   СТРАНИЦА ТЕСТА / КВИЗА (/tasks/.../tests/... — структурно через #questions и #buttonBar,
+   устойчиво к смене обфусцированных ID MathAcademy)
    ========================================================================== */
 
-html.mat-winter div#i903 {
+html.mat-winter body > div:has(#questions),
+html.mat-winter body > div:has(table#buttonBar),
+html.mat-winter div#i903,
+html.mat-winter div#i896 {
   background: transparent !important;
   border: none !important;
   box-shadow: none !important;
@@ -2367,11 +2311,9 @@ html.mat-winter div.questionGraphicFrame {
   margin-left: 0 !important;
 }
 
-/* Векторные кнопки листания вопросов теста (< и >: .c731/.c732 и .c733/.c734) */
-html.mat-winter div.c731,
-html.mat-winter div.c732,
-html.mat-winter div.c733,
-html.mat-winter div.c734 {
+/* Векторные кнопки листания вопросов теста (< и > — структурно first/last child полоски перед #questions) */
+html.mat-winter div:has(+ #questions) > div:first-child,
+html.mat-winter div:has(+ #questions) > div:last-child {
   width: 36px !important;
   height: 36px !important;
   margin-top: 1px !important;
@@ -2384,116 +2326,111 @@ html.mat-winter div.c734 {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
   transition: transform 260ms var(--mw-spring-hover), background-color 0.16s ease, border-color 0.16s ease, opacity 0.16s ease !important;
 }
-html.mat-winter[data-mat-winter="dark"] div.c731,
-html.mat-winter[data-mat-winter="dark"] div.c732 {
+html.mat-winter[data-mat-winter="dark"] div:has(+ #questions) > div:first-child {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f5f5f5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 18l-6-6 6-6'/%3E%3C/svg%3E") !important;
 }
-html.mat-winter[data-mat-winter="dark"] div.c733,
-html.mat-winter[data-mat-winter="dark"] div.c734 {
+html.mat-winter[data-mat-winter="dark"] div:has(+ #questions) > div:last-child {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f5f5f5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 18l6-6-6-6'/%3E%3C/svg%3E") !important;
 }
-html.mat-winter[data-mat-winter="light"] div.c731,
-html.mat-winter[data-mat-winter="light"] div.c732 {
+html.mat-winter[data-mat-winter="light"] div:has(+ #questions) > div:first-child {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23111111' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 18l-6-6 6-6'/%3E%3C/svg%3E") !important;
 }
-html.mat-winter[data-mat-winter="light"] div.c733,
-html.mat-winter[data-mat-winter="light"] div.c734 {
+html.mat-winter[data-mat-winter="light"] div:has(+ #questions) > div:last-child {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23111111' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 18l6-6-6-6'/%3E%3C/svg%3E") !important;
 }
-html.mat-winter div.c731:hover,
-html.mat-winter div.c733:hover {
+html.mat-winter div:has(+ #questions) > div:first-child:not([data-mat-w-dis="1"]):hover,
+html.mat-winter div:has(+ #questions) > div:last-child:not([data-mat-w-dis="1"]):hover {
   background-color: var(--mw-surface-elevated) !important;
   border-color: var(--mw-border-hover) !important;
   border-radius: 11px !important;
   transform: scale(1.06);
 }
-html.mat-winter div.c731:active,
-html.mat-winter div.c733:active {
+html.mat-winter div:has(+ #questions) > div:first-child:not([data-mat-w-dis="1"]):active,
+html.mat-winter div:has(+ #questions) > div:last-child:not([data-mat-w-dis="1"]):active {
   transform: scale(0.94);
 }
-html.mat-winter div.c732,
-html.mat-winter div.c734 {
+html.mat-winter div:has(+ #questions) > div:first-child[data-mat-w-dis="1"],
+html.mat-winter div:has(+ #questions) > div:last-child[data-mat-w-dis="1"] {
   opacity: 0.30 !important;
-  cursor: default !important;
-  transform: none !important;
-}
-html.mat-winter div.c732:hover,
-html.mat-winter div.c734:hover {
-  border-color: var(--mw-border) !important;
   transform: none !important;
 }
 
-/* Полоски прогресса вопросов теста (#i916 .c690: .c1049 пустой, .c87 отвечен, .c842 текущий) */
-html.mat-winter div#i916 div.c690 {
+/* Полоски прогресса вопросов теста (структурно — нижняя полоска каждого сегмента перед #questions) */
+html.mat-winter div:has(+ #questions) > div:not(:first-child):not(:last-child) > div:first-child {
+  color: var(--mw-text-muted) !important;
+}
+html.mat-winter div:has(+ #questions) > div:not(:first-child):not(:last-child) > div:last-child {
   height: 6px !important;
   border-radius: 9999px !important;
-  transition: background-color 0.2s ease, border-color 0.2s ease, transform 240ms var(--mw-spring-hover) !important;
-}
-html.mat-winter div#i916 div.c690.c1049 {
   background: var(--mw-surface-inset) !important;
   border: 1px solid var(--mw-border) !important;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 240ms var(--mw-spring-hover) !important;
 }
-html.mat-winter div#i916 div.c690.c87 {
+html.mat-winter div:has(+ #questions) > div:not(:first-child):not(:last-child) > div:last-child.c87,
+html.mat-winter div:has(+ #questions) > div:not(:first-child):not(:last-child) > div:last-child[data-mat-w-qseg="done"] {
   background: var(--mw-m3) !important;
-  border: 1px solid var(--mw-border-hover) !important;
+  border-color: var(--mw-step-done-bd) !important;
   box-shadow: none !important;
 }
-html.mat-winter div#i916 div.c690.c842 {
+html.mat-winter div:has(+ #questions) > div:not(:first-child):not(:last-child) > div:last-child.c843,
+html.mat-winter div:has(+ #questions) > div:not(:first-child):not(:last-child) > div:last-child.c842,
+html.mat-winter div:has(+ #questions) > div:not(:first-child):not(:last-child) > div:last-child[data-mat-w-qseg="current"] {
   background: var(--mw-accent-hi) !important;
-  border: 1px solid var(--mw-accent-hi) !important;
+  border-color: var(--mw-accent-hi) !important;
   box-shadow: var(--mw-bar-glow) !important;
   transform: scaleY(1.25);
 }
 
-/* Варианты ответа в тесте (table.choicesTable, кружки .c164 и выбранный .c840) */
+/* Варианты ответа в тесте (table.choicesTable, кружки и выбранный вариант — структурно) */
 html.mat-winter table.choicesTable {
   margin-left: 0 !important;
   margin-top: 32px !important;
   margin-bottom: 12px !important;
 }
-html.mat-winter table.choicesTable td.c163,
-html.mat-winter table.choicesTable td.c166 {
+html.mat-winter table.choicesTable td {
   color: var(--mw-text) !important;
 }
-html.mat-winter table.choicesTable tr:hover td.c166 {
+html.mat-winter table.choicesTable tr:hover td:last-child {
   color: var(--mw-text-strong) !important;
 }
+html.mat-winter table.choicesTable td:first-child > div,
 html.mat-winter div.c164 {
   background: var(--mw-surface-elevated) !important;
   border: 1px solid var(--mw-border-hover) !important;
   color: var(--mw-text-strong) !important;
   transition: transform 240ms var(--mw-spring-hover), background-color 0.15s ease, border-color 0.15s ease !important;
 }
+html.mat-winter table.choicesTable td:first-child > div:hover,
 html.mat-winter div.c164:hover {
   transform: scale(1.08);
   border-color: var(--mw-text-strong) !important;
 }
-html.mat-winter div.c164.c840 {
+html.mat-winter table.choicesTable td:first-child > div[data-mat-w-choice="selected"],
+html.mat-winter table.choicesTable td:first-child > div.selected {
   background: var(--mw-cta-bg) !important;
   color: var(--mw-cta-ink) !important;
   border-color: var(--mw-cta-bg) !important;
   box-shadow: 0 0 0 3px var(--mw-tint-bg), var(--mw-cta-shadow) !important;
   transform: scale(1.06);
 }
-html.mat-winter table.choicesTable tr:has(div.c164.c840) td.c166 {
+html.mat-winter table.choicesTable tr:has(td:first-child > div[data-mat-w-choice="selected"]) td:last-child,
+html.mat-winter table.choicesTable tr:has(td:first-child > div.selected) td:last-child {
   color: var(--mw-text-strong) !important;
   font-weight: 600;
 }
 
-/* Нижняя панель теста (#buttonBar: счётчик, таймер, Назад #i864, Далее #i741, Отправить #i1071) */
+/* Нижняя панель теста (#buttonBar: счётчик, таймер, Назад, Далее, Отправить тест — 100% структурно) */
 html.mat-winter table#buttonBar {
   border-top: 1px solid var(--mw-border) !important;
 }
-html.mat-winter td#i919,
-html.mat-winter td#i1122 {
+html.mat-winter table#buttonBar td:not(#buttons) {
   color: var(--mw-text-muted) !important;
 }
-html.mat-winter td#i919 b,
-html.mat-winter td#i1122 b {
+html.mat-winter table#buttonBar td:not(#buttons) b {
   color: var(--mw-text-strong) !important;
 }
-html.mat-winter div#i864,
-html.mat-winter div#i741 {
+html.mat-winter table#buttonBar td#buttons > div:nth-child(1),
+html.mat-winter table#buttonBar td#buttons > div:nth-child(2) {
   background: var(--mw-surface-elevated) !important;
   color: var(--mw-text-strong) !important;
   border: 1px solid var(--mw-border-hover) !important;
@@ -2501,13 +2438,15 @@ html.mat-winter div#i741 {
   font-weight: 500 !important;
   transition: transform 240ms var(--mw-spring-hover), background-color 0.15s ease, border-color 0.15s ease !important;
 }
-html.mat-winter div#i864:not(.c287):hover,
-html.mat-winter div#i741:not(.c287):hover {
+html.mat-winter table#buttonBar td#buttons > div:nth-child(1):not(.c287):not([data-mat-w-dis="1"]):hover,
+html.mat-winter table#buttonBar td#buttons > div:nth-child(2):not(.c287):not([data-mat-w-dis="1"]):hover {
   border-color: var(--mw-text-strong) !important;
   transform: translateY(-1px);
 }
-html.mat-winter div#i864.c287,
-html.mat-winter div#i741.c287 {
+html.mat-winter table#buttonBar td#buttons > div:nth-child(1).c287,
+html.mat-winter table#buttonBar td#buttons > div:nth-child(2).c287,
+html.mat-winter table#buttonBar td#buttons > div:nth-child(1)[data-mat-w-dis="1"],
+html.mat-winter table#buttonBar td#buttons > div:nth-child(2)[data-mat-w-dis="1"] {
   background: var(--mw-surface-recessed) !important;
   color: var(--mw-text-secondary) !important;
   border-color: var(--mw-border-soft) !important;
@@ -2515,7 +2454,7 @@ html.mat-winter div#i741.c287 {
   cursor: default !important;
   transform: none !important;
 }
-html.mat-winter div#i1071.enabledButton,
+html.mat-winter table#buttonBar td#buttons > div:nth-child(3).enabledButton,
 html.mat-winter div.enabledButton {
   background: var(--mw-cta-bg) !important;
   color: var(--mw-cta-ink) !important;
@@ -2525,12 +2464,12 @@ html.mat-winter div.enabledButton {
   box-shadow: var(--mw-cta-shadow) !important;
   transition: transform 260ms var(--mw-spring-hover), opacity 0.16s ease !important;
 }
-html.mat-winter div#i1071.enabledButton:hover,
+html.mat-winter table#buttonBar td#buttons > div:nth-child(3).enabledButton:hover,
 html.mat-winter div.enabledButton:hover {
   opacity: 0.90 !important;
   transform: translateY(-1px) scale(1.025);
 }
-html.mat-winter div#i1071.c281,
+html.mat-winter table#buttonBar td#buttons > div:nth-child(3):not(.enabledButton),
 html.mat-winter div.c281 {
   background: var(--mw-surface-recessed) !important;
   color: var(--mw-text-secondary) !important;
@@ -2596,8 +2535,7 @@ html.mat-android.mat-winter div#supportDialog,
 html.mat-android.mat-winter div#xpGoalsDialog,
 html.mat-android.mat-winter div#courseDialog,
 html.mat-android.mat-winter div#i884,
-html.mat-android.mat-winter span.c998,
-html.mat-android.mat-winter div.c938,
+html.mat-android.mat-winter [data-mat-w="tooltip"],
 html.mat-android.mat-winter div.c396,
 html.mat-android.mat-winter .tooltip,
 html.mat-android.mat-winter [role="tooltip"],

@@ -142,7 +142,7 @@ class MainActivity : AppCompatActivity() {
 
     private var rendererCrashCount = 0
     private var rendererCrashWindowStart = 0L
-    private var mainWebViewDead = false
+    @Volatile private var mainWebViewDead = false
     private var savedWebViewIdx = 0
     private var savedWebViewLp: ViewGroup.LayoutParams? = null
     private var pendingDeferredReloadUrl: String? = null
@@ -241,6 +241,7 @@ class MainActivity : AppCompatActivity() {
     private var lastDoubleTapAt = 0L
 
     private val webViewLayoutListener = View.OnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+        if (mainWebViewDead) return@OnLayoutChangeListener
         val w = right - left
         if (w > 0 && w != cachedWebViewWidthPx) {
             cachedWebViewWidthPx = w
@@ -403,9 +404,9 @@ class MainActivity : AppCompatActivity() {
             val h = bottom - top
             if (h != lastMathPadHeight) {
                 lastMathPadHeight = h
-                if (isSupportedUrl(webView.url)) {
+                if (!mainWebViewDead && isSupportedUrl(webView.url)) {
                     mainHandler.post {
-                        if (!activityDestroyed) {
+                        if (!activityDestroyed && !mainWebViewDead) {
                             webView.evaluateJavascript(
                                 "window.__matDraw && window.__matDraw.pushMetrics && window.__matDraw.pushMetrics(true);" +
                                     if (mathPadVisible) "window.__matMqEnsureVisible && window.__matMqEnsureVisible();" else "",
@@ -444,17 +445,70 @@ class MainActivity : AppCompatActivity() {
                         webView.goBack()
                         schedulePostNavigationSync()
                     }
-                    else -> finish()
+                    else -> moveTaskToBack(true)
                 }
             }
         })
 
-        // Restrict external-intent startUrl strictly to supported HTTPS MathAcademy/arXiv URLs
-        val startUrl = intent?.dataString?.takeIf { isSupportedUrl(it) }
-            ?: prefs.lastUrl.takeIf { isSupportedUrl(it) }
-            ?: Prefs.HOME_URL
-        mainFrameUrl = startUrl
-        webView.loadUrl(startUrl)
+        val launchedFromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        val savedWebState = savedInstanceState?.getBundle("mat_webview_state")
+        val savedUrl = savedInstanceState?.getString("mat_last_url")?.takeIf { isSupportedUrl(it) }
+        val restored = if (savedWebState != null) {
+            runCatching { webView.restoreState(savedWebState) != null }.getOrDefault(false)
+        } else false
+
+        if (restored) {
+            mainFrameUrl = savedUrl ?: runCatching { webView.url }.getOrNull() ?: prefs.lastUrl
+        } else {
+            // Restrict external-intent startUrl strictly to supported HTTPS MathAcademy/arXiv URLs
+            val intentUrl = if (launchedFromHistory) null else intent?.dataString?.takeIf { isSupportedUrl(it) }
+            val startUrl = savedUrl
+                ?: intentUrl
+                ?: prefs.lastUrl.takeIf { isSupportedUrl(it) }
+                ?: Prefs.HOME_URL
+            mainFrameUrl = startUrl
+            webView.loadUrl(startUrl)
+        }
+        if (savedInstanceState != null) {
+            geminiWide = savedInstanceState.getBoolean("mat_gemini_wide", false)
+            if (savedInstanceState.getBoolean("mat_gemini_open", false)) {
+                rootLayout.post { if (!activityDestroyed) toggleGeminiPanel(true) }
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (!mainWebViewDead) {
+            val webBundle = Bundle()
+            runCatching { webView.saveState(webBundle) }
+            outState.putBundle("mat_webview_state", webBundle)
+            val cur = runCatching { webView.url }.getOrNull() ?: mainFrameUrl
+            if (isSupportedUrl(cur)) {
+                outState.putString("mat_last_url", cur)
+                if (cur != null) prefs.lastUrl = cur
+            }
+        } else if (isSupportedUrl(mainFrameUrl)) {
+            outState.putString("mat_last_url", mainFrameUrl)
+        }
+        outState.putBoolean("mat_gemini_open", geminiPanelOpen)
+        outState.putBoolean("mat_gemini_wide", geminiWide)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (!geminiPanelOpen && geminiWebView != null && level >= TRIM_MEMORY_UI_HIDDEN) {
+            destroyGeminiWebView()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onLowMemory() {
+        super.onLowMemory()
+        if (!geminiPanelOpen && geminiWebView != null) {
+            destroyGeminiWebView()
+        }
     }
 
     override fun onAttachedToWindow() {
@@ -505,7 +559,7 @@ class MainActivity : AppCompatActivity() {
         super.onConfigurationChanged(newConfig)
         requestMaxRefreshRate()
         if (geminiShotBusy) cancelInFlightGeminiShot()
-        scalePopup?.dismiss()
+        runCatching { scalePopup?.dismiss() }
         scalePopup = null
         lastTopBarW = 0
         lastCanvasW = 0
@@ -636,13 +690,15 @@ class MainActivity : AppCompatActivity() {
 
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.BACK_FORWARD_CACHE)) {
-                WebSettingsCompat.setBackForwardCacheEnabled(ws, true)
+                // Отключаем BFCache: в одном рендерере Chromium на HarmonyOS замороженные DOM-деревья ускоряют LMKD-убийство
+                WebSettingsCompat.setBackForwardCacheEnabled(ws, false)
             }
         } catch (_: Throwable) {
         }
 
         wv.setLayerType(View.LAYER_TYPE_NONE, null)
-        wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+        // waivedWhenNotVisible = false: не роняем рендерер до WAIVED при выключении экрана / смене окна
+        wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         wv.setBackgroundColor(chromePalette(prefs.darkMode).bg)
         wv.addOnLayoutChangeListener(webViewLayoutListener)
 
@@ -788,7 +844,8 @@ class MainActivity : AppCompatActivity() {
                 inkHost.inkEnabledForPage = supported
                 inkHost.clearOverlayForRouteChange()
                 if (supported) {
-                    // Sync theme, scale, sysIme, XP & suite on BFCache / SPA route changes
+                    if (targetUrl != null) prefs.lastUrl = targetUrl
+                    // Sync theme, scale, sysIme, XP & suite on SPA route changes
                     injectSharedSuite(view, targetUrl)
                 }
             }
@@ -841,8 +898,8 @@ class MainActivity : AppCompatActivity() {
             rendererCrashWindowStart = now
             rendererCrashCount = 0
         }
-        val resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        if (didCrash || resumed) {
+        val active = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        if (didCrash || active) {
             rendererCrashCount++
         }
 
@@ -855,6 +912,15 @@ class MainActivity : AppCompatActivity() {
         ).firstOrNull { isSupportedUrl(it) } ?: Prefs.HOME_URL
 
         cancelInFlightGeminiShot()
+        // Общий рендерер умер — сразу выгружаем Gemini и сворачиваем панель, чтобы не словить двойной OOM при рестарте
+        if (geminiPanelOpen) {
+            geminiPanelOpen = false
+            geminiPanel.visibility = View.GONE
+            updateGeminiToggleStyle()
+        }
+        pendingGeminiReload = false
+        destroyGeminiWebView()
+
         docStartPendingGen = -1L
         stripeCheckoutFlow = false
         pageNavGen.incrementAndGet()
@@ -864,7 +930,7 @@ class MainActivity : AppCompatActivity() {
         pendingDeferredReloadUrl = null
         cachedWebViewWidthPx = 0
         progressBar.visibility = View.GONE
-        inkHost.resetForNavigation()
+        inkHost.detachWebView()
         inkHost.inkEnabledForPage = false
         setMathPadVisible(false, false, false)
         updateBackButton(false)
@@ -885,7 +951,7 @@ class MainActivity : AppCompatActivity() {
         if (rendererCrashCount > 3) {
             manualRecoveryUrl = lastUrl
             updateTranslateButton()
-            if (resumed) {
+            if (active) {
                 pendingManualRecoveryToast = false
                 Toast.makeText(this, "WebView перезапущен — нажмите Обновить", Toast.LENGTH_LONG).show()
             } else {
@@ -895,9 +961,13 @@ class MainActivity : AppCompatActivity() {
         }
         manualRecoveryUrl = null
         pendingManualRecoveryToast = false
-        if (resumed) {
-            ensureLiveMainWebView()
-            webView.loadUrl(lastUrl)
+        if (active) {
+            // Создаём новый WebView асинхронно после возврата из onRenderProcessGone (все мёртвые WebView уже уничтожены)
+            mainHandler.post {
+                if (activityDestroyed || isFinishing || !mainWebViewDead) return@post
+                ensureLiveMainWebView()
+                webView.loadUrl(lastUrl)
+            }
         } else {
             // Defer WebView instantiation until onResume() to prevent background OOM recreation loops
             pendingDeferredReloadUrl = lastUrl
@@ -1403,11 +1473,22 @@ class MainActivity : AppCompatActivity() {
             geminiCrashCount++
             cancelInFlightGeminiShot()
             destroyGeminiWebView()
+            // Если главный WebView тоже умер в этом цикле — не грузим Gemini параллельно, сворачиваем его
+            if (mainWebViewDead) {
+                geminiPanelOpen = false
+                geminiPanel.visibility = View.GONE
+                pendingGeminiReload = false
+                updateGeminiToggleStyle()
+                return true
+            }
             if (geminiPanelOpen && geminiCrashCount <= 3) {
-                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                    val fresh = ensureGeminiWebView()
-                    geminiLoaded = true
-                    fresh.loadUrl(GEMINI_URL)
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    mainHandler.post {
+                        if (activityDestroyed || isFinishing || !geminiPanelOpen || mainWebViewDead || geminiWebView != null) return@post
+                        val fresh = ensureGeminiWebView()
+                        geminiLoaded = true
+                        fresh.loadUrl(GEMINI_URL)
+                    }
                 } else {
                     pendingGeminiReload = true
                 }
@@ -1563,7 +1644,7 @@ class MainActivity : AppCompatActivity() {
             geminiPanel.visibility = View.GONE
             geminiWebView?.let { gwv ->
                 gwv.onPause()
-                gwv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
+                gwv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, false)
             }
         }
         updateGeminiToggleStyle()
@@ -1600,7 +1681,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun captureTaskIntoGemini() {
         val gwv = geminiWebView ?: return
-        if (geminiShotBusy || !geminiPanelOpen || geminiPopupWebView != null || !isGeminiAppUrl(gwv.url)) {
+        if (mainWebViewDead || geminiShotBusy || !geminiPanelOpen || geminiPopupWebView != null || !isGeminiAppUrl(gwv.url)) {
             if (!geminiShotBusy) finishGemShot(false)
             return
         }
@@ -1683,8 +1764,8 @@ class MainActivity : AppCompatActivity() {
         val restoreOverlaysOnce: () -> Unit = {
             if (!overlaysRestored) {
                 overlaysRestored = true
-                if (!activityDestroyed) {
-                    webView.evaluateJavascript(restoreUiJs, null)
+                if (!activityDestroyed && !mainWebViewDead) {
+                    runCatching { webView.evaluateJavascript(restoreUiJs, null) }
                 }
                 geminiPanel.visibility = if (geminiPanelOpen) View.VISIBLE else View.GONE
                 if (geminiPanelOpen) clampGeminiTranslation()
@@ -1751,69 +1832,65 @@ class MainActivity : AppCompatActivity() {
                     return
                 }
 
-                val bmp = Bitmap.createBitmap(srcRect.width(), srcRect.height(), Bitmap.Config.ARGB_8888)
+                val maxSide = 1400
+                val dstScale = minOf(1f, maxSide.toFloat() / maxOf(srcRect.width(), srcRect.height()).coerceAtLeast(1))
+                val dstW = (srcRect.width() * dstScale).toInt().coerceAtLeast(2)
+                val dstH = (srcRect.height() * dstScale).toInt().coerceAtLeast(2)
+                var bmp: Bitmap? = null
                 try {
-                    PixelCopy.request(window, srcRect, bmp, { copyResult ->
-                        if (activityDestroyed || isFinishing) {
-                            try { bmp.recycle() } catch (_: Throwable) {}
-                            return@request
-                        }
-                        if (shotGen != geminiShotGen || !geminiShotBusy) {
-                            try { bmp.recycle() } catch (_: Throwable) {}
+                    bmp = Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888)
+                    val targetBmp = bmp
+                    PixelCopy.request(window, srcRect, targetBmp, { copyResult ->
+                        if (activityDestroyed || isFinishing || shotGen != geminiShotGen || !geminiShotBusy) {
+                            runCatching { targetBmp.recycle() }
                             return@request
                         }
                         geminiShotRestoreOverlays = null
                         restoreOverlaysOnce()
                         if (copyResult != PixelCopy.SUCCESS) {
-                            bmp.recycle()
+                            runCatching { targetBmp.recycle() }
                             finishGemShot(false)
                             return@request
                         }
                         try {
-                            netExecutor.execute {
+                            fastExecutor.execute {
                                 try {
-                                    val maxSide = 1800
-                                    val scale = minOf(1f, maxSide.toFloat() / maxOf(bmp.width, bmp.height).coerceAtLeast(1))
-                                    val outBmp = if (scale < 0.999f) {
-                                        Bitmap.createScaledBitmap(
-                                            bmp,
-                                            (bmp.width * scale).toInt().coerceAtLeast(1),
-                                            (bmp.height * scale).toInt().coerceAtLeast(1),
-                                            true
-                                        )
-                                    } else bmp
+                                    if (activityDestroyed || shotGen != geminiShotGen) {
+                                        runCatching { targetBmp.recycle() }
+                                        return@execute
+                                    }
                                     val baos = ByteArrayOutputStream()
-                                    outBmp.compress(Bitmap.CompressFormat.PNG, 100, baos)
-                                    if (outBmp !== bmp) outBmp.recycle()
-                                    bmp.recycle()
+                                    targetBmp.compress(Bitmap.CompressFormat.JPEG, 88, baos)
+                                    runCatching { targetBmp.recycle() }
                                     val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                                    val quoted = JSONObject.quote(b64)
                                     runOnUiThread {
                                         if (!activityDestroyed && geminiShotBusy && shotGen == geminiShotGen) {
-                                            attachBase64PngToGemini(gwv, b64, shotGen)
+                                            attachBase64PngToGemini(gwv, quoted, shotGen)
                                         }
                                     }
                                 } catch (_: Throwable) {
-                                    try { bmp.recycle() } catch (_: Throwable) {}
+                                    runCatching { targetBmp.recycle() }
                                     runOnUiThread {
                                         if (!activityDestroyed && geminiShotBusy && shotGen == geminiShotGen) finishGemShot(false)
                                     }
                                 }
                             }
                         } catch (_: RejectedExecutionException) {
-                            try { bmp.recycle() } catch (_: Throwable) {}
+                            runCatching { targetBmp.recycle() }
                             finishGemShot(false)
                         }
                     }, mainHandler)
                 } catch (_: Throwable) {
                     geminiShotRestoreOverlays = null
                     restoreOverlaysOnce()
-                    try { bmp.recycle() } catch (_: Throwable) {}
+                    runCatching { bmp?.recycle() }
                     finishGemShot(false)
                 }
             }
 
             val scheduleCapture = Runnable {
-                if (activityDestroyed || shotGen != geminiShotGen || !geminiShotBusy) return@Runnable
+                if (activityDestroyed || mainWebViewDead || shotGen != geminiShotGen || !geminiShotBusy) return@Runnable
                 webView.postVisualStateCallback(shotGen, object : WebView.VisualStateCallback() {
                     override fun onComplete(requestId: Long) {
                         if (activityDestroyed || requestId != geminiShotGen || !geminiShotBusy) return
@@ -1833,7 +1910,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun attachBase64PngToGemini(gwv: WebView, b64: String, shotGen: Long) {
+    private fun attachBase64PngToGemini(gwv: WebView, quoted: String, shotGen: Long) {
         if (gwv !== geminiWebView || geminiPopupWebView != null || !geminiPanelOpen || !isGeminiAppUrl(gwv.url)) {
             finishGemShot(false)
             return
@@ -1850,15 +1927,15 @@ class MainActivity : AppCompatActivity() {
         geminiShotWatchdog = attachWatchdog
         mainHandler.postDelayed(attachWatchdog, 4500L)
 
-        val quoted = JSONObject.quote(b64)
         val countJs = "document.querySelectorAll('img[src^=\"blob:\"], img[src^=\"data:image/\"], [class*=\"file-preview\"], [class*=\"image-preview\"], uploader-file-preview').length"
-        val step1Js = """
+        val step1Js = try {
+            """
             (function(){
               try {
                 var bin = atob($quoted);
                 var u8 = new Uint8Array(bin.length);
                 for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-                var file = new File([new Blob([u8], { type: 'image/png' })], 'mathacademy-task.png', { type: 'image/png' });
+                var file = new File([new Blob([u8], { type: 'image/jpeg' })], 'mathacademy-task.jpg', { type: 'image/jpeg' });
                 window.__matPendingGemFile = file;
                 var before = $countJs;
                 var ed = document.querySelector('rich-textarea .ql-editor[contenteditable="true"]')
@@ -1876,6 +1953,10 @@ class MainActivity : AppCompatActivity() {
               } catch (e) { return JSON.stringify({ ok: false }); }
             })();
         """.trimIndent()
+        } catch (_: Throwable) {
+            finishGemShot(false)
+            return
+        }
 
         val step2DropJs = """
             (function(){
@@ -2181,10 +2262,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showErrorDialog() {
-        if (isFinishing || activityDestroyed) return
+        if (isFinishing || isDestroyed || activityDestroyed || window?.decorView?.windowToken == null) return
         if (!mainWebViewDead && isSupportedUrl(webView.url)) sendMathAction("blur", "")
         if (mathPadVisible) setMathPadVisible(false, false, false)
-        activeDialog?.dismiss()
+        runCatching { activeDialog?.dismiss() }
         val themeRes = if (prefs.darkMode) R.style.Theme_MathAcademy_Dialog_Alert_Dark else R.style.Theme_MathAcademy_Dialog_Alert_Light
         val dlg = AlertDialog.Builder(ContextThemeWrapper(this, themeRes))
             .setTitle("Ошибка перевода")
@@ -2193,7 +2274,7 @@ class MainActivity : AppCompatActivity() {
             .setNeutralButton("Настройки") { _, _ -> showSettingsDialog() }
             .setNegativeButton("Выкл. перевод") { _, _ ->
                 lastError = ""
-                if (isSupportedUrl(webView.url)) {
+                if (!mainWebViewDead && isSupportedUrl(webView.url)) {
                     dispatchToPage(JSONObject().put("type", "setTranslate").put("on", false))
                 } else {
                     translateEnabled = false
@@ -2204,7 +2285,7 @@ class MainActivity : AppCompatActivity() {
             .create()
         dlg.setOnDismissListener { if (activeDialog === dlg) activeDialog = null }
         activeDialog = dlg
-        dlg.show()
+        runCatching { dlg.show() }.onFailure { if (activeDialog === dlg) activeDialog = null }
     }
 
     private fun applyImmersiveMode(immersive: Boolean) {
@@ -2446,14 +2527,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun schedulePostNavigationSync() {
-        if (isSupportedUrl(webView.url)) {
+        if (!mainWebViewDead && isSupportedUrl(webView.url)) {
             webView.evaluateJavascript(
                 "window.__matDraw && window.__matDraw.syncNative && window.__matDraw.syncNative();",
                 null
             )
         }
         mainHandler.postDelayed({
-            if (activityDestroyed) return@postDelayed
+            if (activityDestroyed || mainWebViewDead) return@postDelayed
             updateBackButton(webView.canGoBack())
             val u = webView.url
             val supported = isSupportedUrl(u)
@@ -2486,12 +2567,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showScalePopup() {
-        if (isFinishing || activityDestroyed) return
+        if (isFinishing || isDestroyed || activityDestroyed || window?.decorView?.windowToken == null) return
         if (!mainWebViewDead && isSupportedUrl(webView.url)) sendMathAction("blur", "")
         if (mathPadVisible) setMathPadVisible(false, false, false)
         scalePopup?.let {
             if (it.isShowing) {
-                it.dismiss()
+                runCatching { it.dismiss() }
                 scalePopup = null
                 return
             }
@@ -2625,7 +2706,8 @@ class MainActivity : AppCompatActivity() {
         val idealLeft = anchorLoc[0] + btnScale.width / 2 - popupW / 2
         val clampedLeft = idealLeft.coerceIn(minLeft, maxLeft)
         val topY = anchorLoc[1] + btnScale.height + dp(6)
-        popup.showAtLocation(rootLayout, Gravity.TOP or Gravity.LEFT, clampedLeft, topY)
+        runCatching { popup.showAtLocation(rootLayout, Gravity.TOP or Gravity.LEFT, clampedLeft, topY) }
+            .onFailure { scalePopup = null }
     }
 
     private fun dispatchToPage(msg: JSONObject) {
@@ -2795,10 +2877,10 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
         })
 
-        if (prefs.hasCustomDeepseekKey()) etDsKey.setText(prefs.deepseekKey)
-        else if (prefs.deepseekKey.isNotBlank()) etDsKey.hint = "Встроенный ключ активен"
+        if (prefs.hasCustomGeminiKey()) etDsKey.setText(prefs.geminiKey)
+        else if (prefs.geminiKey.isNotBlank()) etDsKey.hint = "Встроенный ключ активен"
 
-        etDsModel.setText(prefs.deepseekModel)
+        etDsModel.setText(prefs.geminiModel)
 
         tvCache.text = "Кэш: …"
         safeExecute(fastExecutor) {
@@ -2811,7 +2893,7 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     if (!activityDestroyed) {
                         tvCache.text = "Кэш: 0 фрагментов"
-                        if (isSupportedUrl(webView.url)) {
+                        if (!mainWebViewDead && isSupportedUrl(webView.url)) {
                             dispatchToPage(JSONObject().put("type", "clearCache"))
                         }
                         Toast.makeText(this, "Кэш переводов очищен", Toast.LENGTH_SHORT).show()
@@ -2888,7 +2970,7 @@ class MainActivity : AppCompatActivity() {
             }
             val attrs = win.attributes
             if (attrs.width != maxW || attrs.height != desiredH) {
-                win.setLayout(maxW, desiredH)
+                runCatching { win.setLayout(maxW, desiredH) }
             }
         }
 
@@ -2971,21 +3053,25 @@ class MainActivity : AppCompatActivity() {
             prefs.textZoom = newZoom
             if (!mainWebViewDead) webView.settings.textZoom = newZoom
 
-            val prevKey = prefs.deepseekKey
-            val prevModel = prefs.deepseekModel
-            val dsKeyInput = etDsKey.text.toString().trim()
-            if (dsKeyInput.isNotEmpty() || prefs.hasCustomDeepseekKey()) {
-                prefs.deepseekKey = dsKeyInput
+            val prevKey = prefs.geminiKey
+            val prevModel = prefs.geminiModel
+            val gemKeyInput = etDsKey.text.toString().trim()
+            if (gemKeyInput.isNotEmpty() || prefs.hasCustomGeminiKey()) {
+                prefs.geminiKey = gemKeyInput
             }
-            prefs.deepseekModel = etDsModel.text.toString().trim().ifEmpty { "deepseek-chat" }
-            if (prefs.deepseekKey != prevKey || prefs.deepseekModel != prevModel) {
+            prefs.geminiModel = etDsModel.text.toString().trim().ifEmpty { "gemini-4-helium" }
+            if (prefs.geminiKey != prevKey || prefs.geminiModel != prevModel) {
                 engine.onConfigChanged()
             }
             dialog.dismiss()
         }
 
+        if (isFinishing || isDestroyed || activityDestroyed || window?.decorView?.windowToken == null) return
         activeDialog = dialog
-        dialog.show()
+        runCatching { dialog.show() }.onFailure {
+            if (activeDialog === dialog) activeDialog = null
+            return
+        }
         dialog.window?.decorView?.let { decor ->
             ViewCompat.setOnApplyWindowInsetsListener(decor) { _, insets ->
                 val nextIme = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
@@ -3292,10 +3378,11 @@ class MainActivity : AppCompatActivity() {
                 val useSys = mathPadSystemIme
                 val navGen = pageNavGen.get()
                 val toggleSeq = ++imeToggleSeq
-                webView.hintSuppressSoftIme(mathPadVisible && mathPadIsMq && !useSys)
                 rebuildMathPadKeys()
+                if (mainWebViewDead) return
+                webView.hintSuppressSoftIme(mathPadVisible && mathPadIsMq && !useSys)
                 webView.evaluateJavascript("window.__matMqSetSystemIme && window.__matMqSetSystemIme($useSys);") {
-                    if (activityDestroyed || pageNavGen.get() != navGen || toggleSeq != imeToggleSeq || useSys != mathPadSystemIme) return@evaluateJavascript
+                    if (activityDestroyed || mainWebViewDead || pageNavGen.get() != navGen || toggleSeq != imeToggleSeq || useSys != mathPadSystemIme) return@evaluateJavascript
                     webView.syncSoftImeState(
                         suppress = mathPadVisible && mathPadIsMq && !useSys,
                         requestShowIme = useSys && mathPadVisible && mathPadIsMq,
@@ -3697,11 +3784,12 @@ class MainActivity : AppCompatActivity() {
         cancelKeyRepeat()
         cancelInFlightGeminiShot()
         mainHandler.removeCallbacksAndMessages(null)
-        activeDialog?.dismiss()
+        runCatching { activeDialog?.dismiss() }
         activeDialog = null
-        scalePopup?.dismiss()
+        runCatching { scalePopup?.dismiss() }
         scalePopup = null
         unregisterPenReceiver()
+        inkHost.detachWebView()
 
         // Detach & destroy WebViews BEFORE shutting down executors (prevents RejectedExecutionException & attached-WebView crash)
         destroyGeminiWebView()
