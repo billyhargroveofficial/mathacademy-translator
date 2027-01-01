@@ -1,17 +1,16 @@
 {
   "manifest_version": 3,
   "name": "MathAcademy Translator",
-  "version": "0.1.0",
+  "version": "2.3.0",
   "description": "Переводит уроки MathAcademy и статьи arXiv через Gemini (AI Studio) и включает тёмную тему.",
   "permissions": [
-    "storage",
-    "unlimitedStorage"
+    "storage"
   ],
   "host_permissions": [
-    "*://mathacademy.com/*",
-    "*://*.mathacademy.com/*",
-    "*://arxiv.org/*",
-    "*://*.arxiv.org/*",
+    "https://mathacademy.com/*",
+    "https://*.mathacademy.com/*",
+    "https://arxiv.org/*",
+    "https://*.arxiv.org/*",
     "https://generativelanguage.googleapis.com/*"
   ],
   "background": {
@@ -20,53 +19,149 @@
   "content_scripts": [
     {
       "matches": [
-        "*://mathacademy.com/*",
-        "*://*.mathacademy.com/*",
-        "*://arxiv.org/*",
-        "*://*.arxiv.org/*"
+        "https://mathacademy.com/*",
+        "https://*.mathacademy.com/*",
+        "https://arxiv.org/*",
+        "https://*.arxiv.org/*"
+      ],
+      "exclude_matches": [
+        "https://assets.mathacademy.com/*",
+        "https://mathacademy.com/api/*",
+        "https://www.mathacademy.com/api/*",
+        "https://mathacademy.com/img/*",
+        "https://www.mathacademy.com/img/*",
+        "https://mathacademy.com/graphics/*",
+        "https://www.mathacademy.com/graphics/*",
+        "https://arxiv.org/pdf/*",
+        "https://*.arxiv.org/pdf/*",
+        "https://arxiv.org/src/*",
+        "https://*.arxiv.org/src/*",
+        "https://arxiv.org/ps/*",
+        "https://*.arxiv.org/ps/*",
+        "https://arxiv.org/e-print/*",
+        "https://*.arxiv.org/e-print/*",
+        "https://export.arxiv.org/*",
+        "https://static.arxiv.org/*",
+        "https://info.arxiv.org/*"
       ],
       "js": [
         "dark.js"
       ],
       "css": [
         "dark.css",
-        "winter.css",
         "content.css"
       ],
+      "all_frames": false,
       "run_at": "document_start"
     },
     {
       "matches": [
-        "*://arxiv.org/*",
-        "*://*.arxiv.org/*"
+        "https://mathacademy.com/*",
+        "https://*.mathacademy.com/*"
+      ],
+      "exclude_matches": [
+        "https://assets.mathacademy.com/*",
+        "https://mathacademy.com/api/*",
+        "https://www.mathacademy.com/api/*",
+        "https://mathacademy.com/img/*",
+        "https://www.mathacademy.com/img/*",
+        "https://mathacademy.com/graphics/*",
+        "https://www.mathacademy.com/graphics/*"
+      ],
+      "css": [
+        "winter.css"
+      ],
+      "all_frames": false,
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://arxiv.org/*",
+        "https://*.arxiv.org/*"
+      ],
+      "exclude_matches": [
+        "https://arxiv.org/pdf/*",
+        "https://*.arxiv.org/pdf/*",
+        "https://arxiv.org/src/*",
+        "https://*.arxiv.org/src/*",
+        "https://arxiv.org/ps/*",
+        "https://*.arxiv.org/ps/*",
+        "https://arxiv.org/e-print/*",
+        "https://*.arxiv.org/e-print/*",
+        "https://export.arxiv.org/*",
+        "https://static.arxiv.org/*",
+        "https://info.arxiv.org/*"
       ],
       "js": [
         "arxiv-cats.js"
       ],
+      "all_frames": false,
       "run_at": "document_end"
     },
     {
       "matches": [
-        "*://mathacademy.com/*",
-        "*://*.mathacademy.com/*",
-        "*://arxiv.org/*",
-        "*://*.arxiv.org/*"
+        "https://mathacademy.com/*",
+        "https://*.mathacademy.com/*",
+        "https://arxiv.org/*",
+        "https://*.arxiv.org/*"
+      ],
+      "exclude_matches": [
+        "https://assets.mathacademy.com/*",
+        "https://mathacademy.com/api/*",
+        "https://www.mathacademy.com/api/*",
+        "https://mathacademy.com/img/*",
+        "https://www.mathacademy.com/img/*",
+        "https://mathacademy.com/graphics/*",
+        "https://www.mathacademy.com/graphics/*",
+        "https://arxiv.org/pdf/*",
+        "https://*.arxiv.org/pdf/*",
+        "https://arxiv.org/src/*",
+        "https://*.arxiv.org/src/*",
+        "https://arxiv.org/ps/*",
+        "https://*.arxiv.org/ps/*",
+        "https://arxiv.org/e-print/*",
+        "https://*.arxiv.org/e-print/*",
+        "https://export.arxiv.org/*",
+        "https://static.arxiv.org/*",
+        "https://info.arxiv.org/*"
       ],
       "js": [
-        "katex.min.js",
-        "colors.js",
-        "winter.js",
         "content.js",
-        "cheat.js",
+        "colors.js",
         "calc.js",
-        "draw.js"
+        "draw.js",
+        "katex.min.js"
       ],
       "css": [
-        "katex/katex.min.css",
-        "cheat.css",
         "calc.css",
         "draw.css"
       ],
+      "all_frames": false,
+      "run_at": "document_end"
+    },
+    {
+      "matches": [
+        "https://mathacademy.com/*",
+        "https://*.mathacademy.com/*"
+      ],
+      "exclude_matches": [
+        "https://assets.mathacademy.com/*",
+        "https://mathacademy.com/api/*",
+        "https://www.mathacademy.com/api/*",
+        "https://mathacademy.com/img/*",
+        "https://www.mathacademy.com/img/*",
+        "https://mathacademy.com/graphics/*",
+        "https://www.mathacademy.com/graphics/*"
+      ],
+      "js": [
+        "winter.js",
+        "cheat.js"
+      ],
+      "css": [
+        "katex/katex.min.css",
+        "cheat.css"
+      ],
+      "all_frames": false,
       "run_at": "document_end"
     }
   ],
@@ -80,7 +175,8 @@
     "default_popup": "popup.html"
   },
   "options_ui": {
-    "page": "options.html"
+    "page": "options.html",
+    "open_in_tab": true
   },
   "browser_specific_settings": {
     "safari": {
@@ -93,10 +189,10 @@
         "katex/fonts/*"
       ],
       "matches": [
-        "*://mathacademy.com/*",
-        "*://*.mathacademy.com/*",
-        "*://arxiv.org/*",
-        "*://*.arxiv.org/*"
+        "https://mathacademy.com/*",
+        "https://*.mathacademy.com/*",
+        "https://arxiv.org/*",
+        "https://*.arxiv.org/*"
       ]
     }
   ],

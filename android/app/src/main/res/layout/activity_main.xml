@@ -4,23 +4,24 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#000000">
+    android:background="@color/mat_window_bg">
 
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
-        android:layout_height="44dp"
+        android:layout_height="48dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="10dp"
         android:paddingEnd="10dp"
-        android:background="#000000">
+        android:background="@color/mat_window_bg">
 
         <!-- Left: Segmented Navigation Capsule -->
         <LinearLayout
             android:id="@+id/navCluster"
             android:layout_width="wrap_content"
-            android:layout_height="30dp"
+            android:layout_height="38dp"
+            android:clipToOutline="true"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="1dp"
@@ -28,8 +29,8 @@
 
             <ImageButton
                 android:id="@+id/btnBack"
-                android:layout_width="32dp"
-                android:layout_height="28dp"
+                android:layout_width="40dp"
+                android:layout_height="36dp"
                 android:background="@drawable/bg_chrome_icon_btn"
                 android:contentDescription="Назад"
                 android:padding="0dp"
@@ -44,8 +45,8 @@
 
             <ImageButton
                 android:id="@+id/btnReload"
-                android:layout_width="32dp"
-                android:layout_height="28dp"
+                android:layout_width="40dp"
+                android:layout_height="36dp"
                 android:background="@drawable/bg_chrome_icon_btn"
                 android:contentDescription="Обновить"
                 android:padding="0dp"
@@ -60,8 +61,8 @@
 
             <ImageButton
                 android:id="@+id/btnHome"
-                android:layout_width="32dp"
-                android:layout_height="28dp"
+                android:layout_width="40dp"
+                android:layout_height="36dp"
                 android:background="@drawable/bg_chrome_icon_btn"
                 android:contentDescription="MathAcademy"
                 android:padding="0dp"
@@ -90,7 +91,7 @@
         <LinearLayout
             android:id="@+id/btnNetStatus"
             android:layout_width="wrap_content"
-            android:layout_height="28dp"
+            android:layout_height="40dp"
             android:layout_marginEnd="6dp"
             android:clickable="true"
             android:contentDescription="Статус сети и режим LTE"
@@ -123,12 +124,13 @@
         <LinearLayout
             android:id="@+id/btnGemini"
             android:layout_width="wrap_content"
-            android:layout_height="28dp"
+            android:layout_height="40dp"
             android:layout_marginEnd="6dp"
             android:clickable="true"
             android:contentDescription="Портал Gemini"
             android:focusable="true"
             android:gravity="center"
+            android:minWidth="40dp"
             android:orientation="horizontal"
             android:paddingStart="9dp"
             android:paddingEnd="10dp">
@@ -155,7 +157,7 @@
         <TextView
             android:id="@+id/btnScale"
             android:layout_width="wrap_content"
-            android:layout_height="28dp"
+            android:layout_height="40dp"
             android:layout_marginEnd="6dp"
             android:clickable="true"
             android:contentDescription="Масштаб интерфейса"
@@ -175,7 +177,7 @@
         <LinearLayout
             android:id="@+id/btnTranslate"
             android:layout_width="wrap_content"
-            android:layout_height="28dp"
+            android:layout_height="40dp"
             android:clickable="true"
             android:contentDescription="Перевод RU/EN"
             android:focusable="true"
@@ -217,8 +219,8 @@
         <!-- Right: Crisp Chrome Utility Icons -->
         <ImageButton
             android:id="@+id/btnDark"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:layout_marginEnd="2dp"
             android:background="@drawable/bg_chrome_icon_btn"
             android:contentDescription="Тёмная/светлая тема"
@@ -228,8 +230,8 @@
 
         <ImageButton
             android:id="@+id/btnFullscreen"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:layout_marginEnd="2dp"
             android:background="@drawable/bg_chrome_icon_btn"
             android:contentDescription="Полноэкранный режим"
@@ -239,8 +241,8 @@
 
         <ImageButton
             android:id="@+id/btnSettings"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:background="@drawable/bg_chrome_icon_btn"
             android:contentDescription="Настройки"
             android:padding="0dp"
@@ -258,17 +260,19 @@
         android:id="@+id/canvasContainer"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_weight="1"
+        android:background="@color/mat_window_bg">
 
         <ru.billyhargrove.matranslator.InkHostLayout
             android:id="@+id/inkHost"
             android:layout_width="match_parent"
             android:layout_height="match_parent">
 
-            <ru.billyhargrove.matranslator.MathWebView
-                android:id="@+id/webView"
+            <ru.billyhargrove.matranslator.MathGeckoView
+                android:id="@+id/geckoView"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
+                android:background="@color/mat_window_bg"
                 android:focusable="true"
                 android:focusableInTouchMode="true" />
 
@@ -277,6 +281,97 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent" />
         </ru.billyhargrove.matranslator.InkHostLayout>
+
+        <!-- Native LTE Error Overlay (replaces ugly about:neterror screen) -->
+        <FrameLayout
+            android:id="@+id/netErrorOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clickable="true"
+            android:focusable="true"
+            android:padding="24dp"
+            android:visibility="gone">
+
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:fillViewport="true"
+                android:scrollbars="none">
+
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <LinearLayout
+                        android:id="@+id/netErrorCard"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical"
+                        android:padding="22dp">
+
+                        <TextView
+                            android:id="@+id/tvNetErrorTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif-medium"
+                            android:text="Связь временно пропала"
+                            android:textSize="16sp" />
+
+                        <TextView
+                            android:id="@+id/tvNetErrorDetail"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:gravity="center"
+                            android:lineSpacingExtra="2dp"
+                            android:text="Автоматический повтор…"
+                            android:textSize="13sp" />
+
+                        <LinearLayout
+                            android:id="@+id/netErrorBtnRow"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="16dp"
+                            android:gravity="center"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/btnNetErrorBack"
+                                android:layout_width="wrap_content"
+                                android:layout_height="42dp"
+                                android:layout_marginEnd="10dp"
+                                android:clickable="true"
+                                android:ellipsize="end"
+                                android:focusable="true"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="center"
+                                android:maxLines="1"
+                                android:paddingStart="16dp"
+                                android:paddingEnd="16dp"
+                                android:text="Назад"
+                                android:textSize="13sp" />
+
+                            <TextView
+                                android:id="@+id/btnNetErrorRetry"
+                                android:layout_width="wrap_content"
+                                android:layout_height="42dp"
+                                android:clickable="true"
+                                android:ellipsize="end"
+                                android:focusable="true"
+                                android:fontFamily="sans-serif-medium"
+                                android:gravity="center"
+                                android:maxLines="1"
+                                android:paddingStart="18dp"
+                                android:paddingEnd="18dp"
+                                android:text="Повторить"
+                                android:textSize="13sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </FrameLayout>
+            </ScrollView>
+        </FrameLayout>
 
         <ProgressBar
             android:id="@+id/progressBar"
@@ -290,101 +385,29 @@
             android:progressTint="#38BDF8"
             android:visibility="gone" />
 
-        <!-- Native LTE Error Overlay (replaces ugly chrome-error:// screen) -->
-        <FrameLayout
-            android:id="@+id/netErrorOverlay"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:clickable="true"
-            android:focusable="true"
-            android:padding="24dp"
-            android:visibility="gone">
-
-            <LinearLayout
-                android:id="@+id/netErrorCard"
-                android:layout_width="360dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:gravity="center_horizontal"
-                android:orientation="vertical"
-                android:padding="22dp">
-
-                <TextView
-                    android:id="@+id/tvNetErrorTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="sans-serif-medium"
-                    android:text="Связь временно пропала"
-                    android:textSize="16sp" />
-
-                <TextView
-                    android:id="@+id/tvNetErrorDetail"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:gravity="center"
-                    android:lineSpacingExtra="2dp"
-                    android:text="Автоматический повтор…"
-                    android:textSize="13sp" />
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/btnNetErrorBack"
-                        android:layout_width="wrap_content"
-                        android:layout_height="36dp"
-                        android:layout_marginEnd="10dp"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:fontFamily="sans-serif-medium"
-                        android:gravity="center"
-                        android:paddingStart="16dp"
-                        android:paddingEnd="16dp"
-                        android:text="Назад"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:id="@+id/btnNetErrorRetry"
-                        android:layout_width="wrap_content"
-                        android:layout_height="36dp"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:fontFamily="sans-serif-medium"
-                        android:gravity="center"
-                        android:paddingStart="18dp"
-                        android:paddingEnd="18dp"
-                        android:text="Повторить"
-                        android:textSize="13sp" />
-                </LinearLayout>
-            </LinearLayout>
-        </FrameLayout>
-
         <ImageButton
             android:id="@+id/btnExitFullscreen"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
-            android:layout_gravity="start|center_vertical"
-            android:layout_marginStart="8dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_gravity="top|start"
+            android:layout_marginStart="10dp"
+            android:layout_marginTop="10dp"
             android:alpha="0.88"
             android:contentDescription="Показать верхнюю панель"
             android:elevation="8dp"
             android:padding="0dp"
             android:scaleType="center"
-            android:src="@drawable/ic_minimize"
+            android:src="@drawable/ic_fullscreen_exit"
             android:visibility="gone" />
 
-        <!-- Floating Native Gemini Portal (WebView lazily created on first open) -->
+        <!-- Floating Native Gemini Portal (GeckoView lazily created on first open) -->
         <LinearLayout
             android:id="@+id/geminiPanel"
             android:layout_width="420dp"
             android:layout_height="560dp"
             android:layout_gravity="bottom|end"
             android:layout_marginEnd="62dp"
-            android:layout_marginBottom="16dp"
+            android:layout_marginBottom="62dp"
             android:clickable="true"
             android:clipToOutline="true"
             android:elevation="20dp"
@@ -396,11 +419,11 @@
             <LinearLayout
                 android:id="@+id/geminiHeader"
                 android:layout_width="match_parent"
-                android:layout_height="42dp"
+                android:layout_height="46dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingStart="12dp"
-                android:paddingEnd="8dp"
+                android:paddingEnd="6dp"
                 android:splitMotionEvents="false">
 
                 <ImageView
@@ -415,8 +438,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
+                    android:ellipsize="end"
                     android:fontFamily="sans-serif-medium"
                     android:includeFontPadding="false"
+                    android:singleLine="true"
                     android:text="Gemini"
                     android:textColor="#F4F4F5"
                     android:textSize="13sp" />
@@ -429,22 +454,23 @@
 
                 <SeekBar
                     android:id="@+id/sbGemZoom"
-                    android:layout_width="82dp"
-                    android:layout_height="28dp"
+                    android:layout_width="96dp"
+                    android:layout_height="36dp"
                     android:max="11"
                     android:maxHeight="16dp"
                     android:minHeight="16dp"
-                    android:paddingStart="6dp"
-                    android:paddingEnd="6dp"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
                     android:progress="5"
                     android:progressDrawable="@drawable/bg_seekbar_track"
                     android:splitTrack="false"
-                    android:thumb="@drawable/bg_seekbar_thumb" />
+                    android:thumb="@drawable/bg_seekbar_thumb"
+                    android:thumbOffset="8dp" />
 
                 <TextView
                     android:id="@+id/tvGemZoom"
-                    android:layout_width="38dp"
-                    android:layout_height="26dp"
+                    android:layout_width="44dp"
+                    android:layout_height="36dp"
                     android:background="@drawable/bg_chrome_icon_btn"
                     android:clickable="true"
                     android:contentDescription="Сбросить масштаб Gemini"
@@ -467,9 +493,9 @@
 
                 <ImageButton
                     android:id="@+id/btnGemShot"
-                    android:layout_width="30dp"
-                    android:layout_height="30dp"
-                    android:layout_marginEnd="2dp"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:layout_marginEnd="4dp"
                     android:background="@drawable/bg_chrome_icon_btn"
                     android:contentDescription="Скриншот задачи в чат Gemini"
                     android:padding="0dp"
@@ -478,20 +504,20 @@
 
                 <ImageButton
                     android:id="@+id/btnGemWide"
-                    android:layout_width="30dp"
-                    android:layout_height="30dp"
-                    android:layout_marginEnd="2dp"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:layout_marginEnd="4dp"
                     android:background="@drawable/bg_chrome_icon_btn"
-                    android:contentDescription="Размер окна"
+                    android:contentDescription="Развернуть окно Gemini"
                     android:padding="0dp"
                     android:scaleType="center"
                     android:src="@drawable/ic_expand" />
 
                 <ImageButton
                     android:id="@+id/btnGemReload"
-                    android:layout_width="30dp"
-                    android:layout_height="30dp"
-                    android:layout_marginEnd="2dp"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:layout_marginEnd="4dp"
                     android:background="@drawable/bg_chrome_icon_btn"
                     android:contentDescription="Обновить Gemini"
                     android:padding="0dp"
@@ -500,8 +526,8 @@
 
                 <ImageButton
                     android:id="@+id/btnGemClose"
-                    android:layout_width="30dp"
-                    android:layout_height="30dp"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
                     android:background="@drawable/bg_chrome_icon_btn"
                     android:contentDescription="Свернуть Gemini"
                     android:padding="0dp"
@@ -527,6 +553,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="2dp"
                     android:layout_gravity="top"
+                    android:elevation="7dp"
                     android:max="100"
                     android:progress="0"
                     android:progressBackgroundTint="#00000000"
@@ -564,7 +591,7 @@
             android:orientation="horizontal"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
-            android:paddingTop="5dp"
+            android:paddingTop="3dp"
             android:paddingBottom="3dp"
             android:clipChildren="false"
             android:focusable="false"
@@ -573,13 +600,13 @@
         <LinearLayout
             android:id="@+id/mathPadRow2"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="46dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
-            android:paddingTop="2dp"
-            android:paddingBottom="5dp"
+            android:paddingTop="3dp"
+            android:paddingBottom="3dp"
             android:clipChildren="false"
             android:focusable="false"
             android:focusableInTouchMode="false" />
@@ -587,13 +614,13 @@
         <LinearLayout
             android:id="@+id/mathPadRow3"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="46dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
-            android:paddingTop="2dp"
-            android:paddingBottom="6dp"
+            android:paddingTop="3dp"
+            android:paddingBottom="3dp"
             android:clipChildren="false"
             android:focusable="false"
             android:focusableInTouchMode="false"

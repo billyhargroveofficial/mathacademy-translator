@@ -2,20 +2,54 @@
    Штрихи живут в документном <svg> (скроллятся GPU-композитором Chrome с 0 px дрожания!),
    а панель и слой перехвата — нативный position: fixed в обеих темах (0 px дрожания на 120 Гц!). */
 
-/* Документный векторный слой штрихов — скроллится нативно браузером без JS! */
-#mat-draw-svg {
+/* Документный векторный слой штрихов (1px root + overflow:visible — 0 ресайзов при росте страницы) */
+#mat-draw-hl-layer,
+#mat-draw-svg,
+#mat-draw-live-svg {
   position: absolute;
   left: 0;
   top: 0;
-  width: 100%;
-  height: 100%;
+  width: 1px;
+  height: 1px;
   overflow: visible;
   pointer-events: none;
+}
+
+#mat-draw-svg,
+#mat-draw-live-svg {
   contain: layout style;
+}
+
+#mat-draw-hl-layer,
+#mat-draw-svg {
+  z-index: 2147483637;
+}
+
+#mat-draw-live-svg {
   z-index: 2147483638;
 }
 
+/* Раздельный blend-режим маркера: умножение в светлой теме (чёрные формулы остаются 100% чёткими),
+   screen + групповая непрозрачность 0.24 в тёмной (белый MathJax не мутнеет, перекрытия не темнеют). */
+html:not(.mat-dark):not(.mat-feed-dark):not([data-darkreader-scheme="dark"]) #mat-draw-hl-layer:not(:empty),
+html:not(.mat-dark):not(.mat-feed-dark):not([data-darkreader-scheme="dark"]) #mat-draw-live-svg.mat-live-hl {
+  mix-blend-mode: multiply;
+  opacity: 0.58;
+}
+
+html.mat-dark #mat-draw-hl-layer:not(:empty),
+html.mat-feed-dark #mat-draw-hl-layer:not(:empty),
+html[data-darkreader-scheme="dark"] #mat-draw-hl-layer:not(:empty),
+html.mat-dark #mat-draw-live-svg.mat-live-hl,
+html.mat-feed-dark #mat-draw-live-svg.mat-live-hl,
+html[data-darkreader-scheme="dark"] #mat-draw-live-svg.mat-live-hl {
+  mix-blend-mode: screen;
+  opacity: 0.24;
+}
+
+#mat-draw-hl-layer.mat-draw-hidden,
 #mat-draw-svg.mat-draw-hidden,
+#mat-draw-live-svg.mat-draw-hidden,
 #mat-draw-hit.mat-draw-hidden,
 #mat-draw-ui.mat-draw-hidden {
   display: none !important;
@@ -27,7 +61,7 @@
   inset: 0;
   z-index: 2147483639;
   pointer-events: none;
-  touch-action: none;
+  touch-action: pinch-zoom;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -36,7 +70,8 @@
   pointer-events: auto;
 }
 
-#mat-draw-hit.mat-draw-active.mat-draw-passthrough {
+#mat-draw-hit.mat-draw-active.mat-draw-passthrough,
+#mat-draw-hit.mat-draw-active.mat-pen-only-hit {
   pointer-events: none;
 }
 
@@ -59,7 +94,7 @@
 #mat-draw-ui {
   position: fixed;
   inset: 0;
-  z-index: 2147483640;
+  z-index: 2147483641;
   pointer-events: none;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   user-select: none;
@@ -70,7 +105,8 @@
 #mat-draw-bar {
   position: absolute;
   right: 14px;
-  top: 50%;
+  top: clamp(12px, 50%, calc(100vh - 64px));
+  top: clamp(12px, 50%, calc(100dvh - 64px));
   transform: translateY(-50%);
   pointer-events: auto;
   display: flex;
@@ -79,8 +115,10 @@
   gap: 5px;
   padding: 7px 6px;
   box-sizing: border-box;
-  max-height: calc(100vh - 76px);
+  max-height: calc(100vh - 128px);
+  max-height: calc(100dvh - 128px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: none;
   border-radius: 16px;
   background: rgba(28, 30, 36, 0.84);
@@ -102,8 +140,23 @@
   color: #1f2937;
 }
 
-#mat-draw-bar.mat-bar-collapsed .mat-bar-extra {
+#mat-draw-bar.mat-bar-collapsed .mat-bar-extra,
+#mat-draw-bar.mat-bar-collapsed .mat-tool-ink:not(.mat-collapsed-keep) {
   display: none !important;
+}
+
+#mat-draw-bar.mat-bar-collapsed .mat-tool-ink.mat-collapsed-keep[data-tool="pen"]::after,
+#mat-draw-bar.mat-bar-collapsed .mat-tool-ink.mat-collapsed-keep[data-tool="highlighter"]::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mat-active-col, currentColor);
+  box-shadow: 0 0 0 1.25px rgba(15, 23, 42, 0.72);
+  pointer-events: none;
 }
 
 #mat-draw-bar > *,
@@ -164,6 +217,23 @@
   background: #3b82f6;
   color: #ffffff;
   box-shadow: 0 2px 8px rgba(59, 130, 246, 0.4);
+}
+
+#mat-draw-bar button.mat-disabled {
+  opacity: 0.30;
+  pointer-events: none;
+}
+
+#mat-draw-bar button.mat-clear-armed {
+  background: rgba(239, 68, 68, 0.24) !important;
+  color: #f87171 !important;
+  box-shadow: 0 0 0 1.5px rgba(248, 113, 113, 0.65) !important;
+}
+
+#mat-draw-ui[data-theme="light"] #mat-draw-bar button.mat-clear-armed {
+  background: rgba(220, 38, 38, 0.14) !important;
+  color: #dc2626 !important;
+  box-shadow: 0 0 0 1.5px rgba(220, 38, 38, 0.5) !important;
 }
 
 #mat-draw-bar button svg {
@@ -233,11 +303,14 @@
 #mat-draw-toast {
   position: absolute;
   left: 50%;
-  bottom: 18px;
+  bottom: 62px;
   transform: translateX(-50%) translateY(8px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   padding: 6px 12px;
   border-radius: 999px;
-  background: rgba(24, 26, 32, 0.88);
+  background: rgba(24, 26, 32, 0.90);
   color: #f9fafb;
   font-size: 12px;
   font-weight: 500;
@@ -246,6 +319,7 @@
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
   opacity: 0;
   pointer-events: none;
+  white-space: nowrap;
   transition: opacity 0.16s ease, transform 0.16s ease;
 }
 
@@ -254,7 +328,76 @@
   transform: translateX(-50%) translateY(0);
 }
 
-/* Планшетный режим Android: нативное перо перехватывает касания выше WebView, поэтому hitLayer прозрачен для событий,
+#mat-draw-toast.show.mat-toast-action {
+  pointer-events: auto;
+}
+
+#mat-draw-toast .mat-toast-btn {
+  appearance: none;
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  background: rgba(59, 130, 246, 0.24);
+  color: #93c5fd;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#mat-draw-toast .mat-toast-btn:hover {
+  background: rgba(59, 130, 246, 0.38);
+}
+
+/* Тач-браузеры (Android Vivaldi, iPad Safari и др.): крупные цели нажатия и без тяжёлого backdrop-filter */
+@media (pointer: coarse) {
+  #mat-draw-bar {
+    gap: 4px;
+    padding: 6px 5px;
+    touch-action: pan-y;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(17, 17, 19, 0.96);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.34);
+  }
+
+  #mat-draw-ui[data-theme="light"] #mat-draw-bar {
+    background: rgba(252, 252, 253, 0.96);
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+  }
+
+  #mat-draw-bar button {
+    width: 34px;
+    height: 34px;
+    touch-action: manipulation;
+  }
+
+  #mat-draw-bar .mat-swatch {
+    width: 26px;
+    height: 26px;
+  }
+
+  #mat-draw-bar .mat-wbtn {
+    width: 30px;
+    height: 26px;
+  }
+
+  #mat-draw-bar .mat-drag-grip {
+    position: relative;
+    width: 24px;
+    height: 6px;
+    margin: 4px 0 5px;
+    touch-action: none;
+  }
+
+  #mat-draw-bar .mat-drag-grip::after {
+    content: "";
+    position: absolute;
+    inset: -8px -6px;
+  }
+}
+
+/* Планшетный режим Android: нативное перо перехватывает касания выше GeckoView, поэтому hitLayer прозрачен для событий,
    а кнопки панели слегка крупнее под палец/стилус */
 html.mat-android #mat-draw-hit {
   pointer-events: none !important;
@@ -276,7 +419,9 @@ html.mat-android #mat-draw-bar {
   background: rgba(17, 17, 19, 0.96) !important;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.34) !important;
   max-height: calc(100vh - 76px);
+  max-height: calc(100dvh - 76px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: none;
 }
 
@@ -286,7 +431,8 @@ html.mat-android #mat-draw-ui[data-theme="light"] #mat-draw-bar {
 }
 
 html.mat-android.mat-keypad-open #mat-draw-bar {
-  max-height: calc(100vh - 64px);
+  max-height: calc(100vh - 80px);
+  max-height: calc(100dvh - 80px);
 }
 
 html.mat-android #mat-draw-bar::-webkit-scrollbar {

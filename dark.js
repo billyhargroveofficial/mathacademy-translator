@@ -30,8 +30,11 @@
     try {
       const t = localStorage.getItem(KEY_THEME);
       if (t) return normalizeTheme(t);
-      if (isMA) return 'winter-dark';
-      return localStorage.getItem(KEY_DARK) === '0' ? 'light' : 'dark';
+      const d = localStorage.getItem(KEY_DARK);
+      if (d === '0') return isMA ? 'winter-light' : 'light';
+      if (d === '1') return isMA ? 'winter-dark' : 'dark';
+      const prefersDark = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)').matches : true;
+      return isMA ? (prefersDark ? 'winter-dark' : 'winter-light') : (prefersDark ? 'dark' : 'light');
     } catch {
       return isMA ? 'winter-dark' : 'dark';
     }
@@ -64,7 +67,7 @@
     const mo = new MutationObserver(() => {
       if (applyClasses(readTheme())) mo.disconnect();
     });
-    mo.observe(document, { childList: true, subtree: true });
+    mo.observe(document, { childList: true });
   }
 
   function themeColor() {
@@ -92,10 +95,13 @@
     const prev = readTheme();
     const darkOn = isDarkTheme(t);
     const root = getRoot();
+    const winterOn = isWinterTheme(t);
     const alreadySynced = prev === t && root && (
       own
         ? root.classList.contains('mat-feed-dark') === darkOn
-        : root.classList.contains('mat-dark') === darkOn && root.classList.contains('mat-winter') === isWinterTheme(t)
+        : root.classList.contains('mat-dark') === darkOn
+          && root.classList.contains('mat-winter') === winterOn
+          && (!winterOn || root.getAttribute('data-mat-winter') === (darkOn ? 'dark' : 'light'))
     );
     try {
       localStorage.setItem(KEY_THEME, t);
@@ -137,8 +143,16 @@
     },
   };
 
+  addEventListener('pageshow', (e) => {
+    if (!e.persisted) return;
+    const t = readTheme();
+    applyClasses(t);
+    themeColor();
+    window.__matDark.onChange?.(isDarkTheme(t), t);
+  }, { passive: true });
+
   addEventListener('keydown', (e) => {
-    if (e.altKey && e.shiftKey && e.code === 'KeyD') { e.preventDefault(); window.__matDark.toggle(); }
-    else if (isMA && e.altKey && e.shiftKey && e.code === 'KeyW') { e.preventDefault(); window.__matDark.toggleWinter(); }
+    if (e.altKey && e.shiftKey && e.code === 'KeyD') { e.preventDefault(); e.stopImmediatePropagation(); window.__matDark.toggle(); }
+    else if (isMA && e.altKey && e.shiftKey && e.code === 'KeyW') { e.preventDefault(); e.stopImmediatePropagation(); window.__matDark.toggleWinter(); }
   }, true);
 })();

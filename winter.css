@@ -15,17 +15,17 @@
 }
 
 html.mat-winter {
-  /* Framer Motion spring equivalents (CSS linear()) */
-  --mw-spring-hover: linear(0, 0.072 4.1%, 0.252 8.9%, 0.493 13.9%, 0.732 19.3%, 0.916 25%, 1.032 30.7%, 1.082 36.5%, 1.086 42.6%, 1.053 50.1%, 1.013 58.7%, 0.995 68.6%, 1);
-  --mw-spring-pop: linear(0, 0.038 2.2%, 0.158 4.8%, 0.355 8.1%, 0.609 12.1%, 0.865 17%, 1.066 22.8%, 1.173 28.5%, 1.196 33.7%, 1.161 39.5%, 1.096 46.1%, 1.035 53.6%, 1.002 62.4%, 0.991 71.3%, 1);
-  --mw-spring-smooth: linear(0, 0.006 1.5%, 0.025 3.1%, 0.062 4.7%, 0.118 6.4%, 0.19 8.1%, 0.274 9.9%, 0.367 11.8%, 0.463 13.8%, 0.558 15.9%, 0.648 18.2%, 0.73 20.7%, 0.801 23.5%, 0.86 26.7%, 0.907 30.4%, 0.943 34.8%, 0.969 40.2%, 0.985 47.1%, 0.994 56.2%, 0.998 68.6%, 1);
+  /* Spring easing: Safari 17.0–17.1 fallback + @supports upgrade to CSS linear() */
+  --mw-spring-hover: cubic-bezier(0.22, 1, 0.36, 1);
+  --mw-spring-pop: cubic-bezier(0.22, 1, 0.36, 1);
+  --mw-spring-smooth: cubic-bezier(0.22, 1, 0.36, 1);
 
   --mw-font-ui: "Inter Variable", "Inter", "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --mw-font-mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
 
   /* === ТЁМНАЯ ТЕМА (БЕСЦВЕТНЫЙ МОНОХРОМ T3 CODE DARK: ЧИСТЫЙ #000000 + #111111, 0% ОТТЕНКА) === */
   color-scheme: dark;
-  accent-color: #f5f5f5;
+  accent-color: var(--mw-accent);
   --mw-bg-deep: #000000;
   --mw-bg-grad: none;
 
@@ -41,12 +41,11 @@ html.mat-winter {
   --mw-border-soft: rgba(255, 255, 255, 0.06);
   --mw-border-hover: rgba(255, 255, 255, 0.20);
   --mw-border-focus: rgba(255, 255, 255, 0.42);
-  --mw-step-done-bd: var(--mw-border-hover);
 
   --mw-text: #e5e5e5;
   --mw-text-strong: #f5f5f5;
   --mw-text-secondary: #a3a3a3;
-  --mw-text-muted: #737373;
+  --mw-text-muted: #8e8e93;
 
   /* CTA — чистый белый монохром; --mw-accent — точечный цвет для графиков, прогресса и индикаторов */
   --mw-cta-bg: #f5f5f5;
@@ -94,6 +93,8 @@ html.mat-winter {
   --mw-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   --mw-shadow-hover: 0 8px 24px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.12);
   --mw-shadow-menu: 0 20px 56px rgba(0, 0, 0, 0.88), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --mw-shadow-nav: 0 8px 28px rgba(0, 0, 0, 0.16);
+  --mw-shadow-btn: 0 2px 8px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.10);
 
   --mw-widget-bg: #111111;
   --mw-widget-hover: #1a1a1a;
@@ -118,19 +119,35 @@ html.mat-winter {
   min-height: 100%;
 }
 
-/* Режим слабой сети на Android: отключаем декоративные переходы и анимации ради мгновенного отклика */
-html.mat-android.mat-low-net *,
-html.mat-android.mat-low-net *::before,
-html.mat-android.mat-low-net *::after {
+/* Режим слабой сети на Android: отключаем декоративные переходы на карточках и контролах без универсального * */
+html.mat-android.mat-low-net .sidebarFrame,
+html.mat-android.mat-low-net [id^="task-"],
+html.mat-android.mat-low-net .step,
+html.mat-android.mat-low-net .question,
+html.mat-android.mat-low-net .questionWidget,
+html.mat-android.mat-low-net .unit,
+html.mat-android.mat-low-net .button,
+html.mat-android.mat-low-net .continueButton,
+html.mat-android.mat-low-net [id^="stepButton-"],
+html.mat-android.mat-low-net .questionWidget-choiceLetterCircle,
+html.mat-android.mat-low-net .mat-tr-reveal {
   transition-duration: 0ms !important;
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
 }
 
+@supports (animation-timing-function: linear(0, 1)) {
+  html.mat-winter {
+    --mw-spring-hover: linear(0, 0.072 4.1%, 0.252 8.9%, 0.493 13.9%, 0.732 19.3%, 0.916 25%, 1.032 30.7%, 1.082 36.5%, 1.086 42.6%, 1.053 50.1%, 1.013 58.7%, 0.995 68.6%, 1);
+    --mw-spring-pop: linear(0, 0.038 2.2%, 0.158 4.8%, 0.355 8.1%, 0.609 12.1%, 0.865 17%, 1.066 22.8%, 1.173 28.5%, 1.196 33.7%, 1.161 39.5%, 1.096 46.1%, 1.035 53.6%, 1.002 62.4%, 0.991 71.3%, 1);
+    --mw-spring-smooth: linear(0, 0.006 1.5%, 0.025 3.1%, 0.062 4.7%, 0.118 6.4%, 0.19 8.1%, 0.274 9.9%, 0.367 11.8%, 0.463 13.8%, 0.558 15.9%, 0.648 18.2%, 0.73 20.7%, 0.801 23.5%, 0.86 26.7%, 0.907 30.4%, 0.943 34.8%, 0.969 40.2%, 0.985 47.1%, 0.994 56.2%, 0.998 68.6%, 1);
+  }
+}
+
 /* === СВЕТЛАЯ ТЕМА (БЕСЦВЕТНЫЙ МОНОХРОМ T3 CODE LIGHT: ЧИСТЫЙ #fcfcfc + #ffffff, 0% СИНЕВЫ) === */
 html.mat-winter[data-mat-winter="light"] {
   color-scheme: light;
-  accent-color: #18181b;
+  accent-color: var(--mw-accent);
   --mw-bg-deep: #fcfcfc;
   --mw-bg-grad: none;
 
@@ -146,7 +163,6 @@ html.mat-winter[data-mat-winter="light"] {
   --mw-border-soft: rgba(24, 24, 27, 0.07);
   --mw-border-hover: #d4d4d8;
   --mw-border-focus: #a1a1aa;
-  --mw-step-done-bd: var(--mw-m4);
 
   --mw-text: #18181b;
   --mw-text-strong: #09090b;
@@ -174,8 +190,8 @@ html.mat-winter[data-mat-winter="light"] {
   --mw-m1: #dbeafe;
   --mw-m0: rgba(24, 24, 27, 0.06);
 
-  --mw-emerald: #16a34a;
-  --mw-emerald-soft: rgba(22, 163, 74, 0.36);
+  --mw-emerald: #15803d;
+  --mw-emerald-soft: rgba(21, 128, 61, 0.36);
   --mw-rose: #dc2626;
   --mw-tint-bg: rgba(24, 24, 27, 0.045);
   --mw-hover-row: rgba(24, 24, 27, 0.04);
@@ -196,6 +212,8 @@ html.mat-winter[data-mat-winter="light"] {
   --mw-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.03);
   --mw-shadow-hover: 0 6px 20px rgba(0, 0, 0, 0.07), 0 0 0 1px rgba(24, 24, 27, 0.08);
   --mw-shadow-menu: 0 16px 40px rgba(0, 0, 0, 0.12), 0 0 0 1px rgba(24, 24, 27, 0.08);
+  --mw-shadow-nav: 0 4px 16px rgba(0, 0, 0, 0.05);
+  --mw-shadow-btn: 0 1px 4px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.85);
 
   --mw-widget-bg: #ffffff;
   --mw-widget-hover: #fafafa;
@@ -231,16 +249,13 @@ html.mat-winter body {
   transition: color 0.22s ease;
 }
 
-/* Современная типографика UI (формулы MathJax/KaTeX/MathQuill, код и калькулятор не трогаем) */
-html.mat-winter body,
-html.mat-winter p,
-html.mat-winter td,
-html.mat-winter th,
-html.mat-winter select,
-html.mat-winter option,
-html.mat-winter input:not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *),
-html.mat-winter textarea:not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *),
-html.mat-winter button:not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-draw] *):not([data-mat-gem] *) {
+/* Современная типографика UI (формулы MathJax/KaTeX/MathQuill, код, #mat-w-probe и виджеты не трогаем) */
+html.mat-winter :where(body, p, td, th, select, option):not(#mat-w-probe *):not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *) {
+  font-family: var(--mw-font-ui) !important;
+}
+html.mat-winter input:not(#mat-w-probe *):not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *),
+html.mat-winter textarea:not(#mat-w-probe *):not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *),
+html.mat-winter button:not(#mat-w-probe *):not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-draw] *):not([data-mat-gem] *) {
   font-family: var(--mw-font-ui) !important;
   color: var(--mw-text);
 }
@@ -296,6 +311,13 @@ html.mat-winter ::selection {
   color: var(--mw-text-strong);
 }
 
+html.mat-winter,
+html.mat-winter body,
+html.mat-winter div.selectListOptions,
+html.mat-winter #coursesMenu {
+  scrollbar-width: thin;
+  scrollbar-color: var(--mw-scroll-thumb) transparent;
+}
 html.mat-winter ::-webkit-scrollbar { width: 9px; height: 9px; }
 html.mat-winter ::-webkit-scrollbar-track { background: transparent; }
 html.mat-winter ::-webkit-scrollbar-thumb {
@@ -336,18 +358,18 @@ html.mat-winter #wrap {
    ШАПКА УРОКА (#header) И ГЛАВНАЯ НАВИГАЦИЯ (z:20..25 — ВЫШЕ СНЕГА z:15)
    ========================================================================== */
 
-/* Полноширинная подложка главной шапки (first-of-type, т.к. canvas bgCanvas стоит первым ребёнком body) */
-html.mat-winter body > div:first-of-type:not(#wrap):not([data-mat-draw]):not([data-mat-cheat]):not([data-mat-calc]):not([data-mat-gem]):not(#mat-badge):not(#mat-winter-scene):not(#mat-winter-bg):not(#mat-winter-fg),
+/* Полноширинная подложка главной шапки (:where() + :empty без селектора has, чтобы не тормозить Stylo) */
+html.mat-winter :where(body > div:first-of-type:empty:not(#wrap):not(#i903):not(#i896):not([data-mat-w="quiz-wrap"]):not([data-mat-toast]):not([data-mat-draw]):not([data-mat-cheat]):not([data-mat-calc]):not([data-mat-gem]):not(#mat-badge):not(#mat-w-probe):not(#mat-winter-scene):not(#mat-winter-bg):not(#mat-winter-fg)),
 html.mat-winter [data-mat-w="topbar-bg"] {
   z-index: 20 !important;
   background: var(--mw-nav-bg) !important;
   backdrop-filter: blur(20px) saturate(140%) !important;
   -webkit-backdrop-filter: blur(20px) saturate(140%) !important;
   border-bottom: 1px solid var(--mw-border) !important;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16) !important;
+  box-shadow: var(--mw-shadow-nav) !important;
   overflow: visible !important;
 }
-html.mat-winter body > div:first-of-type:not(#wrap):not([data-mat-draw]):not([data-mat-cheat]):not([data-mat-calc]):not([data-mat-gem]):not(#mat-badge):not(#mat-winter-scene):not(#mat-winter-bg):not(#mat-winter-fg)::after,
+html.mat-winter :where(body > div:first-of-type:empty:not(#wrap):not(#i903):not(#i896):not([data-mat-w="quiz-wrap"]):not([data-mat-toast]):not([data-mat-draw]):not([data-mat-cheat]):not([data-mat-calc]):not([data-mat-gem]):not(#mat-badge):not(#mat-w-probe):not(#mat-winter-scene):not(#mat-winter-bg):not(#mat-winter-fg))::after,
 html.mat-winter [data-mat-w="topbar-bg"]::after {
   content: "";
   position: absolute;
@@ -367,17 +389,17 @@ html.mat-winter #wrap > div:first-child:not(#header):not(#stepsFrame):not(#conte
 /* Шапка урока / задания (#header с #progressBar) — выше снега z:15 и выше скроллящихся карточек.
    На старте теста div#header внутри #content — это заголовок страницы («Тест 33»), ему фон шапки не нужен! */
 html.mat-winter #wrap > div#header,
-html.mat-winter div#header:has(#progressBar) {
+html.mat-winter div#header[data-mat-w="lesson-header"] {
   z-index: 25 !important;
   background: var(--mw-nav-bg) !important;
   backdrop-filter: blur(20px) saturate(140%) !important;
   -webkit-backdrop-filter: blur(20px) saturate(140%) !important;
   border-bottom: 1px solid var(--mw-border) !important;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16) !important;
+  box-shadow: var(--mw-shadow-nav) !important;
   overflow: visible !important;
 }
 html.mat-winter #wrap > div#header::after,
-html.mat-winter div#header:has(#progressBar)::after {
+html.mat-winter div#header[data-mat-w="lesson-header"]::after {
   content: "";
   position: absolute;
   left: 0;
@@ -418,7 +440,7 @@ html.mat-winter #progressBarNextButton {
   background-position: center center !important;
   background-size: 16px 16px !important;
   background-repeat: no-repeat !important;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+  box-shadow: var(--mw-shadow-btn) !important;
   transition: transform 260ms var(--mw-spring-hover), background-color 0.16s ease, border-color 0.16s ease, opacity 0.16s ease !important;
 }
 html.mat-winter[data-mat-winter="dark"] #progressBarPreviousButton {
@@ -435,7 +457,7 @@ html.mat-winter[data-mat-winter="light"] #progressBarNextButton {
 }
 html.mat-winter #progressBarPreviousButton:hover,
 html.mat-winter #progressBarNextButton:hover {
-  background-color: var(--mw-surface-elevated) !important;
+  background-color: var(--mw-surface-inset) !important;
   border-color: var(--mw-border-hover) !important;
   transform: scale(1.06);
 }
@@ -446,7 +468,6 @@ html.mat-winter #progressBarNextButton:active {
 html.mat-winter #progressBarPreviousButton[data-mat-w-dis="1"],
 html.mat-winter #progressBarNextButton[data-mat-w-dis="1"] {
   opacity: 0.30 !important;
-  cursor: default !important;
   transform: none !important;
 }
 html.mat-winter #progressBarPreviousButton[data-mat-w-dis="1"]:hover,
@@ -466,11 +487,37 @@ html.mat-winter div#knowledgeGraph-closeButton {
   background-position: center center !important;
   background-size: 16px 16px !important;
   background-repeat: no-repeat !important;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+  box-shadow: var(--mw-shadow-btn) !important;
   transition: transform 260ms var(--mw-spring-hover), background-color 0.16s ease, border-color 0.16s ease !important;
 }
 html.mat-winter div#exitButton { top: 15px !important; }
 html.mat-winter div#knowledgeGraph-closeButton { top: 10px !important; left: 10px !important; }
+html.mat-winter #knowledgeGraph {
+  z-index: 950 !important;
+  background: var(--mw-bg-deep) !important;
+  color: var(--mw-text) !important;
+}
+html.mat-winter #knowledgeGraph [class*="panel" i],
+html.mat-winter #knowledgeGraph [class*="sidebar" i],
+html.mat-winter #knowledgeGraph [class*="tooltip" i],
+html.mat-winter #knowledgeGraph [class*="legend" i],
+html.mat-winter #knowledgeGraph [class*="info" i] {
+  background: var(--mw-menu-bg) !important;
+  color: var(--mw-text) !important;
+  border-color: var(--mw-border) !important;
+}
+html.mat-winter[data-mat-winter="dark"] #knowledgeGraph canvas {
+  filter: invert(0.93) hue-rotate(180deg);
+}
+html.mat-winter[data-mat-winter="dark"] #knowledgeGraph svg text {
+  fill: var(--mw-text-strong) !important;
+}
+html.mat-winter[data-mat-winter="dark"] #knowledgeGraph svg :is([stroke="black"], [stroke="#000"], [stroke="#000000"], [stroke="rgb(0, 0, 0)"], [stroke="rgb(0,0,0)"]) {
+  stroke: var(--mw-text-secondary) !important;
+}
+html.mat-winter[data-mat-winter="dark"] #knowledgeGraph svg :is([fill="black"], [fill="#000"], [fill="#000000"], [fill="rgb(0, 0, 0)"], [fill="rgb(0,0,0)"]) {
+  fill: var(--mw-text-strong) !important;
+}
 html.mat-winter[data-mat-winter="dark"] div#exitButton,
 html.mat-winter[data-mat-winter="dark"] div#knowledgeGraph-closeButton {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d4d4d4' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M18 6L6 18M6 6l12 12'/%3E%3C/svg%3E") !important;
@@ -495,35 +542,54 @@ html.mat-winter[data-mat-winter="light"] div#knowledgeGraph-closeButton:hover {
 /* Сегменты прогресс-бара шагов урока (сохраняем состояния done/correct/incorrect/current) */
 html.mat-winter [id^="stepButton-"] {
   border-radius: 9999px !important;
-  background: var(--mw-surface-inset) !important;
-  border: 1px solid var(--mw-border) !important;
-  transition: background-color 0.2s ease, border-color 0.2s ease, transform 240ms var(--mw-spring-hover) !important;
+  background: rgba(255, 255, 255, 0.12) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease !important;
 }
-html.mat-winter [id^="stepButton-"][data-mat-w-step="done"],
-html.mat-winter [id^="stepButton-"].completed,
-html.mat-winter [id^="stepButton-"].done {
-  background: var(--mw-m3) !important;
-  border-color: var(--mw-step-done-bd) !important;
+html.mat-winter[data-mat-winter="dark"] [id^="stepButton-"] {
+  background: rgba(255, 255, 255, 0.12) !important;
+  border-color: rgba(255, 255, 255, 0.22) !important;
+}
+html.mat-winter[data-mat-winter="light"] [id^="stepButton-"] {
+  background: #e4e4e7 !important;
+  border-color: #a1a1aa !important;
+}
+html.mat-winter[data-mat-winter="dark"] [id^="stepButton-"]:is([data-mat-w-step="done"], .completed, .done):not([data-mat-w-step="correct"]):not([data-mat-w-step="incorrect"]):not(.correct):not(.incorrect) {
+  background: #0284c7 !important;
+  border-color: #38bdf8 !important;
   box-shadow: none !important;
 }
-html.mat-winter [id^="stepButton-"][data-mat-w-step="correct"],
-html.mat-winter [id^="stepButton-"].correct {
+html.mat-winter[data-mat-winter="light"] [id^="stepButton-"]:is([data-mat-w-step="done"], .completed, .done):not([data-mat-w-step="correct"]):not([data-mat-w-step="incorrect"]):not(.correct):not(.incorrect) {
+  background: #3b82f6 !important;
+  border-color: #2563eb !important;
+  box-shadow: none !important;
+}
+html.mat-winter[data-mat-winter] [id^="stepButton-"][data-mat-w-step="correct"],
+html.mat-winter[data-mat-winter] [id^="stepButton-"].correct {
   background: var(--mw-emerald) !important;
   border-color: var(--mw-emerald) !important;
 }
-html.mat-winter [id^="stepButton-"][data-mat-w-step="incorrect"],
-html.mat-winter [id^="stepButton-"].incorrect {
+html.mat-winter[data-mat-winter] [id^="stepButton-"][data-mat-w-step="incorrect"],
+html.mat-winter[data-mat-winter] [id^="stepButton-"].incorrect {
   background: var(--mw-rose) !important;
   border-color: var(--mw-rose) !important;
 }
-html.mat-winter [id^="stepButton-"].current {
-  background: var(--mw-accent-hi) !important;
-  border-color: var(--mw-accent-hi) !important;
-  box-shadow: var(--mw-bar-glow) !important;
-  transform: scaleY(1.22);
+html.mat-winter[data-mat-winter="dark"] [id^="stepButton-"]:is(.current, [data-mat-w-current="1"], [data-mat-w-step="current"]):not([data-mat-w-step="done"]):not([data-mat-w-step="correct"]):not([data-mat-w-step="incorrect"]):not(.completed):not(.done):not(.correct):not(.incorrect) {
+  background: #7dd3fc !important;
+  border-color: #bae6fd !important;
+  box-shadow: 0 0 0 1.5px #7dd3fc, var(--mw-bar-glow) !important;
+}
+html.mat-winter[data-mat-winter="light"] [id^="stepButton-"]:is(.current, [data-mat-w-current="1"], [data-mat-w-step="current"]):not([data-mat-w-step="done"]):not([data-mat-w-step="correct"]):not([data-mat-w-step="incorrect"]):not(.completed):not(.done):not(.correct):not(.incorrect) {
+  background: #1d4ed8 !important;
+  border-color: #1e40af !important;
+  box-shadow: 0 0 0 1.5px #2563eb !important;
+}
+html.mat-winter[data-mat-winter] [id^="stepButton-"]:is(.current, [data-mat-w-current="1"], [data-mat-w-step="current"]):is([data-mat-w-step="done"], [data-mat-w-step="correct"], [data-mat-w-step="incorrect"], .completed, .done, .correct, .incorrect) {
+  box-shadow: 0 0 0 2px var(--mw-text-strong) !important;
 }
 
 /* Прозрачная обёртка вокруг карточки урока и кнопки Continue */
+html.mat-winter #stepsFrame,
 html.mat-winter #stepsFrame > div {
   background: transparent !important;
   border: none !important;
@@ -543,7 +609,7 @@ html.mat-winter[data-mat-winter="dark"] img.logo:hover {
   filter: grayscale(1) invert(1) brightness(1.42) contrast(1.22) drop-shadow(0 0 10px rgba(255, 255, 255, 0.35)) !important;
 }
 html.mat-winter[data-mat-winter="light"] img.logo {
-  filter: grayscale(1) contrast(1.18) brightness(0.92) !important;
+  filter: grayscale(1) contrast(1.18) brightness(1) !important;
   mix-blend-mode: multiply !important;
   opacity: 0.90;
   transition: transform 280ms var(--mw-spring-hover), opacity 0.16s ease;
@@ -553,17 +619,20 @@ html.mat-winter[data-mat-winter="light"] img.logo:hover {
   transform: scale(1.04);
 }
 
-/* Вкладки навигации и аватар */
-html.mat-winter #wrap > div:first-child a:not(.coursesMenu-courseLink) {
+/* Вкладки навигации и аватар (не затрагиваем выпадающие меню внутри топбара) */
+html.mat-winter #wrap > div:first-child a:not(.coursesMenu-courseLink):not(#userMenu a):not(#adminMenu a):not(#contentMenu a),
+html.mat-winter #topBarContainer a:not(.coursesMenu-courseLink):not(#userMenu a):not(#adminMenu a):not(#contentMenu a) {
   color: var(--mw-text-secondary) !important;
   font-weight: 600 !important;
   letter-spacing: 0.07em;
   transition: color 0.16s ease, border-color 0.16s ease;
 }
-html.mat-winter #wrap > div:first-child a:not(.coursesMenu-courseLink):hover {
+html.mat-winter #wrap > div:first-child a:not(.coursesMenu-courseLink):not(#userMenu a):not(#adminMenu a):not(#contentMenu a):hover,
+html.mat-winter #topBarContainer a:not(.coursesMenu-courseLink):not(#userMenu a):not(#adminMenu a):not(#contentMenu a):hover {
   color: var(--mw-text-strong) !important;
 }
-html.mat-winter #wrap > div:first-child a[data-mat-w="nav-active"] {
+html.mat-winter #wrap > div:first-child a[data-mat-w="nav-active"],
+html.mat-winter #topBarContainer a[data-mat-w="nav-active"] {
   color: var(--mw-text-strong) !important;
   border-bottom-color: var(--mw-accent) !important;
 }
@@ -591,31 +660,42 @@ html.mat-winter #userMenu,
 html.mat-winter #adminMenu,
 html.mat-winter #contentMenu,
 html.mat-winter #i473,
+html.mat-winter #i495,
+html.mat-winter [data-mat-w="help-menu"],
 html.mat-winter div.menu,
 html.mat-winter div.selectListOptions {
   background: var(--mw-menu-bg) !important;
-  backdrop-filter: blur(22px) saturate(140%) !important;
-  -webkit-backdrop-filter: blur(22px) saturate(140%) !important;
   border: 1px solid var(--mw-border) !important;
   border-radius: 18px !important;
   box-shadow: var(--mw-shadow-menu) !important;
   color: var(--mw-text) !important;
   animation: mw-menu-pop 220ms var(--mw-spring-pop);
 }
-html.mat-winter #coursesMenu,
+html.mat-winter #coursesMenu {
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  max-height: min(70vh, 520px) !important;
+}
 html.mat-winter #userMenu,
 html.mat-winter #adminMenu,
 html.mat-winter #contentMenu,
 html.mat-winter #i473,
+html.mat-winter #i495,
+html.mat-winter [data-mat-w="help-menu"],
 html.mat-winter div.menu {
   overflow: hidden;
 }
 
+html.mat-winter #coursesMenu a,
+html.mat-winter #coursesMenu .coursesMenu-courseLink,
+html.mat-winter #coursesMenu > div,
 html.mat-winter #userMenu > div,
 html.mat-winter #adminMenu > div,
 html.mat-winter #contentMenu > div,
 html.mat-winter div.c448,
 html.mat-winter div.c457,
+html.mat-winter div.c480,
+html.mat-winter [data-mat-w="help-menu"] > div,
 html.mat-winter div.menuItem,
 html.mat-winter div.menuItemDisabled,
 html.mat-winter div.menuItemWithSubMenu,
@@ -627,18 +707,24 @@ html.mat-winter div.menuItemWithCheckDisabled {
   border-color: var(--mw-border-soft) !important;
   transition: background-color 0.14s ease, color 0.14s ease;
 }
+html.mat-winter #coursesMenu a:hover,
+html.mat-winter #coursesMenu .coursesMenu-courseLink:hover,
+html.mat-winter #coursesMenu > div:hover,
 html.mat-winter #userMenu > div:hover,
 html.mat-winter #adminMenu > div:hover,
 html.mat-winter #contentMenu > div:hover,
 html.mat-winter div.c448:hover,
 html.mat-winter div.c457:hover,
+html.mat-winter div.c480:hover,
+html.mat-winter [data-mat-w="help-menu"] > div:hover,
 html.mat-winter div.menuItemHover,
 html.mat-winter div.menuItemWithSubMenuHover,
 html.mat-winter div.menuItemWithCheckHover {
   background-color: var(--mw-hover-row) !important;
   color: var(--mw-text-strong) !important;
 }
-html.mat-winter div#i474 {
+html.mat-winter div#i474,
+html.mat-winter div#i496 {
   color: var(--mw-text-strong) !important;
   border-bottom-color: var(--mw-border-soft) !important;
 }
@@ -747,10 +833,13 @@ html.mat-winter div.question,
 html.mat-winter div.questionWidget,
 html.mat-winter div.unit {
   position: relative;
-  isolation: isolate;
   border-radius: 20px !important;
   --mw-frost-tr-size: min(68%, 290px) min(64%, 220px);
   --mw-frost-bl-size: min(50%, 210px) min(48%, 160px);
+}
+html.mat-winter div.sidebarFrame:first-of-type,
+html.mat-winter [id^="task-"]:first-of-type:not(.taskCompleted):not([data-mat-w="task-done"]) {
+  isolation: isolate;
 }
 
 /* Компактные карточки задач и юнитов: иней аккуратно обнимает углы, не сталкиваясь в центре */
@@ -764,7 +853,7 @@ html.mat-winter div.unit {
    на ключевых hero-карточках (верхняя карточка курса и первая активная задача),
    а не на каждом блоке подряд. Строго ПОД текстом и кнопками (z-index: -1). */
 html.mat-winter div.sidebarFrame:first-of-type::before,
-html.mat-winter [id^="task-"]:first-of-type:not(.taskCompleted)::before {
+html.mat-winter [id^="task-"]:first-of-type:not(.taskCompleted):not([data-mat-w="task-done"])::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -778,13 +867,13 @@ html.mat-winter [id^="task-"]:first-of-type:not(.taskCompleted)::before {
   opacity: 0.76;
 }
 html.mat-winter[data-mat-winter="light"] div.sidebarFrame:first-of-type::before,
-html.mat-winter[data-mat-winter="light"] [id^="task-"]:first-of-type:not(.taskCompleted)::before {
+html.mat-winter[data-mat-winter="light"] [id^="task-"]:first-of-type:not(.taskCompleted):not([data-mat-w="task-done"])::before {
   opacity: 0.84;
 }
 
 /* 120 Гц курсорный specular-блик вдоль рамки всех карточек + хрустальная кромка только на hero-карточках с инеем */
 html.mat-winter div.sidebarFrame::after,
-html.mat-winter [id^="task-"]:not(.taskCompleted)::after,
+html.mat-winter [id^="task-"]:not(.taskCompleted):not([data-mat-w="task-done"])::after,
 html.mat-winter div.step::after,
 html.mat-winter div.question::after,
 html.mat-winter div.questionWidget::after,
@@ -807,7 +896,7 @@ html.mat-winter div.unit::after {
   transition: opacity 220ms ease;
 }
 html.mat-winter[data-mat-winter="light"] div.sidebarFrame::after,
-html.mat-winter[data-mat-winter="light"] [id^="task-"]:not(.taskCompleted)::after,
+html.mat-winter[data-mat-winter="light"] [id^="task-"]:not(.taskCompleted):not([data-mat-w="task-done"])::after,
 html.mat-winter[data-mat-winter="light"] div.step::after,
 html.mat-winter[data-mat-winter="light"] div.question::after,
 html.mat-winter[data-mat-winter="light"] div.questionWidget::after,
@@ -817,7 +906,7 @@ html.mat-winter[data-mat-winter="light"] div.unit::after {
     linear-gradient(180deg, rgba(255, 255, 255, 0.85) 0%, transparent 40%);
 }
 html.mat-winter div.sidebarFrame:first-of-type::after,
-html.mat-winter [id^="task-"]:first-of-type:not(.taskCompleted)::after {
+html.mat-winter [id^="task-"]:first-of-type:not(.taskCompleted):not([data-mat-w="task-done"])::after {
   background:
     radial-gradient(280px circle at var(--mx, -999px) var(--my, -999px), var(--mw-spot-border), transparent 64%),
     var(--mw-frost-rim-ring);
@@ -833,8 +922,6 @@ html.mat-winter [data-mat-w-spot="1"]:hover::after {
 
 html.mat-winter div.sidebarFrame {
   background: var(--mw-surface) !important;
-  backdrop-filter: blur(14px) saturate(135%) !important;
-  -webkit-backdrop-filter: blur(14px) saturate(135%) !important;
   border: 1px solid var(--mw-border) !important;
   box-shadow: var(--mw-shadow-card) !important;
   margin-bottom: 18px !important;
@@ -860,6 +947,9 @@ html.mat-winter #courseProgress > div {
   font-variant-numeric: tabular-nums;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 14px rgba(0, 0, 0, 0.16) !important;
   transition: transform 280ms var(--mw-spring-hover), border-color 0.18s ease;
+}
+html.mat-winter[data-mat-winter="light"] #courseProgress > div {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 2px 8px rgba(0, 0, 0, 0.06) !important;
 }
 html.mat-winter #courseFrame:hover #courseProgress > div {
   transform: scale(1.06);
@@ -968,8 +1058,6 @@ html.mat-winter #leaderboardTableFrame tr[data-mat-w="lb-self"] td {
 html.mat-winter #leaderboardFrame > div:last-child:not(#leaderboardTableFrame):not(#leaderboardHeader) {
   z-index: 60 !important;
   background: var(--mw-menu-bg) !important;
-  backdrop-filter: blur(22px) !important;
-  -webkit-backdrop-filter: blur(22px) !important;
   border: 1px solid var(--mw-border) !important;
   border-radius: 16px !important;
   box-shadow: var(--mw-shadow-menu) !important;
@@ -1094,6 +1182,10 @@ html.mat-winter[data-mat-winter="light"] img.questionWidget-timeElapsedIcon {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234a4a4a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='13' r='8'/%3E%3Cpath d='M12 9v4l2.5 1.5M9.5 3h5M12 3v2'/%3E%3C/svg%3E") !important;
 }
 
+@keyframes mat-winter-spin {
+  to { transform: rotate(360deg); }
+}
+
 /* Векторные спиннеры вместо белых GIF */
 html.mat-winter img#processingDialog-spinner,
 html.mat-winter img#completedTasksSpinner,
@@ -1105,18 +1197,19 @@ html.mat-winter img[src*="spinner"] {
   margin: 12px auto !important;
   display: block !important;
   background-size: 32px 32px !important;
+  animation: mat-winter-spin 0.8s linear infinite;
 }
 html.mat-winter[data-mat-winter="dark"] img#processingDialog-spinner,
 html.mat-winter[data-mat-winter="dark"] img#completedTasksSpinner,
 html.mat-winter[data-mat-winter="dark"] div.questionWidget-spinnerFrame img,
 html.mat-winter[data-mat-winter="dark"] img[src*="spinner"] {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36' fill='none'%3E%3Ccircle cx='18' cy='18' r='14' stroke='%23ffffff' stroke-opacity='0.14' stroke-width='2.6'/%3E%3Cpath d='M32 18a14 14 0 0 0-14-14' stroke='%23f5f5f5' stroke-width='2.6' stroke-linecap='round'%3E%3CanimateTransform attributeName='transform' type='rotate' from='0 18 18' to='360 18 18' dur='0.8s' repeatCount='indefinite'/%3E%3C/path%3E%3C/svg%3E") !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36' fill='none'%3E%3Ccircle cx='18' cy='18' r='14' stroke='%23ffffff' stroke-opacity='0.14' stroke-width='2.6'/%3E%3Cpath d='M32 18a14 14 0 0 0-14-14' stroke='%23f5f5f5' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E") !important;
 }
 html.mat-winter[data-mat-winter="light"] img#processingDialog-spinner,
 html.mat-winter[data-mat-winter="light"] img#completedTasksSpinner,
 html.mat-winter[data-mat-winter="light"] div.questionWidget-spinnerFrame img,
 html.mat-winter[data-mat-winter="light"] img[src*="spinner"] {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36' fill='none'%3E%3Ccircle cx='18' cy='18' r='14' stroke='%23000000' stroke-opacity='0.12' stroke-width='2.6'/%3E%3Cpath d='M32 18a14 14 0 0 0-14-14' stroke='%23111111' stroke-width='2.6' stroke-linecap='round'%3E%3CanimateTransform attributeName='transform' type='rotate' from='0 18 18' to='360 18 18' dur='0.8s' repeatCount='indefinite'/%3E%3C/path%3E%3C/svg%3E") !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36' fill='none'%3E%3Ccircle cx='18' cy='18' r='14' stroke='%23000000' stroke-opacity='0.12' stroke-width='2.6'/%3E%3Cpath d='M32 18a14 14 0 0 0-14-14' stroke='%23111111' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E") !important;
 }
 
 /* Кнопка «Назад» (#taskBackButton) и статусы туториалов (.c1046/.c1048/.c1047) */
@@ -1143,38 +1236,36 @@ html.mat-winter div#taskBackButton:hover { border-color: var(--mw-border-hover) 
    КАРТОЧКИ УРОКОВ И ЗАВЕРШЁННЫХ ЗАДАНИЙ
    ========================================================================== */
 
-html.mat-winter [id^="task-"]:not(.taskCompleted) {
+html.mat-winter [id^="task-"]:not(.taskCompleted):not([data-mat-w="task-done"]) {
   background: var(--mw-surface) !important;
-  backdrop-filter: blur(14px) saturate(135%) !important;
-  -webkit-backdrop-filter: blur(14px) saturate(135%) !important;
   border: 1px solid var(--mw-border) !important;
   box-shadow: var(--mw-shadow-card) !important;
   margin-bottom: 14px !important;
   overflow: hidden;
   transition: transform 300ms var(--mw-spring-hover), border-color 0.2s ease, box-shadow 260ms ease !important;
 }
-html.mat-winter [id^="task-"]:not(.taskCompleted):hover {
+html.mat-winter [id^="task-"]:not(.taskCompleted):not([data-mat-w="task-done"]):hover {
   background: var(--mw-surface-hover) !important;
   border-color: var(--mw-border-hover) !important;
   box-shadow: var(--mw-shadow-hover) !important;
   transform: translateY(-2.5px) scale(1.005);
 }
-html.mat-winter [id^="task-"]:not(.taskCompleted):active {
+html.mat-winter [id^="task-"]:not(.taskCompleted):not([data-mat-w="task-done"]):active {
   transform: translateY(0) scale(0.992);
   transition-duration: 120ms;
 }
 
-html.mat-winter div.taskCompleted {
+html.mat-winter div.taskCompleted,
+html.mat-winter [id^="task-"][data-mat-w="task-done"] {
   background: var(--mw-surface-recessed) !important;
-  backdrop-filter: blur(12px) saturate(130%) !important;
-  -webkit-backdrop-filter: blur(12px) saturate(130%) !important;
   border: 1px solid var(--mw-border-soft) !important;
   box-shadow: var(--mw-shadow-card), inset 3px 0 0 var(--mw-emerald-soft) !important;
   margin-bottom: 12px !important;
   overflow: hidden;
   transition: transform 280ms var(--mw-spring-hover), border-color 0.18s ease !important;
 }
-html.mat-winter div.taskCompleted:hover {
+html.mat-winter div.taskCompleted:hover,
+html.mat-winter [id^="task-"][data-mat-w="task-done"]:hover {
   background: var(--mw-surface-elevated) !important;
   border-color: var(--mw-emerald-soft) !important;
   transform: translateY(-1.5px);
@@ -1226,23 +1317,35 @@ html.mat-winter div.question,
 html.mat-winter div.questionWidget,
 html.mat-winter div.unit {
   background: var(--mw-surface) !important;
-  backdrop-filter: blur(14px) saturate(135%) !important;
-  -webkit-backdrop-filter: blur(14px) saturate(135%) !important;
   border: 1px solid var(--mw-border) !important;
   border-radius: 20px !important;
   box-shadow: var(--mw-shadow-card) !important;
   color: var(--mw-text) !important;
 }
-/* questionWidget обязан быть overflow:visible, чтобы не обрезать selectListOptions / MathQuill #i672 */
-html.mat-winter div.questionWidget {
+/* questionWidget внутри .step или .question не должен рисовать двойную рамку и тень! */
+html.mat-winter :is(div.step, div.question) div.questionWidget {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  isolation: auto !important;
+}
+html.mat-winter :is(div.step, div.question) div.questionWidget::after {
+  display: none !important;
+  content: none !important;
+}
+/* questionWidget / question / #questions обязаны быть overflow:visible, чтобы не обрезать selectListOptions / MathQuill #i672 */
+html.mat-winter div.questionWidget,
+html.mat-winter div.question,
+html.mat-winter div#questions {
   overflow: visible !important;
 }
-html.mat-winter div.question:hover {
+html.mat-winter div.question:not(#questions > div.question):hover {
   background: var(--mw-surface-hover) !important;
   border-color: var(--mw-border-hover) !important;
 }
 
-/* Все диалоги/модалки (непрозрачное морозное стекло + z:1000 поверх шапки и снега) */
+/* Все диалоги/модалки (непрозрачный фон + z:1000 поверх шапки и снега, без лишнего backdrop-filter) */
 html.mat-winter div#confirmationDialog,
 html.mat-winter div#processingDialog,
 html.mat-winter div#flagContentDialog,
@@ -1250,11 +1353,11 @@ html.mat-winter div#messageBox,
 html.mat-winter div#supportDialog,
 html.mat-winter div#xpGoalsDialog,
 html.mat-winter div#courseDialog,
-html.mat-winter div#i884 {
+html.mat-winter div#i884,
+html.mat-winter div[role="dialog"],
+html.mat-winter div[id$="Dialog"] {
   z-index: 1000 !important;
   background: var(--mw-menu-bg) !important;
-  backdrop-filter: blur(24px) saturate(140%) !important;
-  -webkit-backdrop-filter: blur(24px) saturate(140%) !important;
   border: 1px solid var(--mw-border) !important;
   border-radius: 20px !important;
   box-shadow: var(--mw-shadow-menu) !important;
@@ -1263,7 +1366,6 @@ html.mat-winter div#i884 {
 
 /* Тултипы, поповеры информации о задаче (определяются динамически через winter.js -> data-mat-w="tooltip") и контекстное меню MathJax */
 html.mat-winter [data-mat-w="tooltip"],
-html.mat-winter div.c396,
 html.mat-winter .tooltip,
 html.mat-winter [role="tooltip"] {
   z-index: 1200 !important;
@@ -1272,8 +1374,6 @@ html.mat-winter [role="tooltip"] {
   border: 1px solid var(--mw-border-hover) !important;
   border-radius: 12px !important;
   box-shadow: var(--mw-shadow-menu) !important;
-  backdrop-filter: blur(18px) !important;
-  -webkit-backdrop-filter: blur(18px) !important;
 }
 html.mat-winter [data-mat-w="tooltip"] *,
 html.mat-winter .tooltip *,
@@ -1337,6 +1437,10 @@ html.mat-winter td.questionWidget-choiceLetter,
 html.mat-winter td.questionWidget-choiceText {
   color: var(--mw-text) !important;
 }
+html.mat-winter td.questionWidget-choiceText {
+  padding: 4px 10px;
+  border-radius: 10px;
+}
 html.mat-winter table.questionWidget-choicesTable tr:hover td.questionWidget-choiceText {
   color: var(--mw-text-strong) !important;
 }
@@ -1346,7 +1450,7 @@ html.mat-winter div.questionWidget-choiceLetterCircle {
   color: var(--mw-text-strong) !important;
   transition: transform 240ms var(--mw-spring-hover), background-color 0.15s ease, border-color 0.15s ease !important;
 }
-html.mat-winter div.questionWidget-choiceLetterCircle:hover {
+html.mat-winter div.questionWidget-choiceLetterCircle:not([data-mat-w-choice="correct"]):not([data-mat-w-choice="incorrect"]):not(.correct):not(.incorrect):hover {
   transform: scale(1.08);
   border-color: var(--mw-text-strong) !important;
 }
@@ -1355,28 +1459,53 @@ html.mat-winter div.questionWidget-choiceLetterCircle.selected {
   background: var(--mw-cta-bg) !important;
   color: var(--mw-cta-ink) !important;
   border-color: var(--mw-cta-bg) !important;
-  box-shadow: 0 0 0 3px var(--mw-tint-bg), var(--mw-cta-shadow) !important;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.12), var(--mw-cta-shadow) !important;
   transform: scale(1.06);
 }
-html.mat-winter table.questionWidget-choicesTable tr:has(div.questionWidget-choiceLetterCircle[data-mat-w-choice="selected"]) td.questionWidget-choiceText,
-html.mat-winter table.questionWidget-choicesTable tr:has(div.questionWidget-choiceLetterCircle.selected) td.questionWidget-choiceText {
+html.mat-winter[data-mat-winter="light"] div.questionWidget-choiceLetterCircle[data-mat-w-choice="selected"],
+html.mat-winter[data-mat-winter="light"] div.questionWidget-choiceLetterCircle.selected {
+  box-shadow: 0 0 0 3px rgba(24, 24, 27, 0.10), var(--mw-cta-shadow) !important;
+}
+html.mat-winter table.questionWidget-choicesTable tr[data-mat-w-row="selected"] td.questionWidget-choiceText {
   color: var(--mw-text-strong) !important;
   font-weight: 600;
+  background: rgba(255, 255, 255, 0.09) !important;
 }
-html.mat-winter div.questionWidget-choiceLetterCircle[data-mat-w-choice="correct"] {
+html.mat-winter[data-mat-winter="light"] table.questionWidget-choicesTable tr[data-mat-w-row="selected"] td.questionWidget-choiceText {
+  background: rgba(24, 24, 27, 0.075) !important;
+}
+html.mat-winter table.questionWidget-choicesTable tr[data-mat-w-row="correct"] td.questionWidget-choiceText {
+  color: var(--mw-text-strong) !important;
+  background: rgba(74, 222, 128, 0.12) !important;
+}
+html.mat-winter[data-mat-winter="light"] table.questionWidget-choicesTable tr[data-mat-w-row="correct"] td.questionWidget-choiceText {
+  background: rgba(21, 128, 61, 0.09) !important;
+}
+html.mat-winter table.questionWidget-choicesTable tr[data-mat-w-row="incorrect"] td.questionWidget-choiceText {
+  color: var(--mw-text-strong) !important;
+  background: rgba(251, 65, 74, 0.12) !important;
+}
+html.mat-winter[data-mat-winter="light"] table.questionWidget-choicesTable tr[data-mat-w-row="incorrect"] td.questionWidget-choiceText {
+  background: rgba(220, 38, 38, 0.09) !important;
+}
+html.mat-winter div.questionWidget-choiceLetterCircle[data-mat-w-choice="correct"],
+html.mat-winter div.questionWidget-choiceLetterCircle.correct {
   background: var(--mw-emerald) !important;
   color: #061912 !important;
   border-color: var(--mw-emerald) !important;
-  box-shadow: 0 0 0 3px rgba(94, 234, 212, 0.22) !important;
+  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.26) !important;
 }
-html.mat-winter[data-mat-winter="light"] div.questionWidget-choiceLetterCircle[data-mat-w-choice="correct"] {
+html.mat-winter[data-mat-winter="light"] div.questionWidget-choiceLetterCircle[data-mat-w-choice="correct"],
+html.mat-winter[data-mat-winter="light"] div.questionWidget-choiceLetterCircle.correct {
   color: #ffffff !important;
+  box-shadow: 0 0 0 3px rgba(21, 128, 61, 0.20) !important;
 }
-html.mat-winter div.questionWidget-choiceLetterCircle[data-mat-w-choice="incorrect"] {
-  background: var(--mw-rose) !important;
+html.mat-winter div.questionWidget-choiceLetterCircle[data-mat-w-choice="incorrect"],
+html.mat-winter div.questionWidget-choiceLetterCircle.incorrect {
+  background: #dc2626 !important;
   color: #ffffff !important;
-  border-color: var(--mw-rose) !important;
-  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.24) !important;
+  border-color: #dc2626 !important;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.26) !important;
 }
 
 html.mat-winter div.questionWidget-result { color: var(--mw-text-strong) !important; }
@@ -1398,27 +1527,43 @@ html.mat-winter[data-mat-winter="light"] [data-mat-w="tint-green"] {
   border-color: rgba(22, 121, 64, 0.32) !important;
 }
 html.mat-winter [data-mat-w="tint-red"],
-html.mat-winter .c75 {
+html.mat-winter .c75:not(#mat-w-probe *) {
   background: rgba(224, 90, 90, 0.14) !important;
   border: 1px solid rgba(224, 90, 90, 0.38) !important;
   color: var(--mw-rose) !important;
   border-radius: 12px !important;
 }
 html.mat-winter[data-mat-winter="light"] [data-mat-w="tint-red"],
-html.mat-winter[data-mat-winter="light"] .c75 {
+html.mat-winter[data-mat-winter="light"] .c75:not(#mat-w-probe *) {
   background: rgba(196, 59, 59, 0.09) !important;
   border-color: rgba(196, 59, 59, 0.30) !important;
 }
+html.mat-winter mark,
+html.mat-winter [data-mat-w="tint-amber"] {
+  background: rgba(250, 204, 21, 0.20) !important;
+  color: var(--mw-text-strong) !important;
+  border-radius: 4px;
+  padding: 0 3px;
+}
+html.mat-winter[data-mat-winter="light"] mark,
+html.mat-winter[data-mat-winter="light"] [data-mat-w="tint-amber"] {
+  background: rgba(250, 204, 21, 0.32) !important;
+}
 
-/* Выпадающие списки selectList & .c833 */
-html.mat-winter div.c833 {
+/* Выпадающие списки selectList и read-only selectList (структурно, без двойной рамки и инверсии закрытого триггера!) */
+html.mat-winter div.selectList > div:first-child:not(.selectListOptions) {
   background: var(--mw-surface-inset) !important;
   color: var(--mw-text-strong) !important;
   border: 1px solid var(--mw-border) !important;
   border-radius: 12px !important;
 }
+html.mat-winter div.selectListFrame div.selectList > div:first-child:not(.selectListOptions) {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+}
 html.mat-winter .selectListFrame::after,
-html.mat-winter .c833::after {
+html.mat-winter div.selectList > div:first-child:not(.selectListOptions)::after {
   border-color: var(--mw-text-secondary) transparent transparent !important;
 }
 html.mat-winter div.selectListOptions {
@@ -1435,7 +1580,7 @@ html.mat-winter div.selectListOption {
   margin: 1px 2px;
   transition: background-color 0.12s ease, color 0.12s ease;
 }
-html.mat-winter div.selected,
+html.mat-winter div.selectListOptions div.selected,
 html.mat-winter div.selectListOption:hover,
 html.mat-winter div.selectListOption.selected {
   background: var(--mw-cta-bg) !important;
@@ -1445,7 +1590,7 @@ html.mat-winter div.selectListOption.selected {
 
 /* Редакторы кода, Prism и inline-чипы */
 html.mat-winter div.questionWidget-codeEditorFrame,
-html.mat-winter div.c173 {
+html.mat-winter div.c173:not(#mat-w-probe *) {
   background: var(--mw-surface-inset) !important;
   border: 1px solid var(--mw-border) !important;
   border-radius: 12px !important;
@@ -1493,11 +1638,28 @@ html.mat-winter div.exampleQuestion blockquote {
   border-radius: 0 12px 12px 0 !important;
   padding: 8px 14px !important;
 }
+html.mat-winter #content table:not(.questionWidget-choicesTable):not(.choicesTable):not(.unitProgressBarFrame table) td,
+html.mat-winter #content table:not(.questionWidget-choicesTable):not(.choicesTable):not(.unitProgressBarFrame table) th,
 html.mat-winter .step table:not(.questionWidget-choicesTable) td,
 html.mat-winter .step table:not(.questionWidget-choicesTable) th,
 html.mat-winter .questionWidget table:not(.questionWidget-choicesTable) td,
-html.mat-winter .questionWidget table:not(.questionWidget-choicesTable) th {
+html.mat-winter .questionWidget table:not(.questionWidget-choicesTable) th,
+html.mat-winter div.question table:not(.choicesTable):not(.questionWidget-choicesTable) td,
+html.mat-winter div.question table:not(.choicesTable):not(.questionWidget-choicesTable) th {
   border-color: var(--mw-border) !important;
+}
+html.mat-winter hr {
+  border: none;
+  border-top: 1px solid var(--mw-border) !important;
+}
+html.mat-winter[data-mat-winter="dark"] #content svg:not([aria-labelledby^="MathJax"]):not([data-mat-tex]):not(.MathJax_SVG svg) text {
+  fill: var(--mw-text-secondary) !important;
+}
+html.mat-winter[data-mat-winter="dark"] #content svg:not([aria-labelledby^="MathJax"]):not([data-mat-tex]):not(.MathJax_SVG svg) :is([stroke="black"], [stroke="#000"], [stroke="#000000"], [stroke="rgb(0, 0, 0)"], [stroke="rgb(0,0,0)"]) {
+  stroke: var(--mw-text-secondary) !important;
+}
+html.mat-winter[data-mat-winter="dark"] #content svg:not([aria-labelledby^="MathJax"]):not([data-mat-tex]):not(.MathJax_SVG svg) :is([fill="black"], [fill="#000"], [fill="#000000"], [fill="rgb(0, 0, 0)"], [fill="rgb(0,0,0)"]) {
+  fill: var(--mw-text-strong) !important;
 }
 html.mat-winter div.difficultyEasy {
   background: rgba(70, 184, 108, 0.14) !important;
@@ -1522,7 +1684,7 @@ html.mat-winter[data-mat-winter="light"] div.difficultyHard {
   background: rgba(196, 59, 59, 0.10) !important;
   border-color: rgba(196, 59, 59, 0.36) !important;
 }
-html.mat-winter div.c402 {
+html.mat-winter div.c402:not(#mat-w-probe *) {
   background: var(--mw-surface-elevated) !important;
   color: var(--mw-text) !important;
   border: 1px solid var(--mw-border-hover) !important;
@@ -1532,12 +1694,11 @@ html.mat-winter div.c402 {
 /* Прогресс курса, юниты, 6-ступенчатые монохромные полоски мастерства, сайдбар топика */
 html.mat-winter div.unit {
   overflow: hidden;
-  transition: transform 280ms var(--mw-spring-hover), border-color 0.18s ease;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
 }
 html.mat-winter div.unit:hover {
   background: var(--mw-surface-hover) !important;
   border-color: var(--mw-border-hover) !important;
-  transform: translateY(-1.5px);
 }
 html.mat-winter .sidebarFrame div.course,
 html.mat-winter [id^="sectionLink-"] {
@@ -1612,6 +1773,9 @@ html.mat-winter [data-mat-w="prog-bar"] table {
   border-radius: 9999px !important;
   overflow: hidden !important;
   height: 7px !important;
+  width: calc(100% - 55px) !important;
+  max-width: calc(100% - 55px) !important;
+  box-sizing: border-box !important;
   margin: 4px 0 16px 55px !important;
 }
 html.mat-winter div.unitProgressBarFrame td,
@@ -1633,7 +1797,6 @@ html.mat-winter [data-mat-w-m] {
   transition: background-color 0.2s ease;
 }
 html.mat-winter div[data-mat-w-m] {
-  border-radius: 4px !important;
   border: 1px solid var(--mw-border-soft) !important;
 }
 html.mat-winter[data-mat-winter="dark"] div[data-mat-w-m="0"] {
@@ -1664,65 +1827,75 @@ html.mat-winter input[type="button"] {
   box-shadow: var(--mw-cta-shadow) !important;
   transition: transform 260ms var(--mw-spring-hover), opacity 0.16s ease, box-shadow 0.16s ease !important;
 }
-html.mat-winter .button:hover,
-html.mat-winter a.button:hover,
-html.mat-winter div.continueButton:hover,
-html.mat-winter div.questionWidget-submitButton:hover,
-html.mat-winter div#i406:hover,
-html.mat-winter div#i701:hover,
-html.mat-winter [data-mat-w="cta"]:hover,
-html.mat-winter input[type="submit"]:hover,
-html.mat-winter input[type="button"]:hover {
+html.mat-winter .button:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]):hover,
+html.mat-winter a.button:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]):hover,
+html.mat-winter div.continueButton:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]):hover,
+html.mat-winter div.questionWidget-submitButton:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]):hover,
+html.mat-winter div#i406:not(.disabled):not(.processing):not([data-mat-w-dis="1"]):hover,
+html.mat-winter div#i701:not(.disabled):not(.processing):not([data-mat-w-dis="1"]):hover,
+html.mat-winter [data-mat-w="cta"]:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]):hover,
+html.mat-winter input[type="submit"]:not(:disabled):hover,
+html.mat-winter input[type="button"]:not(:disabled):hover {
   opacity: 0.90 !important;
   transform: translateY(-1px) scale(1.025);
 }
-html.mat-winter .button:active,
-html.mat-winter a.button:active,
-html.mat-winter div.continueButton:active,
-html.mat-winter div.questionWidget-submitButton:active,
-html.mat-winter [data-mat-w="cta"]:active {
+html.mat-winter .button:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]):active,
+html.mat-winter a.button:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]):active,
+html.mat-winter div.continueButton:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]):active,
+html.mat-winter div.questionWidget-submitButton:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]):active,
+html.mat-winter [data-mat-w="cta"]:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]):active {
   transform: scale(0.96);
   transition-duration: 100ms;
 }
 
-/* Потомки внутри CTA и .selected — всегда контрастные (нет белого-на-белом и чёрного-на-чёрном!) */
-html.mat-winter .button:not(.disabled):not(.c110) *,
-html.mat-winter .button:not(.disabled):not(.c110) [data-mat-w-ink],
-html.mat-winter a.button:not(.disabled):not(.c110) *,
-html.mat-winter div.continueButton:not(.disabled):not(.c110) *,
-html.mat-winter div.questionWidget-submitButton:not([data-mat-w-dis="1"]):not(.c110) *,
-html.mat-winter div.enabledButton *,
-html.mat-winter div.enabledButton [data-mat-w-ink],
-html.mat-winter div#i406 *,
-html.mat-winter div#i701 *,
-html.mat-winter [data-mat-w="cta"]:not(.disabled):not(.c110) *,
-html.mat-winter [data-mat-w="cta"]:not(.disabled):not(.c110)[data-mat-w-ink],
-html.mat-winter [data-mat-w="cta"]:not(.disabled):not(.c110) [data-mat-w-ink],
-html.mat-winter div.selected *,
-html.mat-winter div.selected mjx-container,
-html.mat-winter div.selected .MathJax,
+/* Потомки внутри CTA и пунктов .selectListOption — всегда контрастные (нет белого-на-белом и чёрного-на-чёрном!) */
+html.mat-winter .button:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]) *,
+html.mat-winter .button:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]) [data-mat-w-ink],
+html.mat-winter a.button:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]) *,
+html.mat-winter div.continueButton:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]) *,
+html.mat-winter div.questionWidget-submitButton:not([data-mat-w-dis="1"]):not(.c110):not(.disabled):not(.processing):not([aria-disabled="true"]) *,
+html.mat-winter div.enabledButton:not([data-mat-w-dis="1"]):not(.disabled):not(.processing) *,
+html.mat-winter div.enabledButton:not([data-mat-w-dis="1"]):not(.disabled):not(.processing) [data-mat-w-ink],
+html.mat-winter div#i406:not(.disabled):not(.processing):not([data-mat-w-dis="1"]) *,
+html.mat-winter div#i701:not(.disabled):not(.processing):not([data-mat-w-dis="1"]) *,
+html.mat-winter [data-mat-w="cta"]:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]) *,
+html.mat-winter [data-mat-w="cta"]:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"])[data-mat-w-ink],
+html.mat-winter [data-mat-w="cta"]:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]) [data-mat-w-ink],
+html.mat-winter div.selectListOptions div.selected *,
+html.mat-winter div.selectListOptions div.selected mjx-container,
+html.mat-winter div.selectListOptions div.selected .MathJax,
 html.mat-winter div.selectListOption:hover *,
 html.mat-winter div.selectListOption.selected * {
   color: var(--mw-cta-ink) !important;
 }
 
 /* Отключённые кнопки Submit / .c110 / processing + вторичные (Skip/Cancel) + опасная (#i190) */
-html.mat-winter .c110,
+html.mat-winter .c110:not(#mat-w-probe *),
 html.mat-winter div.questionWidget-submitButton.c110,
 html.mat-winter div.questionWidget-submitButton[data-mat-w-dis="1"],
 html.mat-winter div#xpGoalsDialog div.processing,
+html.mat-winter .button.processing,
 html.mat-winter .button.disabled,
+html.mat-winter .button[data-mat-w-dis="1"],
+html.mat-winter .button[aria-disabled="true"],
 html.mat-winter div.continueButton.disabled,
+html.mat-winter div.continueButton[data-mat-w-dis="1"],
 html.mat-winter [data-mat-w="cta"].disabled,
+html.mat-winter [data-mat-w="cta"][data-mat-w-dis="1"],
 html.mat-winter button:disabled,
-html.mat-winter input:disabled {
-  background: var(--mw-surface-recessed) !important;
+html.mat-winter input:disabled,
+html.mat-winter select:disabled,
+html.mat-winter textarea:disabled {
+  background: var(--mw-surface-inset) !important;
   color: var(--mw-text-muted) !important;
-  border: 1px solid var(--mw-border-soft) !important;
+  border: 1px solid var(--mw-border) !important;
   box-shadow: none !important;
-  opacity: 0.55 !important;
+  opacity: 0.72 !important;
   transform: none !important;
-  cursor: default !important;
+}
+html.mat-winter[data-mat-winter="light"] :is(.c110:not(#mat-w-probe *), div.questionWidget-submitButton[data-mat-w-dis="1"], div#xpGoalsDialog div.processing, .button.processing, .button.disabled, .button[data-mat-w-dis="1"], .button[aria-disabled="true"], div.continueButton.disabled, [data-mat-w="cta"].disabled, button:disabled, input:disabled, select:disabled, textarea:disabled) {
+  color: var(--mw-text-secondary) !important;
+  opacity: 0.78 !important;
 }
 html.mat-winter div.questionWidget-skipButton,
 html.mat-winter div#i188,
@@ -1742,7 +1915,7 @@ html.mat-winter div#i403:hover {
   transform: translateY(-1px);
 }
 html.mat-winter div#i190 {
-  background: var(--mw-rose) !important;
+  background: #dc2626 !important;
   color: #ffffff !important;
   border: 1px solid transparent !important;
   border-radius: 9999px !important;
@@ -1755,7 +1928,6 @@ html.mat-winter div#i190 * { color: #ffffff !important; }
 /* Поля ввода (строго исключаем калькулятор, Gemini-портал, MathQuill textarea и XP-попап шпоры!) */
 html.mat-winter input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="range"]):not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *),
 html.mat-winter textarea:not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *):not(.mq-textarea textarea),
-html.mat-winter select,
 html.mat-winter div.selectListFrame {
   background: var(--mw-surface-inset) !important;
   color: var(--mw-text-strong) !important;
@@ -1764,95 +1936,138 @@ html.mat-winter div.selectListFrame {
   outline: none !important;
   transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
-html.mat-winter input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *):focus,
+html.mat-winter select {
+  background-color: var(--mw-surface-inset) !important;
+  color: var(--mw-text-strong) !important;
+  border: 1px solid var(--mw-border) !important;
+  border-radius: 12px !important;
+  outline: none !important;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+html.mat-winter input:not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="range"]):not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *):focus,
 html.mat-winter textarea:not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *):not(.mq-textarea textarea):focus,
 html.mat-winter select:focus {
   border-color: var(--mw-border-focus) !important;
   box-shadow: 0 0 0 3px var(--mw-tint-bg) !important;
+}
+html.mat-winter input:not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *)::placeholder,
+html.mat-winter textarea:not([data-mat-calc] *):not([data-mat-cheat] *):not([data-mat-gem] *)::placeholder {
+  color: var(--mw-text-muted) !important;
+  opacity: 1;
+}
+html.mat-winter input:-webkit-autofill,
+html.mat-winter input:-webkit-autofill:hover,
+html.mat-winter input:-webkit-autofill:focus,
+html.mat-winter textarea:-webkit-autofill,
+html.mat-winter select:-webkit-autofill {
+  -webkit-text-fill-color: var(--mw-text-strong) !important;
+  -webkit-box-shadow: 0 0 0 1000px var(--mw-surface-inset) inset !important;
+  caret-color: var(--mw-text-strong) !important;
+  transition: background-color 9999s ease-out 0s;
 }
 
 /* ==========================================================================
    МАТАН: MATHJAX, KATEX, MATHQUILL И ГРАФИКИ (0% СИНЕГО, ИДЕАЛЬНЫЙ КОНТРАСТ)
    ========================================================================== */
 
-/* Серверные MathJax SVG (.c582 svg, .mjpage svg, mjx-container svg): мгновенный контраст для
-   \color{black}, \color{blue}, \color{red}, \color{green} и \colorbox{lightgray} с 0-й мс в тёмной теме */
-html.mat-winter[data-mat-winter="dark"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg :is([fill="black"], [fill="#000"], [fill="#000000"], [fill="rgb(0, 0, 0)"], [fill="rgb(0,0,0)"]) {
-  fill: #f5f5f5 !important;
+/* Серверные MathJax SVG (.c582 svg, .mjpage svg, mjx-container svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]):
+   разделяем [fill] и [stroke] и не красим rect[fill="blue|red|..."] в яркий цвет (для \colorbox — тёмные/пастельные подложки) */
+html.mat-winter[data-mat-winter="dark"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) :is([fill="black"], [fill="#000"], [fill="#000000"], [fill="rgb(0, 0, 0)"], [fill="rgb(0,0,0)"]) {
+  fill: currentColor !important;
 }
-html.mat-winter[data-mat-winter="dark"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg :is([stroke="black"], [stroke="#000"], [stroke="#000000"], [stroke="rgb(0, 0, 0)"], [stroke="rgb(0,0,0)"]) {
-  stroke: #f5f5f5 !important;
+html.mat-winter[data-mat-winter="dark"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) :is([stroke="black"], [stroke="#000"], [stroke="#000000"], [stroke="rgb(0, 0, 0)"], [stroke="rgb(0,0,0)"]) {
+  stroke: currentColor !important;
 }
-html.mat-winter[data-mat-winter="dark"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg [fill="red"] {
-  fill: #ff7b72 !important;
-  stroke: #ff7b72 !important;
-}
-html.mat-winter[data-mat-winter="dark"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg [fill="blue"] {
-  fill: #79c0ff !important;
-  stroke: #79c0ff !important;
-}
-html.mat-winter[data-mat-winter="dark"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg [fill="green"] {
-  fill: #56d364 !important;
-  stroke: #56d364 !important;
-}
-html.mat-winter[data-mat-winter="dark"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg [fill="purple"] {
-  fill: #d2a8ff !important;
-  stroke: #d2a8ff !important;
-}
-html.mat-winter[data-mat-winter="dark"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg [fill="orange"] {
-  fill: #ffa657 !important;
-  stroke: #ffa657 !important;
-}
-html.mat-winter[data-mat-winter="dark"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg rect:is([fill="lightgray"], [fill="lightgrey"], [fill="silver"], [fill="#d3d3d3"], [fill="#e0e0e0"], [fill="#eeeeee"], [fill="#f0f0f0"], [fill="white"], [fill="#fff"], [fill="#ffffff"]) {
+html.mat-winter[data-mat-winter="dark"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) [fill="red"]:not(rect) { fill: #ff7b72 !important; }
+html.mat-winter[data-mat-winter="dark"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) [stroke="red"] { stroke: #ff7b72 !important; }
+html.mat-winter[data-mat-winter="dark"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) [fill="blue"]:not(rect) { fill: #79c0ff !important; }
+html.mat-winter[data-mat-winter="dark"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) [stroke="blue"] { stroke: #79c0ff !important; }
+html.mat-winter[data-mat-winter="dark"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) [fill="green"]:not(rect) { fill: #56d364 !important; }
+html.mat-winter[data-mat-winter="dark"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) [stroke="green"] { stroke: #56d364 !important; }
+html.mat-winter[data-mat-winter="dark"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) [fill="purple"]:not(rect) { fill: #d2a8ff !important; }
+html.mat-winter[data-mat-winter="dark"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) [stroke="purple"] { stroke: #d2a8ff !important; }
+html.mat-winter[data-mat-winter="dark"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) [fill="orange"]:not(rect) { fill: #ffa657 !important; }
+html.mat-winter[data-mat-winter="dark"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) [stroke="orange"] { stroke: #ffa657 !important; }
+html.mat-winter[data-mat-winter="dark"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) rect:is([fill="lightgray"], [fill="lightgrey"], [fill="silver"], [fill="#d3d3d3"], [fill="#e0e0e0"], [fill="#eeeeee"], [fill="#f0f0f0"], [fill="white"], [fill="#fff"], [fill="#ffffff"]) {
   fill: #2c2c2e !important;
   rx: 120px;
 }
-/* Светлая тема: мягкие современные цвета формул вместо кислотных #ff0000/#0000ff и аккуратная подложка вместо грязного #d3d3d3 */
-html.mat-winter[data-mat-winter="light"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg [fill="red"] {
-  fill: #dc2626 !important;
-  stroke: #dc2626 !important;
-}
-html.mat-winter[data-mat-winter="light"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg [fill="blue"] {
-  fill: #2563eb !important;
-  stroke: #2563eb !important;
-}
-html.mat-winter[data-mat-winter="light"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg [fill="green"] {
-  fill: #16a34a !important;
-  stroke: #16a34a !important;
-}
-html.mat-winter[data-mat-winter="light"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg [fill="purple"] {
-  fill: #7c3aed !important;
-  stroke: #7c3aed !important;
-}
-html.mat-winter[data-mat-winter="light"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg [fill="orange"] {
-  fill: #d97706 !important;
-  stroke: #d97706 !important;
-}
-html.mat-winter[data-mat-winter="light"] :is(.c582, .mjpage, mjx-container, .MathJax_SVG) svg rect:is([fill="lightgray"], [fill="lightgrey"], [fill="silver"], [fill="#d3d3d3"], [fill="#e0e0e0"]) {
+html.mat-winter[data-mat-winter="dark"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) rect[data-mat-box="1"][fill="red"] { fill: rgba(239, 68, 68, 0.24) !important; rx: 120px; }
+html.mat-winter[data-mat-winter="dark"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) rect[data-mat-box="1"][fill="blue"] { fill: rgba(59, 130, 246, 0.24) !important; rx: 120px; }
+html.mat-winter[data-mat-winter="dark"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) rect[data-mat-box="1"][fill="green"] { fill: rgba(34, 197, 94, 0.22) !important; rx: 120px; }
+html.mat-winter[data-mat-winter="dark"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) rect[data-mat-box="1"][fill="purple"] { fill: rgba(168, 85, 247, 0.24) !important; rx: 120px; }
+html.mat-winter[data-mat-winter="dark"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) rect[data-mat-box="1"]:is([fill="orange"], [fill="yellow"]) { fill: rgba(245, 158, 11, 0.24) !important; rx: 120px; }
+/* Светлая тема: WCAG AA (>= 4.5:1) цвета формул и аккуратные пастельные подложки \colorbox */
+html.mat-winter[data-mat-winter="light"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) [fill="red"]:not(rect) { fill: #dc2626 !important; }
+html.mat-winter[data-mat-winter="light"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) [stroke="red"] { stroke: #dc2626 !important; }
+html.mat-winter[data-mat-winter="light"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) [fill="blue"]:not(rect) { fill: #2563eb !important; }
+html.mat-winter[data-mat-winter="light"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) [stroke="blue"] { stroke: #2563eb !important; }
+html.mat-winter[data-mat-winter="light"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) [fill="green"]:not(rect) { fill: #15803d !important; }
+html.mat-winter[data-mat-winter="light"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) [stroke="green"] { stroke: #15803d !important; }
+html.mat-winter[data-mat-winter="light"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) [fill="purple"]:not(rect) { fill: #7c3aed !important; }
+html.mat-winter[data-mat-winter="light"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) [stroke="purple"] { stroke: #7c3aed !important; }
+html.mat-winter[data-mat-winter="light"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) [fill="orange"]:not(rect) { fill: #b45309 !important; }
+html.mat-winter[data-mat-winter="light"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) [stroke="orange"] { stroke: #b45309 !important; }
+html.mat-winter[data-mat-winter="light"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) rect:is([fill="lightgray"], [fill="lightgrey"], [fill="silver"], [fill="#d3d3d3"], [fill="#e0e0e0"]) {
   fill: #e8eaef !important;
   rx: 120px;
+}
+html.mat-winter[data-mat-winter="light"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) rect[data-mat-box="1"][fill="red"] { fill: rgba(220, 38, 38, 0.12) !important; rx: 120px; }
+html.mat-winter[data-mat-winter="light"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) rect[data-mat-box="1"][fill="blue"] { fill: rgba(37, 99, 235, 0.12) !important; rx: 120px; }
+html.mat-winter[data-mat-winter="light"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) rect[data-mat-box="1"][fill="green"] { fill: rgba(21, 128, 61, 0.12) !important; rx: 120px; }
+html.mat-winter[data-mat-winter="light"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) rect[data-mat-box="1"][fill="purple"] { fill: rgba(124, 58, 237, 0.12) !important; rx: 120px; }
+html.mat-winter[data-mat-winter="light"] :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) rect[data-mat-box="1"]:is([fill="orange"], [fill="yellow"]) { fill: rgba(217, 119, 6, 0.14) !important; rx: 120px; }
+
+/* Выбранные/наведённые пункты выпадающих списков и CTA-кнопки (обе темы Light + Dark, строго без закрытого триггера .selectList > .selected!) */
+html.mat-winter[data-mat-winter] :is(div.selectListOptions div.selected, div.selectListOption:hover, div.selectListOption.selected, .button:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]), a.button:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]), div.continueButton:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]), div.enabledButton:not([data-mat-w-dis="1"]):not(.disabled):not(.processing), [data-mat-w="cta"]:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"])) :is(.c582, .mjpage, mjx-container, .MathJax_SVG, .MathJax, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]),
+html.mat-winter[data-mat-winter] :is(div.selectListOptions div.selected, div.selectListOption:hover, div.selectListOption.selected, .button:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]), a.button:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]), div.continueButton:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]), div.enabledButton:not([data-mat-w-dis="1"]):not(.disabled):not(.processing), [data-mat-w="cta"]:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"])) :is(.c582, .mjpage, mjx-container, .MathJax_SVG, .MathJax) svg {
+  color: var(--mw-cta-ink) !important;
+  fill: currentColor !important;
+}
+html.mat-winter[data-mat-winter] :is(div.selectListOptions div.selected, div.selectListOption:hover, div.selectListOption.selected, .button:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]), a.button:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]), div.continueButton:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]), div.enabledButton:not([data-mat-w-dis="1"]):not(.disabled):not(.processing), [data-mat-w="cta"]:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"])) :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, .MathJax svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) :is([fill]:not([fill="none"]):not([fill="transparent"]), [style*="fill"], [data-mat-svg-fill]):not(rect[fill]:not([fill="black"]):not([fill="#000"]):not([fill="#000000"]):not([fill="currentColor"])) {
+  fill: currentColor !important;
+}
+html.mat-winter[data-mat-winter] :is(div.selectListOptions div.selected, div.selectListOption:hover, div.selectListOption.selected, .button:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]), a.button:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]), div.continueButton:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]), div.enabledButton:not([data-mat-w-dis="1"]):not(.disabled):not(.processing), [data-mat-w="cta"]:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"])) :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, .MathJax svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) :is([stroke]:not([stroke="none"]):not([stroke="transparent"]), [style*="stroke"], [data-mat-svg-stroke]) {
+  stroke: currentColor !important;
+}
+html.mat-winter[data-mat-winter="light"] :is(div.selectListOptions div.selected, div.selectListOption:hover, div.selectListOption.selected, .button:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]), a.button:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]), div.continueButton:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]), div.enabledButton:not([data-mat-w-dis="1"]):not(.disabled):not(.processing), [data-mat-w="cta"]:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"])) :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, .MathJax svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) rect:is([fill="lightgray"], [fill="lightgrey"], [fill="silver"], [fill="#d3d3d3"], [fill="#e0e0e0"]) {
+  fill: rgba(255, 255, 255, 0.16) !important;
+}
+html.mat-winter[data-mat-winter="dark"] :is(div.selectListOptions div.selected, div.selectListOption:hover, div.selectListOption.selected, .button:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]), a.button:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]), div.continueButton:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"]), div.enabledButton:not([data-mat-w-dis="1"]):not(.disabled):not(.processing), [data-mat-w="cta"]:not(.disabled):not(.c110):not(.processing):not([data-mat-w-dis="1"]):not([aria-disabled="true"])) :is(.c582 svg, .mjpage svg, mjx-container svg, .MathJax_SVG svg, .MathJax svg, svg[aria-labelledby^="MathJax"], svg[data-mat-tex]) rect:is([fill="lightgray"], [fill="lightgrey"], [fill="silver"], [fill="#d3d3d3"], [fill="#e0e0e0"], [fill="#eeeeee"], [fill="#f0f0f0"], [fill="white"], [fill="#fff"], [fill="#ffffff"]) {
+  fill: rgba(0, 0, 0, 0.12) !important;
 }
 
 html.mat-winter[data-mat-winter="dark"] img[src*="/graphics/"],
 html.mat-winter[data-mat-winter="dark"] img.questionGraphic,
-html.mat-winter[data-mat-winter="dark"] .graphic img {
+html.mat-winter[data-mat-winter="dark"] .graphic img,
+html.mat-winter[data-mat-winter="dark"] .questionGraphicFrame img,
+html.mat-winter[data-mat-winter="dark"] .exampleGraphic img {
   filter: invert(1) hue-rotate(180deg) brightness(1.06) contrast(1.06) !important;
   mix-blend-mode: lighten !important;
   border-radius: 12px;
 }
 html.mat-winter[data-mat-winter="light"] img[src*="/graphics/"],
 html.mat-winter[data-mat-winter="light"] img.questionGraphic,
-html.mat-winter[data-mat-winter="light"] .graphic img {
+html.mat-winter[data-mat-winter="light"] .graphic img,
+html.mat-winter[data-mat-winter="light"] .questionGraphicFrame img,
+html.mat-winter[data-mat-winter="light"] .exampleGraphic img {
   mix-blend-mode: multiply !important;
   filter: contrast(1.04) !important;
   border-radius: 12px;
+}
+html.mat-winter[data-mat-winter="dark"] :is(.graphic, .questionGraphicFrame, .exampleGraphic) svg:not([aria-labelledby^="MathJax"]):not([data-mat-tex]) :is([fill="black"], [fill="#000"], [fill="#000000"], [fill="rgb(0, 0, 0)"], [fill="rgb(0,0,0)"]) {
+  fill: var(--mw-text-strong) !important;
+}
+html.mat-winter[data-mat-winter="dark"] :is(.graphic, .questionGraphicFrame, .exampleGraphic) svg:not([aria-labelledby^="MathJax"]):not([data-mat-tex]) :is([stroke="black"], [stroke="#000"], [stroke="#000000"], [stroke="rgb(0, 0, 0)"], [stroke="rgb(0,0,0)"]) {
+  stroke: var(--mw-text-strong) !important;
+}
+html.mat-winter[data-mat-winter="dark"] :is(.graphic, .questionGraphicFrame, .exampleGraphic) svg:not([aria-labelledby^="MathJax"]):not([data-mat-tex]) rect:is([fill="white"], [fill="#fff"], [fill="#ffffff"]) {
+  fill: var(--mw-surface) !important;
 }
 
 html.mat-winter div#i672 {
   z-index: 200 !important;
   background: var(--mw-menu-bg) !important;
-  backdrop-filter: blur(22px) !important;
-  -webkit-backdrop-filter: blur(22px) !important;
   border: 1px solid var(--mw-border) !important;
   border-radius: 14px !important;
   box-shadow: var(--mw-shadow-menu) !important;
@@ -1912,19 +2127,19 @@ html.mat-winter span[id^="close-btn-"]:hover {
   border-color: var(--mw-border-hover) !important;
 }
 
-/* Поле ввода MathQuill: СТРОГО ОДНА чистая рамка (без вложенных рамок одна в другой!) */
-html.mat-winter .matheditor-wrapper-answer {
+/* Поле ввода MathQuill: СТРОГО ОДНА чистая рамка (включая multi-part matheditor-wrapper-*) */
+html.mat-winter :is(.matheditor-wrapper-answer, div[class^="matheditor-wrapper-"]) {
   border: 1.5px solid var(--mw-border-hover) !important;
   border-radius: 10px !important;
   background: var(--mw-mq-bg) !important;
   transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
-html.mat-winter .matheditor-wrapper-answer:focus-within {
+html.mat-winter :is(.matheditor-wrapper-answer, div[class^="matheditor-wrapper-"]):focus-within {
   border-color: var(--mw-border-focus) !important;
   box-shadow: 0 0 0 3px var(--mw-tint-bg) !important;
 }
-html.mat-winter .matheditor-wrapper-answer .mq-editable-field,
-html.mat-winter .matheditor-wrapper-answer .mq-editable-field.mq-focused,
+html.mat-winter :is(.matheditor-wrapper-answer, div[class^="matheditor-wrapper-"]) .mq-editable-field,
+html.mat-winter :is(.matheditor-wrapper-answer, div[class^="matheditor-wrapper-"]) .mq-editable-field.mq-focused,
 html.mat-winter .mq-editable-field .mq-editable-field,
 html.mat-winter .mq-editable-field .mq-editable-field.mq-focused {
   background: transparent !important;
@@ -1934,13 +2149,13 @@ html.mat-winter .mq-editable-field .mq-editable-field.mq-focused {
   outline: none !important;
   color: var(--mw-text-strong) !important;
 }
-html.mat-winter .mq-editable-field:not(.matheditor-wrapper-answer .mq-editable-field):not(.mq-editable-field .mq-editable-field) {
+html.mat-winter .mq-editable-field:not(:is(.matheditor-wrapper-answer, div[class^="matheditor-wrapper-"]) .mq-editable-field):not(.mq-editable-field .mq-editable-field) {
   background: var(--mw-mq-bg) !important;
   border: 1.5px solid var(--mw-border-hover) !important;
   border-radius: 10px !important;
   color: var(--mw-text-strong) !important;
 }
-html.mat-winter .mq-editable-field.mq-focused:not(.matheditor-wrapper-answer .mq-editable-field):not(.mq-editable-field .mq-editable-field) {
+html.mat-winter .mq-editable-field.mq-focused:not(:is(.matheditor-wrapper-answer, div[class^="matheditor-wrapper-"]) .mq-editable-field):not(.mq-editable-field .mq-editable-field) {
   border-color: var(--mw-border-focus) !important;
   box-shadow: 0 0 0 3px var(--mw-tint-bg) !important;
 }
@@ -2000,7 +2215,12 @@ html.mat-winter .mq-editable-field .mq-selection.mq-blur .mq-matrixed {
 }
 
 html.mat-winter mjx-container,
-html.mat-winter .MathJax {
+html.mat-winter .MathJax,
+html.mat-winter .MathJax_SVG,
+html.mat-winter .c582,
+html.mat-winter .mjpage,
+html.mat-winter svg[aria-labelledby^="MathJax"],
+html.mat-winter svg[data-mat-tex] {
   color: var(--mw-text-strong);
 }
 
@@ -2008,10 +2228,13 @@ html.mat-winter .MathJax {
    АВТО-СТРАХОВКА ОБФУСЦИРОВАННЫХ ЭЛЕМЕНТОВ MATHACADEMY (winter.js)
    ========================================================================== */
 
+html.mat-winter [data-mat-w="score-circle"] {
+  background: var(--mw-surface-elevated) !important;
+  color: var(--mw-text-strong) !important;
+  border-radius: 50% !important;
+}
 html.mat-winter [data-mat-w="card"] {
   background: var(--mw-surface) !important;
-  backdrop-filter: blur(14px) saturate(135%) !important;
-  -webkit-backdrop-filter: blur(14px) saturate(135%) !important;
   border-color: var(--mw-border) !important;
   box-shadow: var(--mw-shadow-card) !important;
   color: var(--mw-text) !important;
@@ -2058,6 +2281,11 @@ html.mat-winter #mat-draw-bar .mat-wbtn.active {
   border-color: transparent !important;
   color: var(--mw-cta-ink) !important;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22) !important;
+}
+html.mat-winter[data-mat-winter="light"] #mat-draw-bar button:not(.mat-swatch).active,
+html.mat-winter[data-mat-winter="light"] #mat-draw-bar .mat-btn.active,
+html.mat-winter[data-mat-winter="light"] #mat-draw-bar .mat-wbtn.active {
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.10) !important;
 }
 html.mat-winter #mat-draw-bar button:not(.mat-swatch).active svg,
 html.mat-winter #mat-draw-bar .mat-btn.active svg {
@@ -2116,6 +2344,16 @@ html.mat-winter #mat-calc-panel .mcalc-pill-btn.active {
   border-color: var(--mw-cta-bg) !important;
   color: var(--mw-cta-ink) !important;
 }
+html.mat-winter #mat-calc-panel #mat-calc-angle.is-deg {
+  background: rgba(245, 158, 11, 0.22) !important;
+  border-color: rgba(245, 158, 11, 0.48) !important;
+  color: #fbbf24 !important;
+}
+html.mat-winter[data-mat-winter="light"] #mat-calc-panel #mat-calc-angle.is-deg {
+  background: rgba(217, 119, 6, 0.14) !important;
+  border-color: rgba(217, 119, 6, 0.36) !important;
+  color: #b45309 !important;
+}
 html.mat-winter #mat-calc-hist { border-bottom-color: var(--mw-border-soft) !important; }
 html.mat-winter #mat-calc-panel .mcalc-hres { color: var(--mw-text-strong) !important; }
 html.mat-winter #mat-calc-panel .mcalc-display {
@@ -2140,6 +2378,19 @@ html.mat-winter #mat-calc-exact {
   background: var(--mw-tint-bg) !important;
   border: 1px solid var(--mw-border) !important;
   color: var(--mw-text-strong) !important;
+}
+html.mat-winter #mat-calc-exact:hover {
+  background: var(--mw-hover-row) !important;
+  border-color: var(--mw-border-hover) !important;
+}
+html.mat-winter #mat-calc-insert {
+  background: var(--mw-tint-bg) !important;
+  border-color: var(--mw-border) !important;
+  color: var(--mw-text-strong) !important;
+}
+html.mat-winter #mat-calc-insert:hover {
+  background: var(--mw-hover-row) !important;
+  border-color: var(--mw-border-hover) !important;
 }
 html.mat-winter #mat-calc-result { color: var(--mw-text-strong) !important; }
 html.mat-winter #mat-calc-result.err { color: var(--mw-rose) !important; }
@@ -2185,6 +2436,11 @@ html.mat-winter[data-mat-winter="light"] #mat-cheat-panel,
 html.mat-winter[data-mat-winter="light"] #mat-xp-box {
   color: rgba(20, 20, 20, 0.88) !important;
 }
+html.mat-winter #mat-cheat-panel.mc-scrim {
+  background: var(--mw-menu-bg) !important;
+  border: 1px solid var(--mw-border) !important;
+  box-shadow: var(--mw-shadow-menu) !important;
+}
 html.mat-winter #mat-cheat-head button:hover { background: var(--mw-hover-row) !important; }
 html.mat-winter #mat-xp-pill {
   background: var(--mw-widget-bg) !important;
@@ -2222,6 +2478,11 @@ html.mat-winter .mc-xp-btn:hover {
   background: var(--mw-hover-row) !important;
   border-color: var(--mw-border-hover) !important;
 }
+html.mat-winter #mat-xp-pop .mc-xp-reset.mc-xp-confirm {
+  background: rgba(244, 63, 94, 0.18) !important;
+  border-color: var(--mw-rose) !important;
+  color: var(--mw-rose) !important;
+}
 html.mat-winter .mc-xp-foot { border-top-color: var(--mw-border-soft) !important; }
 
 html.mat-winter #mat-badge {
@@ -2229,8 +2490,6 @@ html.mat-winter #mat-badge {
   color: var(--mw-text-strong) !important;
   border: 1px solid var(--mw-border) !important;
   box-shadow: var(--mw-shadow-card) !important;
-  backdrop-filter: blur(18px) !important;
-  -webkit-backdrop-filter: blur(18px) !important;
 }
 html.mat-winter #mat-badge.mat-off {
   background: var(--mw-surface-recessed) !important;
@@ -2246,7 +2505,9 @@ html.mat-winter #mat-badge > span:hover { background: var(--mw-hover-row) !impor
 
 /* Заголовки шагов урока («Введение», «Пример», «Вопрос» и кнопка «?»): мгновенно контрастные с 0-й мс, без наведения! */
 html.mat-winter div.step > div:first-child,
+html.mat-winter div.step > div:first-child > div,
 html.mat-winter div.questionWidget > div:first-child,
+html.mat-winter div.questionWidget > div:first-child > div:not(.questionWidget-healthFrame):not(.questionWidget-calculatorIcon),
 html.mat-winter div.step .stepType,
 html.mat-winter div.step .stepHeader,
 html.mat-winter div.step .stepName,
@@ -2260,16 +2521,21 @@ html.mat-winter div.step .c456 {
 html.mat-winter div.step .c456:hover {
   color: var(--mw-text-strong) !important;
 }
-/* Попап помощи «?» (#i473 / #helpMenu-reportError): русский текст больше не вылезает за правую рамку */
-html.mat-winter #i473 {
+/* Попап помощи «?» ([data-mat-w="help-menu"] / #i473 / #i495 / #helpMenu-reportError): русский текст больше не вылезает за правую рамку */
+html.mat-winter #i473,
+html.mat-winter #i495,
+html.mat-winter [data-mat-w="help-menu"] {
   width: auto !important;
   min-width: 260px !important;
   max-width: min(360px, 90vw) !important;
   overflow: hidden !important;
 }
 html.mat-winter #i474,
+html.mat-winter #i496,
 html.mat-winter #helpMenu-reportError,
-html.mat-winter .c457 {
+html.mat-winter .c457,
+html.mat-winter .c480,
+html.mat-winter [data-mat-w="help-menu"] > div {
   width: auto !important;
   white-space: normal !important;
   box-sizing: border-box !important;
@@ -2281,16 +2547,32 @@ html.mat-winter .c457 {
    устойчиво к смене обфусцированных ID MathAcademy)
    ========================================================================== */
 
-html.mat-winter body > div:has(#questions),
-html.mat-winter body > div:has(table#buttonBar),
+html.mat-winter body > div[data-mat-w="quiz-wrap"],
 html.mat-winter div#i903,
 html.mat-winter div#i896 {
   background: transparent !important;
   border: none !important;
   box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  z-index: auto !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+  padding-bottom: 68px !important;
+}
+html.mat-winter body > div[data-mat-w="quiz-wrap"]::after,
+html.mat-winter div#i903::after,
+html.mat-winter div#i896::after {
+  display: none !important;
+  content: none !important;
 }
 
 /* Белый контейнер #questions не должен торчать острыми углами и выбеливать стекло .question */
+html.mat-winter div#questions,
+html.mat-winter div[data-mat-w="quiz-prog"] {
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
 html.mat-winter div#questions {
   background: transparent !important;
   border: none !important;
@@ -2298,10 +2580,18 @@ html.mat-winter div#questions {
 }
 
 html.mat-winter div.question {
+  width: 100%;
+  max-width: 100% !important;
   padding: 28px 32px 26px !important;
   text-align: left !important;
-  min-width: 720px;
   box-sizing: border-box !important;
+}
+html.mat-winter #questions > div.question {
+  min-width: min(720px, 100%);
+}
+html.mat-winter div.question img,
+html.mat-winter div.question table {
+  max-width: 100% !important;
 }
 
 html.mat-winter div.questionNumber {
@@ -2321,8 +2611,8 @@ html.mat-winter div.questionGraphicFrame {
 }
 
 /* Векторные кнопки листания вопросов теста (< и > — структурно first/last child полоски перед #questions) */
-html.mat-winter div:has(+ #questions) > div:first-child,
-html.mat-winter div:has(+ #questions) > div:last-child {
+html.mat-winter div[data-mat-w="quiz-prog"] > div:first-child,
+html.mat-winter div[data-mat-w="quiz-prog"] > div:last-child {
   width: 36px !important;
   height: 36px !important;
   margin-top: 1px !important;
@@ -2332,65 +2622,102 @@ html.mat-winter div:has(+ #questions) > div:last-child {
   background-position: center center !important;
   background-size: 16px 16px !important;
   background-repeat: no-repeat !important;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+  box-shadow: var(--mw-shadow-btn) !important;
   transition: transform 260ms var(--mw-spring-hover), background-color 0.16s ease, border-color 0.16s ease, opacity 0.16s ease !important;
 }
-html.mat-winter[data-mat-winter="dark"] div:has(+ #questions) > div:first-child {
+html.mat-winter[data-mat-winter="dark"] div[data-mat-w="quiz-prog"] > div:first-child {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f5f5f5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 18l-6-6 6-6'/%3E%3C/svg%3E") !important;
 }
-html.mat-winter[data-mat-winter="dark"] div:has(+ #questions) > div:last-child {
+html.mat-winter[data-mat-winter="dark"] div[data-mat-w="quiz-prog"] > div:last-child {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f5f5f5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 18l6-6-6-6'/%3E%3C/svg%3E") !important;
 }
-html.mat-winter[data-mat-winter="light"] div:has(+ #questions) > div:first-child {
+html.mat-winter[data-mat-winter="light"] div[data-mat-w="quiz-prog"] > div:first-child {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23111111' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 18l-6-6 6-6'/%3E%3C/svg%3E") !important;
 }
-html.mat-winter[data-mat-winter="light"] div:has(+ #questions) > div:last-child {
+html.mat-winter[data-mat-winter="light"] div[data-mat-w="quiz-prog"] > div:last-child {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23111111' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 18l6-6-6-6'/%3E%3C/svg%3E") !important;
 }
-html.mat-winter div:has(+ #questions) > div:first-child:not([data-mat-w-dis="1"]):hover,
-html.mat-winter div:has(+ #questions) > div:last-child:not([data-mat-w-dis="1"]):hover {
-  background-color: var(--mw-surface-elevated) !important;
+html.mat-winter div[data-mat-w="quiz-prog"] > div:first-child:not([data-mat-w-dis="1"]):hover,
+html.mat-winter div[data-mat-w="quiz-prog"] > div:last-child:not([data-mat-w-dis="1"]):hover {
+  background-color: var(--mw-surface-inset) !important;
   border-color: var(--mw-border-hover) !important;
   border-radius: 11px !important;
   transform: scale(1.06);
 }
-html.mat-winter div:has(+ #questions) > div:first-child:not([data-mat-w-dis="1"]):active,
-html.mat-winter div:has(+ #questions) > div:last-child:not([data-mat-w-dis="1"]):active {
+html.mat-winter div[data-mat-w="quiz-prog"] > div:first-child:not([data-mat-w-dis="1"]):active,
+html.mat-winter div[data-mat-w="quiz-prog"] > div:last-child:not([data-mat-w-dis="1"]):active {
   transform: scale(0.94);
 }
-html.mat-winter div:has(+ #questions) > div:first-child[data-mat-w-dis="1"],
-html.mat-winter div:has(+ #questions) > div:last-child[data-mat-w-dis="1"] {
+html.mat-winter div[data-mat-w="quiz-prog"] > div:first-child[data-mat-w-dis="1"],
+html.mat-winter div[data-mat-w="quiz-prog"] > div:last-child[data-mat-w-dis="1"] {
   opacity: 0.30 !important;
   transform: none !important;
 }
 
 /* Полоски прогресса вопросов теста (структурно — нижняя полоска каждого сегмента перед #questions) */
-html.mat-winter div:has(+ #questions) > div:not(:first-child):not(:last-child) > div:first-child {
+html.mat-winter div[data-mat-w="quiz-prog"] > div:not(:first-child):not(:last-child) > div:first-child {
   color: var(--mw-text-muted) !important;
 }
-html.mat-winter div:has(+ #questions) > div:not(:first-child):not(:last-child) > div:last-child {
+html.mat-winter div[data-mat-w="quiz-prog"] > div:not(:first-child):not(:last-child)[data-mat-w-qcur="1"] > div:first-child {
+  color: var(--mw-text-strong) !important;
+  font-weight: 700 !important;
+}
+html.mat-winter div[data-mat-w="quiz-prog"] > div:not(:first-child):not(:last-child) > div:is(:last-child, [data-mat-w-qseg]) {
   height: 6px !important;
   border-radius: 9999px !important;
-  background: var(--mw-surface-inset) !important;
-  border: 1px solid var(--mw-border) !important;
-  transition: background-color 0.2s ease, border-color 0.2s ease, transform 240ms var(--mw-spring-hover) !important;
+  background: rgba(255, 255, 255, 0.14) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease !important;
 }
-html.mat-winter div:has(+ #questions) > div:not(:first-child):not(:last-child) > div:last-child.c87,
-html.mat-winter div:has(+ #questions) > div:not(:first-child):not(:last-child) > div:last-child[data-mat-w-qseg="done"] {
-  background: var(--mw-m3) !important;
-  border-color: var(--mw-step-done-bd) !important;
+html.mat-winter[data-mat-winter="dark"] div[data-mat-w="quiz-prog"] > div:not(:first-child):not(:last-child) > div:is(:last-child, [data-mat-w-qseg]) {
+  background: rgba(255, 255, 255, 0.14) !important;
+  border-color: rgba(255, 255, 255, 0.24) !important;
+}
+html.mat-winter[data-mat-winter="light"] div[data-mat-w="quiz-prog"] > div:not(:first-child):not(:last-child) > div:is(:last-child, [data-mat-w-qseg]) {
+  background: #e4e4e7 !important;
+  border-color: #a1a1aa !important;
+}
+html.mat-winter[data-mat-winter="dark"] div[data-mat-w="quiz-prog"] > div:not(:first-child):not(:last-child) > div[data-mat-w-qseg="done"] {
+  background: #0284c7 !important;
+  border-color: #38bdf8 !important;
   box-shadow: none !important;
 }
-html.mat-winter div:has(+ #questions) > div:not(:first-child):not(:last-child) > div:last-child.c843,
-html.mat-winter div:has(+ #questions) > div:not(:first-child):not(:last-child) > div:last-child.c842,
-html.mat-winter div:has(+ #questions) > div:not(:first-child):not(:last-child) > div:last-child[data-mat-w-qseg="current"] {
-  background: var(--mw-accent-hi) !important;
-  border-color: var(--mw-accent-hi) !important;
-  box-shadow: var(--mw-bar-glow) !important;
-  transform: scaleY(1.25);
+html.mat-winter[data-mat-winter="light"] div[data-mat-w="quiz-prog"] > div:not(:first-child):not(:last-child) > div[data-mat-w-qseg="done"] {
+  background: #3b82f6 !important;
+  border-color: #2563eb !important;
+  box-shadow: none !important;
+}
+html.mat-winter[data-mat-winter="dark"] div[data-mat-w="quiz-prog"] > div:not(:first-child):not(:last-child) > div[data-mat-w-qseg="flagged"] {
+  background: #f59e0b !important;
+  border-color: #fbbf24 !important;
+}
+html.mat-winter[data-mat-winter="light"] div[data-mat-w="quiz-prog"] > div:not(:first-child):not(:last-child) > div[data-mat-w-qseg="flagged"] {
+  background: #d97706 !important;
+  border-color: #b45309 !important;
+}
+html.mat-winter[data-mat-winter] div[data-mat-w="quiz-prog"] > div:not(:first-child):not(:last-child) > div[data-mat-w-qseg="correct"] {
+  background: var(--mw-emerald) !important;
+  border-color: var(--mw-emerald) !important;
+}
+html.mat-winter[data-mat-winter] div[data-mat-w="quiz-prog"] > div:not(:first-child):not(:last-child) > div[data-mat-w-qseg="incorrect"] {
+  background: var(--mw-rose) !important;
+  border-color: var(--mw-rose) !important;
+}
+html.mat-winter[data-mat-winter="dark"] div[data-mat-w="quiz-prog"] > div:not(:first-child):not(:last-child) > div[data-mat-w-qcur="1"]:not([data-mat-w-qseg="done"]):not([data-mat-w-qseg="flagged"]):not([data-mat-w-qseg="correct"]):not([data-mat-w-qseg="incorrect"]) {
+  background: #7dd3fc !important;
+  border-color: #bae6fd !important;
+  box-shadow: 0 0 0 1.5px #7dd3fc, var(--mw-bar-glow) !important;
+}
+html.mat-winter[data-mat-winter="light"] div[data-mat-w="quiz-prog"] > div:not(:first-child):not(:last-child) > div[data-mat-w-qcur="1"]:not([data-mat-w-qseg="done"]):not([data-mat-w-qseg="flagged"]):not([data-mat-w-qseg="correct"]):not([data-mat-w-qseg="incorrect"]) {
+  background: #1d4ed8 !important;
+  border-color: #1e40af !important;
+  box-shadow: 0 0 0 1.5px #2563eb !important;
+}
+html.mat-winter div[data-mat-w="quiz-prog"] > div:not(:first-child):not(:last-child) > div[data-mat-w-qcur="1"]:is([data-mat-w-qseg="done"], [data-mat-w-qseg="flagged"], [data-mat-w-qseg="correct"], [data-mat-w-qseg="incorrect"]) {
+  box-shadow: 0 0 0 2px var(--mw-text-strong) !important;
 }
 
-/* Варианты ответа в тесте (table.choicesTable, кружки и выбранный вариант — структурно) */
+/* Варианты ответа в тесте (table.choicesTable, кружки и выбранный/верный/неверный вариант — структурно, 0px jump!) */
 html.mat-winter table.choicesTable {
   margin-left: 0 !important;
   margin-top: 32px !important;
@@ -2399,18 +2726,20 @@ html.mat-winter table.choicesTable {
 html.mat-winter table.choicesTable td {
   color: var(--mw-text) !important;
 }
+html.mat-winter table.choicesTable td:last-child {
+  padding: 4px 10px;
+  border-radius: 10px;
+}
 html.mat-winter table.choicesTable tr:hover td:last-child {
   color: var(--mw-text-strong) !important;
 }
-html.mat-winter table.choicesTable td:first-child > div,
-html.mat-winter div.c164 {
+html.mat-winter table.choicesTable td:first-child > div {
   background: var(--mw-surface-elevated) !important;
   border: 1px solid var(--mw-border-hover) !important;
   color: var(--mw-text-strong) !important;
   transition: transform 240ms var(--mw-spring-hover), background-color 0.15s ease, border-color 0.15s ease !important;
 }
-html.mat-winter table.choicesTable td:first-child > div:hover,
-html.mat-winter div.c164:hover {
+html.mat-winter table.choicesTable td:first-child > div:not([data-mat-w-choice="correct"]):not([data-mat-w-choice="incorrect"]):not(.correct):not(.incorrect):hover {
   transform: scale(1.08);
   border-color: var(--mw-text-strong) !important;
 }
@@ -2419,27 +2748,95 @@ html.mat-winter table.choicesTable td:first-child > div.selected {
   background: var(--mw-cta-bg) !important;
   color: var(--mw-cta-ink) !important;
   border-color: var(--mw-cta-bg) !important;
-  box-shadow: 0 0 0 3px var(--mw-tint-bg), var(--mw-cta-shadow) !important;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.12), var(--mw-cta-shadow) !important;
   transform: scale(1.06);
 }
-html.mat-winter table.choicesTable tr:has(td:first-child > div[data-mat-w-choice="selected"]) td:last-child,
-html.mat-winter table.choicesTable tr:has(td:first-child > div.selected) td:last-child {
+html.mat-winter[data-mat-winter="light"] table.choicesTable td:first-child > div[data-mat-w-choice="selected"],
+html.mat-winter[data-mat-winter="light"] table.choicesTable td:first-child > div.selected {
+  box-shadow: 0 0 0 3px rgba(24, 24, 27, 0.10), var(--mw-cta-shadow) !important;
+}
+html.mat-winter table.choicesTable td:first-child > div[data-mat-w-choice="correct"],
+html.mat-winter table.choicesTable td:first-child > div.correct {
+  background: var(--mw-emerald) !important;
+  color: #061912 !important;
+  border-color: var(--mw-emerald) !important;
+  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.26) !important;
+}
+html.mat-winter[data-mat-winter="light"] table.choicesTable td:first-child > div[data-mat-w-choice="correct"],
+html.mat-winter[data-mat-winter="light"] table.choicesTable td:first-child > div.correct {
+  color: #ffffff !important;
+  box-shadow: 0 0 0 3px rgba(21, 128, 61, 0.20) !important;
+}
+html.mat-winter table.choicesTable td:first-child > div[data-mat-w-choice="incorrect"],
+html.mat-winter table.choicesTable td:first-child > div.incorrect {
+  background: #dc2626 !important;
+  color: #ffffff !important;
+  border-color: #dc2626 !important;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.26) !important;
+}
+html.mat-winter table.choicesTable tr[data-mat-w-row="selected"] td:last-child {
   color: var(--mw-text-strong) !important;
   font-weight: 600;
+  background: rgba(255, 255, 255, 0.09) !important;
+}
+html.mat-winter[data-mat-winter="light"] table.choicesTable tr[data-mat-w-row="selected"] td:last-child {
+  background: rgba(24, 24, 27, 0.075) !important;
+}
+html.mat-winter table.choicesTable tr[data-mat-w-row="correct"] td:last-child {
+  color: var(--mw-text-strong) !important;
+  background: rgba(74, 222, 128, 0.12) !important;
+}
+html.mat-winter[data-mat-winter="light"] table.choicesTable tr[data-mat-w-row="correct"] td:last-child {
+  background: rgba(21, 128, 61, 0.09) !important;
+}
+html.mat-winter table.choicesTable tr[data-mat-w-row="incorrect"] td:last-child {
+  color: var(--mw-text-strong) !important;
+  background: rgba(251, 65, 74, 0.12) !important;
+}
+html.mat-winter[data-mat-winter="light"] table.choicesTable tr[data-mat-w-row="incorrect"] td:last-child {
+  background: rgba(220, 38, 38, 0.09) !important;
 }
 
 /* Нижняя панель теста (#buttonBar: счётчик, таймер, Назад, Далее, Отправить тест — 100% структурно) */
 html.mat-winter table#buttonBar {
+  background: transparent !important;
   border-top: 1px solid var(--mw-border) !important;
+  max-width: 100% !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
 }
-html.mat-winter table#buttonBar td:not(#buttons) {
+html.mat-winter table#buttonBar td:not(:where(#buttons)),
+html.mat-winter #timer,
+html.mat-winter [id*="timer" i],
+html.mat-winter [class*="timer" i] {
   color: var(--mw-text-muted) !important;
+  font-variant-numeric: tabular-nums !important;
+  white-space: nowrap;
 }
-html.mat-winter table#buttonBar td:not(#buttons) b {
+html.mat-winter table#buttonBar td:not(:where(#buttons)) b,
+html.mat-winter #timer b,
+html.mat-winter [class*="timer" i] b {
   color: var(--mw-text-strong) !important;
+  font-variant-numeric: tabular-nums !important;
 }
-html.mat-winter table#buttonBar td#buttons > div:nth-child(1),
-html.mat-winter table#buttonBar td#buttons > div:nth-child(2) {
+html.mat-winter table#buttonBar td:not(#buttons)[data-mat-w-warn="1"],
+html.mat-winter table#buttonBar td:not(#buttons)[data-mat-w-warn="1"] *,
+html.mat-winter table#buttonBar td:not(#buttons) [data-mat-w-warn="1"],
+html.mat-winter table#buttonBar td:not(#buttons) [data-mat-w-warn="1"] *,
+html.mat-winter #timer[data-mat-w-warn="1"],
+html.mat-winter #timer[data-mat-w-warn="1"] *,
+html.mat-winter [id*="timer" i][data-mat-w-warn="1"],
+html.mat-winter [id*="timer" i][data-mat-w-warn="1"] *,
+html.mat-winter [class*="timer" i][data-mat-w-warn="1"],
+html.mat-winter [class*="timer" i][data-mat-w-warn="1"] * {
+  color: var(--mw-rose) !important;
+  font-weight: 700 !important;
+}
+html.mat-winter table#buttonBar td#buttons > div {
+  white-space: nowrap !important;
+}
+html.mat-winter table#buttonBar td#buttons > div:nth-child(1):not([data-mat-w="quiz-submit"]),
+html.mat-winter table#buttonBar td#buttons > div:nth-child(2):not([data-mat-w="quiz-submit"]) {
   background: var(--mw-surface-elevated) !important;
   color: var(--mw-text-strong) !important;
   border: 1px solid var(--mw-border-hover) !important;
@@ -2447,24 +2844,24 @@ html.mat-winter table#buttonBar td#buttons > div:nth-child(2) {
   font-weight: 500 !important;
   transition: transform 240ms var(--mw-spring-hover), background-color 0.15s ease, border-color 0.15s ease !important;
 }
-html.mat-winter table#buttonBar td#buttons > div:nth-child(1):not(.c287):not([data-mat-w-dis="1"]):hover,
-html.mat-winter table#buttonBar td#buttons > div:nth-child(2):not(.c287):not([data-mat-w-dis="1"]):hover {
+html.mat-winter table#buttonBar td#buttons > div:nth-child(1):not([data-mat-w="quiz-submit"]):not(.disabled):not([data-mat-w-dis="1"]):hover,
+html.mat-winter table#buttonBar td#buttons > div:nth-child(2):not([data-mat-w="quiz-submit"]):not(.disabled):not([data-mat-w-dis="1"]):hover {
   border-color: var(--mw-text-strong) !important;
   transform: translateY(-1px);
 }
-html.mat-winter table#buttonBar td#buttons > div:nth-child(1).c287,
-html.mat-winter table#buttonBar td#buttons > div:nth-child(2).c287,
-html.mat-winter table#buttonBar td#buttons > div:nth-child(1)[data-mat-w-dis="1"],
-html.mat-winter table#buttonBar td#buttons > div:nth-child(2)[data-mat-w-dis="1"] {
-  background: var(--mw-surface-recessed) !important;
+html.mat-winter table#buttonBar td#buttons > div:nth-child(1):not([data-mat-w="quiz-submit"]).disabled,
+html.mat-winter table#buttonBar td#buttons > div:nth-child(2):not([data-mat-w="quiz-submit"]).disabled,
+html.mat-winter table#buttonBar td#buttons > div:nth-child(1):not([data-mat-w="quiz-submit"])[data-mat-w-dis="1"],
+html.mat-winter table#buttonBar td#buttons > div:nth-child(2):not([data-mat-w="quiz-submit"])[data-mat-w-dis="1"] {
+  background: var(--mw-surface-inset) !important;
   color: var(--mw-text-secondary) !important;
-  border-color: var(--mw-border-soft) !important;
-  opacity: 0.52 !important;
-  cursor: default !important;
+  border-color: var(--mw-border) !important;
+  opacity: 0.72 !important;
   transform: none !important;
 }
-html.mat-winter table#buttonBar td#buttons > div:nth-child(3).enabledButton,
-html.mat-winter div.enabledButton {
+html.mat-winter table#buttonBar td#buttons > div[data-mat-w="quiz-submit"]:not([data-mat-w-dis="1"]):not(.disabled):not(.c110):not(.c281):not(.processing):not([aria-disabled="true"]),
+html.mat-winter table#buttonBar td#buttons > div:nth-child(3):not([data-mat-w-dis="1"]):not(.disabled):not(.c110):not(.c281):not(.processing):not([aria-disabled="true"]),
+html.mat-winter div.enabledButton:not([data-mat-w-dis="1"]):not(.disabled) {
   background: var(--mw-cta-bg) !important;
   color: var(--mw-cta-ink) !important;
   border: 1px solid var(--mw-border-hover) !important;
@@ -2473,21 +2870,43 @@ html.mat-winter div.enabledButton {
   box-shadow: var(--mw-cta-shadow) !important;
   transition: transform 260ms var(--mw-spring-hover), opacity 0.16s ease !important;
 }
-html.mat-winter table#buttonBar td#buttons > div:nth-child(3).enabledButton:hover,
-html.mat-winter div.enabledButton:hover {
+html.mat-winter table#buttonBar td#buttons > div[data-mat-w="quiz-submit"]:not([data-mat-w-dis="1"]):not(.disabled):not(.c110):not(.c281):not(.processing):not([aria-disabled="true"]):hover,
+html.mat-winter table#buttonBar td#buttons > div:nth-child(3):not([data-mat-w-dis="1"]):not(.disabled):not(.c110):not(.c281):not(.processing):not([aria-disabled="true"]):hover,
+html.mat-winter div.enabledButton:not([data-mat-w-dis="1"]):not(.disabled):hover {
   opacity: 0.90 !important;
   transform: translateY(-1px) scale(1.025);
 }
-html.mat-winter table#buttonBar td#buttons > div:nth-child(3):not(.enabledButton),
-html.mat-winter div.c281 {
-  background: var(--mw-surface-recessed) !important;
+html.mat-winter table#buttonBar td#buttons > div[data-mat-w="quiz-submit"]:is(.disabled, .c110, .c281, .processing, [data-mat-w-dis="1"], [aria-disabled="true"]),
+html.mat-winter table#buttonBar td#buttons > div:nth-child(3):is(.disabled, .c110, .c281, .processing, [data-mat-w-dis="1"], [aria-disabled="true"]),
+html.mat-winter div.c281:not(#mat-w-probe *) {
+  background: var(--mw-surface-inset) !important;
   color: var(--mw-text-secondary) !important;
   border: 1px solid var(--mw-border) !important;
   border-radius: 9999px !important;
   box-shadow: none !important;
   opacity: 0.72 !important;
-  cursor: default !important;
   transform: none !important;
+}
+
+@media (max-width: 900px) {
+  html.mat-winter div.question {
+    padding: 18px 16px 18px !important;
+    min-width: 0 !important;
+  }
+  html.mat-winter table#buttonBar tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+  html.mat-winter table#buttonBar td#buttons {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    flex: 1 1 auto;
+  }
 }
 
 /* ==========================================================================
@@ -2495,6 +2914,9 @@ html.mat-winter div.c281 {
    Убирает все backdrop-filter, mask-composite, fixed ::before, лишние тени и hover-переходы.
    Десктопный Chrome не затронут.
    ========================================================================== */
+html.mat-android.mat-keypad-open body {
+  padding-bottom: max(220px, 38vh) !important;
+}
 html.mat-android.mat-winter {
   --mw-nav-bg: #000000;
   --mw-shadow-card: none;
@@ -2516,54 +2938,19 @@ html.mat-android.mat-winter body {
   transition: none !important;
 }
 
-/* 0 backdrop-filter на всех fixed-шапках, карточках, меню, диалогах и виджетах */
-html.mat-android.mat-winter body > div:first-of-type:not(#wrap):not([data-mat-draw]):not([data-mat-cheat]):not([data-mat-calc]):not([data-mat-gem]):not(#mat-badge):not(#mat-winter-scene):not(#mat-winter-bg):not(#mat-winter-fg),
+/* 0 backdrop-filter на fixed-шапках Android (виджеты задают это в своих CSS, без селектора has) */
+html.mat-android.mat-winter :where(body > div:first-of-type:empty:not(#wrap):not(#i903):not(#i896):not([data-mat-w="quiz-wrap"]):not([data-mat-toast]):not([data-mat-draw]):not([data-mat-cheat]):not([data-mat-calc]):not([data-mat-gem]):not(#mat-badge):not(#mat-w-probe):not(#mat-winter-scene):not(#mat-winter-bg):not(#mat-winter-fg)),
 html.mat-android.mat-winter [data-mat-w="topbar-bg"],
 html.mat-android.mat-winter #wrap > div#header,
-html.mat-android.mat-winter div#header:has(#progressBar),
-html.mat-android.mat-winter #coursesMenu,
-html.mat-android.mat-winter #userMenu,
-html.mat-android.mat-winter #adminMenu,
-html.mat-android.mat-winter #contentMenu,
-html.mat-android.mat-winter #i473,
-html.mat-android.mat-winter div.menu,
-html.mat-android.mat-winter div.selectListOptions,
-html.mat-android.mat-winter div.sidebarFrame,
-html.mat-android.mat-winter #leaderboardFrame > div:last-child:not(#leaderboardTableFrame):not(#leaderboardHeader),
-html.mat-android.mat-winter [id^="task-"]:not(.taskCompleted),
-html.mat-android.mat-winter div.taskCompleted,
-html.mat-android.mat-winter div.step,
-html.mat-android.mat-winter div.question,
-html.mat-android.mat-winter div.questionWidget,
-html.mat-android.mat-winter div.unit,
-html.mat-android.mat-winter div#confirmationDialog,
-html.mat-android.mat-winter div#processingDialog,
-html.mat-android.mat-winter div#flagContentDialog,
-html.mat-android.mat-winter div#messageBox,
-html.mat-android.mat-winter div#supportDialog,
-html.mat-android.mat-winter div#xpGoalsDialog,
-html.mat-android.mat-winter div#courseDialog,
-html.mat-android.mat-winter div#i884,
-html.mat-android.mat-winter [data-mat-w="tooltip"],
-html.mat-android.mat-winter div.c396,
-html.mat-android.mat-winter .tooltip,
-html.mat-android.mat-winter [role="tooltip"],
-html.mat-android.mat-winter div#i672,
-html.mat-android.mat-winter [data-mat-w="card"],
-html.mat-android.mat-winter #mat-badge,
-html.mat-android #mat-draw-bar,
-html.mat-android #mat-calc-toggle,
-html.mat-android #mat-calc-panel,
-html.mat-android #mat-xp-pill,
-html.mat-android #mat-xp-pop {
+html.mat-android.mat-winter div#header[data-mat-w="lesson-header"] {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 
-html.mat-android.mat-winter body > div:first-of-type:not(#wrap):not([data-mat-draw]):not([data-mat-cheat]):not([data-mat-calc]):not([data-mat-gem]):not(#mat-badge):not(#mat-winter-scene):not(#mat-winter-bg):not(#mat-winter-fg),
+html.mat-android.mat-winter :where(body > div:first-of-type:empty:not(#wrap):not(#i903):not(#i896):not([data-mat-w="quiz-wrap"]):not([data-mat-toast]):not([data-mat-draw]):not([data-mat-cheat]):not([data-mat-calc]):not([data-mat-gem]):not(#mat-badge):not(#mat-w-probe):not(#mat-winter-scene):not(#mat-winter-bg):not(#mat-winter-fg)),
 html.mat-android.mat-winter [data-mat-w="topbar-bg"],
 html.mat-android.mat-winter #wrap > div#header,
-html.mat-android.mat-winter div#header:has(#progressBar),
+html.mat-android.mat-winter div#header[data-mat-w="lesson-header"],
 html.mat-android.mat-winter #progressBarPreviousButton,
 html.mat-android.mat-winter #progressBarNextButton,
 html.mat-android.mat-winter #exitButton,
@@ -2572,7 +2959,8 @@ html.mat-android.mat-winter #courseProgress > div {
   box-shadow: none !important;
 }
 
-html.mat-android.mat-winter div.taskCompleted {
+html.mat-android.mat-winter div.taskCompleted,
+html.mat-android.mat-winter [id^="task-"][data-mat-w="task-done"] {
   box-shadow: none !important;
   border-left: 3px solid var(--mw-emerald-soft) !important;
 }
@@ -2597,13 +2985,17 @@ html.mat-android.mat-winter div.unit::after {
   display: none !important;
   content: none !important;
 }
-html.mat-android.mat-winter [id^="task-"]:not(.taskCompleted):hover,
+html.mat-android.mat-winter [id^="task-"]:not(.taskCompleted):not([data-mat-w="task-done"]):hover,
 html.mat-android.mat-winter div.taskCompleted:hover,
+html.mat-android.mat-winter [id^="task-"][data-mat-w="task-done"]:hover,
 html.mat-android.mat-winter div.unit:hover {
   transform: none !important;
   box-shadow: none !important;
 }
 
+html.mat-android.mat-winter #mat-calc-toggle {
+  transition: none !important;
+}
 html.mat-android.mat-winter #mat-calc-toggle:not(.active),
 html.mat-android.mat-winter #mat-xp-pill {
   border-color: var(--mw-border-hover) !important;
@@ -2619,6 +3011,45 @@ html.mat-android.mat-winter[data-mat-winter="light"] #mat-xp-pill {
 html.mat-android.mat-winter[data-mat-winter="light"] #mat-calc-toggle,
 html.mat-android.mat-winter[data-mat-winter="light"] #mat-xp-pill {
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.11) !important;
+}
+
+/* Android GPU: убираем mix-blend-mode на логотипе, графиках и MathEditor, чтобы избегать readback-пасса на мобильном GPU,
+   и подгоняем фильтры под точный фон карточек (#111111 / #ffffff) и шапки (#000000 / #fcfcfc) без серых/чёрных рамок */
+html.mat-android.mat-winter img.logo,
+html.mat-android.mat-winter img[src*="/graphics/"],
+html.mat-android.mat-winter img[src*="/img/"],
+html.mat-android.mat-winter img.questionGraphic,
+html.mat-android.mat-winter .graphic img,
+html.mat-android.mat-winter .questionGraphicFrame img,
+html.mat-android.mat-winter .exampleGraphic img,
+html.mat-android.mat-winter div[class^="matheditor-wrapper-"] .c622 img {
+  mix-blend-mode: normal !important;
+}
+html.mat-android.mat-winter[data-mat-winter="dark"] img[src*="/graphics/"],
+html.mat-android.mat-winter[data-mat-winter="dark"] img.questionGraphic,
+html.mat-android.mat-winter[data-mat-winter="dark"] .graphic img,
+html.mat-android.mat-winter[data-mat-winter="dark"] .questionGraphicFrame img,
+html.mat-android.mat-winter[data-mat-winter="dark"] .exampleGraphic img {
+  filter: invert(0.933) hue-rotate(180deg) !important;
+}
+html.mat-android.mat-winter[data-mat-winter="light"] img[src*="/graphics/"],
+html.mat-android.mat-winter[data-mat-winter="light"] img.questionGraphic,
+html.mat-android.mat-winter[data-mat-winter="light"] .graphic img,
+html.mat-android.mat-winter[data-mat-winter="light"] .questionGraphicFrame img,
+html.mat-android.mat-winter[data-mat-winter="light"] .exampleGraphic img {
+  filter: contrast(1.03) !important;
+}
+html.mat-android.mat-winter[data-mat-winter="dark"] img.logo {
+  filter: grayscale(1) invert(1) contrast(1.25) brightness(1.15) !important;
+}
+html.mat-android.mat-winter[data-mat-winter="light"] img.logo {
+  filter: grayscale(1) contrast(1.15) brightness(1) !important;
+}
+html.mat-android.mat-winter[data-mat-winter="dark"] div[class^="matheditor-wrapper-"] .c622 img {
+  filter: grayscale(1) invert(0.905) brightness(1.05) !important;
+}
+html.mat-android.mat-winter[data-mat-winter="light"] div[class^="matheditor-wrapper-"] .c622 img {
+  filter: grayscale(1) contrast(1.10) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

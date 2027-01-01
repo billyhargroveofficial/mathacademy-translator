@@ -5,16 +5,18 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
+    android:padding="1dp"
     android:clipToOutline="true">
 
     <!-- Header -->
     <LinearLayout
+        android:id="@+id/settingsHeader"
         android:layout_width="match_parent"
-        android:layout_height="50dp"
+        android:layout_height="52dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="18dp"
-        android:paddingEnd="10dp">
+        android:paddingEnd="8dp">
 
         <TextView
             android:id="@+id/tvSettingsTitle"
@@ -27,8 +29,8 @@
 
         <ImageButton
             android:id="@+id/btnSettingsClose"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:background="@drawable/bg_chrome_icon_btn"
             android:contentDescription="Закрыть"
             android:padding="0dp"
@@ -91,6 +93,24 @@
                     android:textSize="13.5sp" />
 
                 <View
+                    android:id="@+id/toggleDivDark"
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp" />
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/cbDarkTheme"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="44dp"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="8dp"
+                    android:thumb="@drawable/bg_switch_thumb"
+                    app:track="@drawable/bg_switch_track"
+                    app:switchPadding="12dp"
+                    android:text="Тёмная тема"
+                    android:textSize="13.5sp" />
+
+                <View
                     android:id="@+id/toggleDiv1"
                     android:layout_width="match_parent"
                     android:layout_height="1dp" />
@@ -105,7 +125,7 @@
                     android:thumb="@drawable/bg_switch_thumb"
                     app:track="@drawable/bg_switch_track"
                     app:switchPadding="12dp"
-                    android:text="Монохромная тема (T3 OLED)"
+                    android:text="Монохромная тема (T3)"
                     android:textSize="13.5sp" />
 
                 <View
@@ -125,6 +145,15 @@
                     app:switchPadding="12dp"
                     android:text="Ультра-низкая задержка стилуса"
                     android:textSize="13.5sp" />
+
+                <TextView
+                    android:id="@+id/tvFrontBufferNote"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingBottom="8dp"
+                    android:text="Экспериментально на Android 12 / HarmonyOS (может расходовать память при смене размера)"
+                    android:textSize="11.5sp"
+                    android:visibility="gone" />
 
                 <View
                     android:id="@+id/toggleDiv3"
@@ -182,19 +211,43 @@
                 android:orientation="vertical"
                 android:padding="14dp">
 
-                <TextView
-                    android:id="@+id/tvPageScaleLabel"
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:fontFamily="sans-serif-medium"
-                    android:fontFeatureSettings="tnum"
-                    android:text="Масштаб интерфейса: 95%"
-                    android:textSize="13sp" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tvPageScaleLabel"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="sans-serif-medium"
+                        android:fontFeatureSettings="tnum"
+                        android:text="Масштаб интерфейса: 95%"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/btnResetPageScale"
+                        android:layout_width="wrap_content"
+                        android:layout_height="32dp"
+                        android:background="@drawable/bg_chrome_icon_btn"
+                        android:clickable="true"
+                        android:contentDescription="Сбросить масштаб интерфейса на 95%"
+                        android:focusable="true"
+                        android:fontFamily="sans-serif-medium"
+                        android:fontFeatureSettings="tnum"
+                        android:gravity="center"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="95%"
+                        android:textSize="12sp" />
+                </LinearLayout>
 
                 <SeekBar
                     android:id="@+id/sbPageScale"
                     android:layout_width="match_parent"
-                    android:layout_height="30dp"
+                    android:layout_height="40dp"
                     android:layout_marginTop="2dp"
                     android:max="17"
                     android:maxHeight="16dp"
@@ -204,22 +257,47 @@
                     android:progress="8"
                     android:progressDrawable="@drawable/bg_seekbar_track"
                     android:splitTrack="false"
-                    android:thumb="@drawable/bg_seekbar_thumb" />
+                    android:thumb="@drawable/bg_seekbar_thumb"
+                    android:thumbOffset="8dp" />
 
-                <TextView
-                    android:id="@+id/tvZoomLabel"
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:fontFamily="sans-serif-medium"
-                    android:fontFeatureSettings="tnum"
-                    android:text="Масштаб текста: 100%"
-                    android:textSize="13sp" />
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tvZoomLabel"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="sans-serif-medium"
+                        android:fontFeatureSettings="tnum"
+                        android:text="Масштаб текста: 100%"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/btnResetZoom"
+                        android:layout_width="wrap_content"
+                        android:layout_height="32dp"
+                        android:background="@drawable/bg_chrome_icon_btn"
+                        android:clickable="true"
+                        android:contentDescription="Сбросить масштаб текста на 100%"
+                        android:focusable="true"
+                        android:fontFamily="sans-serif-medium"
+                        android:fontFeatureSettings="tnum"
+                        android:gravity="center"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="100%"
+                        android:textSize="12sp" />
+                </LinearLayout>
 
                 <SeekBar
                     android:id="@+id/sbZoom"
                     android:layout_width="match_parent"
-                    android:layout_height="30dp"
+                    android:layout_height="40dp"
                     android:layout_marginTop="2dp"
                     android:max="18"
                     android:maxHeight="16dp"
@@ -229,7 +307,8 @@
                     android:progress="6"
                     android:progressDrawable="@drawable/bg_seekbar_track"
                     android:splitTrack="false"
-                    android:thumb="@drawable/bg_seekbar_thumb" />
+                    android:thumb="@drawable/bg_seekbar_thumb"
+                    android:thumbOffset="8dp" />
             </LinearLayout>
 
             <TextView
@@ -256,24 +335,51 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:fontFamily="sans-serif-medium"
-                    android:text="API Key"
+                    android:text="Ключ API"
                     android:textSize="12sp" />
 
-                <EditText
-                    android:id="@+id/etDeepseekKey"
+                <FrameLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:minHeight="38dp"
-                    android:gravity="center_vertical"
-                    android:layout_marginTop="5dp"
-                    android:hint="Встроенный ключ (оставьте пустым)"
-                    android:inputType="textPassword"
-                    android:paddingStart="10dp"
-                    android:paddingTop="8dp"
-                    android:paddingEnd="10dp"
-                    android:paddingBottom="8dp"
-                    android:singleLine="true"
-                    android:textSize="13sp" />
+                    android:layout_marginTop="5dp">
+
+                    <EditText
+                        android:id="@+id/etDeepseekKey"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:hint="Введите ключ Gemini API"
+                        android:imeOptions="actionNext|flagNoExtractUi|flagNoPersonalizedLearning"
+                        android:importantForAutofill="no"
+                        android:inputType="textPassword|textNoSuggestions"
+                        android:maxLines="1"
+                        android:minHeight="44dp"
+                        android:paddingStart="10dp"
+                        android:paddingTop="8dp"
+                        android:paddingEnd="44dp"
+                        android:paddingBottom="8dp"
+                        android:textSize="13sp" />
+
+                    <ImageButton
+                        android:id="@+id/btnToggleKeyVisibility"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_gravity="end|center_vertical"
+                        android:layout_marginEnd="2dp"
+                        android:background="@drawable/bg_chrome_icon_btn"
+                        android:contentDescription="Показать или скрыть ключ"
+                        android:padding="0dp"
+                        android:scaleType="center"
+                        android:src="@drawable/ic_eye" />
+                </FrameLayout>
+
+                <TextView
+                    android:id="@+id/tvKeyError"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textSize="11.5sp"
+                    android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/lblDsModel"
@@ -288,19 +394,29 @@
                     android:id="@+id/etDeepseekModel"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:minHeight="38dp"
-                    android:gravity="center_vertical"
                     android:layout_marginTop="5dp"
+                    android:gravity="center_vertical"
                     android:hint="gemini-4-helium"
-                    android:inputType="textNoSuggestions"
+                    android:imeOptions="actionDone|flagNoExtractUi"
+                    android:inputType="textVisiblePassword|textNoSuggestions"
+                    android:maxLines="1"
+                    android:minHeight="44dp"
                     android:paddingStart="10dp"
                     android:paddingTop="8dp"
                     android:paddingEnd="10dp"
                     android:paddingBottom="8dp"
-                    android:singleLine="true"
                     android:textSize="13sp" />
 
+                <TextView
+                    android:id="@+id/tvModelError"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textSize="11.5sp"
+                    android:visibility="gone" />
+
                 <LinearLayout
+                    android:id="@+id/cacheRow"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
@@ -319,13 +435,13 @@
                     <TextView
                         android:id="@+id/btnClearCache"
                         android:layout_width="wrap_content"
-                        android:layout_height="32dp"
+                        android:layout_height="40dp"
                         android:clickable="true"
                         android:focusable="true"
                         android:fontFamily="sans-serif-medium"
                         android:gravity="center"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp"
                         android:text="Очистить кэш"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -339,17 +455,29 @@
         android:layout_height="1dp" />
 
     <LinearLayout
+        android:id="@+id/settingsFooter"
         android:layout_width="match_parent"
-        android:layout_height="52dp"
-        android:gravity="center_vertical|end"
+        android:layout_height="58dp"
+        android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="16dp"
         android:paddingEnd="16dp">
 
         <TextView
+            android:id="@+id/tvAppVersion"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFeatureSettings="tnum"
+            android:maxLines="1"
+            android:paddingEnd="8dp"
+            android:textSize="11.5sp" />
+
+        <TextView
             android:id="@+id/btnSettingsCancel"
             android:layout_width="wrap_content"
-            android:layout_height="34dp"
+            android:layout_height="42dp"
             android:layout_marginEnd="8dp"
             android:clickable="true"
             android:focusable="true"
@@ -363,7 +491,7 @@
         <TextView
             android:id="@+id/btnSettingsSave"
             android:layout_width="wrap_content"
-            android:layout_height="34dp"
+            android:layout_height="42dp"
             android:clickable="true"
             android:focusable="true"
             android:fontFamily="sans-serif-medium"

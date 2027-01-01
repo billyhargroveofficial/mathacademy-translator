@@ -4,6 +4,7 @@ plugins {
 }
 
 import groovy.json.JsonSlurper
+import java.security.MessageDigest
 
 def signingPropsFile = file("${System.getProperty('user.home')}/.android/mathacademy-translator-signing.properties")
 def signingProps = new Properties()
@@ -44,11 +45,11 @@ android {
         applicationId 'ru.billyhargrove.matranslator'
         minSdk 26
         targetSdk 35
-        versionCode 16
-        versionName '2.1.0'
+        versionCode 21
+        versionName '2.3.0'
         resourceConfigurations += ['ru', 'en']
         ndk {
-            abiFilters 'arm64-v8a', 'armeabi-v7a'
+            abiFilters 'arm64-v8a'
         }
     }
 
@@ -75,7 +76,7 @@ android {
             if (hasCompleteSigning) {
                 signingConfig signingConfigs.release
             }
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
 
@@ -102,15 +103,34 @@ android {
     lint {
         abortOnError true
         checkReleaseBuilds true
+        disable 'NotificationPermission'
+    }
+
+    androidResources {
+        noCompress += ['woff', 'woff2', 'ja']
     }
 
     packaging {
+        jniLibs {
+            // Compressed arm64-v8a .so keeps release APK ~83 MB (vs 172 MB) for fast LTE/Telegram delivery
+            // and guarantees HarmonyOS 4.2 bionic dlopen compatibility from extracted native lib dir.
+            useLegacyPackaging = true
+        }
         resources {
             excludes += [
                 'META-INF/*.kotlin_module',
-                'META-INF/LICENSE*',
+                'META-INF/**/LICENSE*',
+                'META-INF/AL2.0',
+                'META-INF/LGPL2.1',
                 'META-INF/DEPENDENCIES',
                 'META-INF/*.version',
+                'META-INF/versions/**',
+                'META-INF/version-control-info.textproto',
+                'kotlin/*.kotlin_builtins',
+                'kotlin/**/*.kotlin_builtins',
+                'okhttp3/internal/publicsuffix/NOTICE',
+                'okhttp3/internal/publicsuffix/publicsuffixes.gz',
+                'play-services-*.properties',
                 'DebugProbesKt.bin',
                 'kotlin-tooling-metadata.json'
             ]
@@ -119,20 +139,32 @@ android {
 }
 
 def syncMatAssets = tasks.register('syncMatAssets', Sync) {
+    def verParts = android.defaultConfig.versionName.split('\\.')
+    def v0 = Integer.parseInt(verParts[0].trim())
+    def v1 = verParts.length > 1 ? Integer.parseInt(verParts[1].trim()) : 0
+    def baseExtVer = "${v0}.${v1}.${android.defaultConfig.versionCode}"
     inputs.file(chromeManifestFile)
     inputs.property('includeLocalConfig', includeLocalConfig)
+    inputs.property('baseExtVersion', baseExtVer)
     into(generatedAssetsDir)
     includeEmptyDirs = false
 
-    from('src/main/assets') {
-        exclude 'mat/**'
+    // Built-in GeckoView WebExtension sources (manifest.json, bg-gecko.js, mq-page.js, bridge-gecko.js, gemini-gecko.js, empty.js)
+    from('src/main/assets/mat-ext') {
+        into 'mat-ext'
     }
 
+    // Offline MathJax v3.2.2 & MathAcademy vendor assets directly inside mat-ext/vendor/ (no root duplication)
+    from('src/main/assets/vendor') {
+        into 'mat-ext/vendor'
+    }
+
+    // Shared extension JS/CSS + KaTeX fonts directly into mat-ext/
     from(extensionRoot) {
         include sharedExtensionFiles
         include 'katex/fonts/*.woff2', 'katex.LICENSE'
         exclude 'android/**', 'dist/**', 'safari/**', 'safari-ios/**', '.git/**'
-        into 'mat'
+        into 'mat-ext'
     }
 
     def localCfg = new File(extensionRoot, 'config.local.js')
@@ -141,7 +173,7 @@ def syncMatAssets = tasks.register('syncMatAssets', Sync) {
             : new File(extensionRoot, 'config.local.example.js')
     from(cfgSource) {
         rename { 'config.local.js' }
-        into 'mat'
+        into 'mat-ext'
     }
 
     doFirst {
@@ -153,24 +185,77 @@ def syncMatAssets = tasks.register('syncMatAssets', Sync) {
     }
 
     doLast {
-        def required = [
-            'bridge.js',
-            'vendor/mathjax/tex-mml-chtml.js',
-            'vendor/ma/Symbola.woff2',
-            'vendor/ma/jquery.1.11.0.min.js',
-            'vendor/ma/mathquill.v2.1.min.js',
-            'vendor/ma/prism.js',
-            'mat/dark.css', 'mat/winter.css', 'mat/content.css', 'mat/dark.js',
-            'mat/cheat.css', 'mat/calc.css', 'mat/draw.css',
-            'mat/katex/katex.min.css', 'mat/katex.min.js', 'mat/arxiv-cats.js',
-            'mat/colors.js', 'mat/winter.js', 'mat/content.js',
-            'mat/cheat.js', 'mat/calc.js', 'mat/draw.js'
-        ]
         def outDir = generatedAssetsDir.get().asFile
+        def matExtDir = new File(outDir, 'mat-ext')
+        def manifestOut = new File(matExtDir, 'manifest.json')
+        if (manifestOut.isFile()) {
+            def md = MessageDigest.getInstance('SHA-256')
+            def matExtRootPath = matExtDir.toPath()
+            def syncedFiles = fileTree(dir: matExtDir).files.sort { a, b ->
+                matExtRootPath.relativize(a.toPath()).toString().replace('\\', '/') <=>
+                    matExtRootPath.relativize(b.toPath()).toString().replace('\\', '/')
+            }
+            syncedFiles.each { f ->
+                def rel = matExtRootPath.relativize(f.toPath()).toString().replace('\\', '/')
+                md.update(rel.getBytes('UTF-8'))
+                md.update((byte) 0)
+                if (rel == 'manifest.json') {
+                    // Normalize the version field itself before hashing so any manifest/JS/CSS edit
+                    // produces a deterministic, idempotent 4-part stamp.
+                    def normalizedManifest = f.getText('UTF-8')
+                            .replaceFirst(/"version"\s*:\s*"[^"]+"/, '"version": ""')
+                    md.update(normalizedManifest.getBytes('UTF-8'))
+                } else {
+                    md.update(f.bytes)
+                }
+                md.update((byte) 0)
+            }
+            def digest = md.digest()
+            int hashInt = ((digest[0] & 0xFF) << 24) | ((digest[1] & 0xFF) << 16) |
+                    ((digest[2] & 0xFF) << 8) | (digest[3] & 0xFF)
+            int stamp = 1000 + ((hashInt & 0x7FFFFFFF) % 9000)
+            def extVer = "${baseExtVer}.${stamp}"
+            def raw = manifestOut.getText('UTF-8')
+            def updated = raw.replaceFirst(/"version"\s*:\s*"[^"]+"/, "\"version\": \"${extVer}\"")
+            if (updated != raw) {
+                manifestOut.setText(updated, 'UTF-8')
+            }
+        }
+        def required = [
+            'mat-ext/manifest.json',
+            'mat-ext/empty.js',
+            'mat-ext/bg-gecko.js',
+            'mat-ext/mq-page.js',
+            'mat-ext/bridge-gecko.js',
+            'mat-ext/gemini-gecko.js',
+            'mat-ext/config.local.js',
+            'mat-ext/vendor/mathjax/tex-mml-chtml.js',
+            'mat-ext/vendor/mathjax/input/tex/extensions/bbox.js',
+            'mat-ext/vendor/mathjax/input/tex/extensions/cancel.js',
+            'mat-ext/vendor/mathjax/input/tex/extensions/color.js',
+            'mat-ext/vendor/ma/Symbola.woff2',
+            'mat-ext/vendor/ma/jquery.1.11.0.min.js',
+            'mat-ext/vendor/ma/mathquill.v2.1.min.js',
+            'mat-ext/vendor/ma/prism.js',
+            'mat-ext/dark.css', 'mat-ext/winter.css', 'mat-ext/content.css', 'mat-ext/dark.js',
+            'mat-ext/cheat.css', 'mat-ext/calc.css', 'mat-ext/draw.css',
+            'mat-ext/katex/katex.min.css', 'mat-ext/katex.min.js',
+            'mat-ext/katex/fonts/KaTeX_Main-Regular.woff2',
+            'mat-ext/arxiv-cats.js', 'mat-ext/colors.js', 'mat-ext/winter.js',
+            'mat-ext/content.js', 'mat-ext/cheat.js', 'mat-ext/calc.js', 'mat-ext/draw.js'
+        ]
         required.each { rel ->
             if (!new File(outDir, rel).isFile()) {
-                throw new GradleException("MatAssetStore required asset missing after sync: ${rel}")
+                throw new GradleException("mat-ext required asset missing after sync: ${rel}")
             }
+        }
+        def mjxFontCount = fileTree(dir: new File(outDir, 'mat-ext/vendor/mathjax/output/chtml/fonts/woff-v2'), include: '*.woff').files.size()
+        if (mjxFontCount < 23) {
+            throw new GradleException("Expected >= 23 bundled MathJax woff fonts, found ${mjxFontCount}")
+        }
+        def katexFontCount = fileTree(dir: new File(outDir, 'mat-ext/katex/fonts'), include: '*.woff2').files.size()
+        if (katexFontCount < 20) {
+            throw new GradleException("Expected >= 20 bundled KaTeX woff2 fonts, found ${katexFontCount}")
         }
     }
 }
@@ -181,10 +266,10 @@ tasks.named('preBuild').configure {
 
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.7.0'
-    implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.core:core:1.16.0'
     implementation 'androidx.activity:activity:1.9.3'
-    implementation 'androidx.webkit:webkit:1.18.0'
     implementation 'androidx.graphics:graphics-core:1.0.4'
     implementation 'androidx.input:input-motionprediction:1.0.1'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'org.mozilla.geckoview:geckoview-arm64-v8a:141.0.20250806102122'
 }

@@ -9,5 +9,9 @@ android/.kotlin/
 android/build/
 android/app/build/
 android/local.properties
-android/app/src/main/assets/mat/
+*.apk
+*.aab
+*.jks
+*.keystore
+._*
 

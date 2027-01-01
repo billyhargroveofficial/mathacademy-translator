@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Runtime theme background & nav-bar contrast are synced in MainActivity.applyChromeTheme() -->
     <style name="Theme.MathAcademy" parent="Theme.AppCompat.DayNight.NoActionBar">
-        <item name="android:statusBarColor">#000000</item>
-        <item name="android:navigationBarColor">#000000</item>
-        <item name="android:windowBackground">#000000</item>
+        <item name="android:statusBarColor">@color/mat_window_bg</item>
+        <item name="android:navigationBarColor">@color/mat_window_bg</item>
+        <item name="android:windowBackground">@color/mat_window_bg</item>
+        <item name="android:enforceNavigationBarContrast" tools:targetApi="29">false</item>
         <item name="colorPrimary">#38BDF8</item>
         <item name="colorAccent">#38BDF8</item>
         <item name="colorControlActivated">#38BDF8</item>
@@ -11,12 +13,14 @@
     </style>
 
     <style name="Theme.MathAcademy.Dialog.Alert.Dark" parent="Theme.AppCompat.Dialog.Alert">
+        <item name="android:colorBackground">#0E0E10</item>
         <item name="colorPrimary">#38BDF8</item>
         <item name="colorAccent">#38BDF8</item>
         <item name="colorControlActivated">#38BDF8</item>
     </style>
 
     <style name="Theme.MathAcademy.Dialog.Alert.Light" parent="Theme.AppCompat.Light.Dialog.Alert">
+        <item name="android:colorBackground">#FFFFFF</item>
         <item name="colorPrimary">#2563EB</item>
         <item name="colorAccent">#2563EB</item>
         <item name="colorControlActivated">#2563EB</item>

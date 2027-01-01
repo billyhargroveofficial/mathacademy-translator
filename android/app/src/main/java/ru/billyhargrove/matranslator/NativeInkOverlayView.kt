@@ -1,5 +1,6 @@
 package ru.billyhargrove.matranslator
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -8,6 +9,8 @@ import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
 import android.os.Build
+import android.os.Looper
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.Surface
 import android.view.SurfaceControl
@@ -19,9 +22,11 @@ import androidx.graphics.lowlatency.CanvasFrontBufferedRenderer
 import androidx.graphics.surface.SurfaceControlCompat
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Zero-allocation 144Hz/240Hz wet-stroke overlay sitting on top of WebView.
+ * Zero-allocation 144Hz/240Hz wet-stroke overlay sitting on top of MathGeckoView.
  *
  * Wave 2 Hardening:
  * - Primitive double-buffered WetBuffer swap under a tiny lock: 0 object allocations & 0 data races per move.
@@ -30,6 +35,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   allowing urgent pending-stroke clears (highlighter / rejected strokes) without wedging frontRenderQueued.
  * - Clean fallbackToSoftwareView() on any CanvasFrontBufferedRenderer failure path.
  */
+@SuppressLint("NewApi")
 class NativeInkOverlayView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null
@@ -38,7 +44,8 @@ class NativeInkOverlayView @JvmOverloads constructor(
     data class StrokeStyle(
         val isHighlighter: Boolean,
         val colorInt: Int,
-        val strokeWidthPx: Float
+        val strokeWidthPx: Float,
+        val isDark: Boolean = true
     )
 
     private class WetBuffer(initialCap: Int = 256) {
@@ -86,6 +93,14 @@ class NativeInkOverlayView @JvmOverloads constructor(
             this.predR = predR
             this.scaleK = scaleK
         }
+
+        fun trimIfLarge() {
+            if (count == 0 && xPx.size > 4096) {
+                xPx = FloatArray(256)
+                yPx = FloatArray(256)
+                rPx = FloatArray(256)
+            }
+        }
     }
 
     private data class BakedPendingStroke(
@@ -99,6 +114,7 @@ class NativeInkOverlayView @JvmOverloads constructor(
         holder.setFormat(PixelFormat.TRANSLUCENT)
         isClickable = false
         isFocusable = false
+        visibility = View.GONE
     }
 
     private val fallbackView: FallbackCanvasView = FallbackCanvasView(context).apply {
@@ -109,17 +125,55 @@ class NativeInkOverlayView @JvmOverloads constructor(
     @Volatile
     private var frontRenderer: CanvasFrontBufferedRenderer<Unit>? = null
     @Volatile
+    private var frontBufferRequested: Boolean = false
+    @Volatile
     private var useFrontBuffer: Boolean = false
     @Volatile
     private var surfaceReady: Boolean = false
+    @Volatile
+    private var surfaceDestroyedSinceInit: Boolean = false
+    @Volatile
+    private var pendingMultiClearDirty: Boolean = false
     private val frontRenderQueued = AtomicBoolean(false)
+    private val frontRenderQueuedAtMs = AtomicLong(0L)
+    @Volatile
+    private var consecutiveFrontStalls: Int = 0
+    @Volatile
+    private var lastFrontFallbackAtMs: Long = 0L
+    private val frontBufferFailures = AtomicInteger(0)
+    private val scratchResetGen = AtomicInteger(0)
+
+    private val reKickFrontRunnable = Runnable {
+        val fr = frontRenderer
+        if ((hasActiveWet || hasActiveEraser) && useFrontBuffer && surfaceReady &&
+            !surfaceDestroyedSinceInit && fr != null && fr.isValid()
+        ) {
+            if (frontRenderQueued.compareAndSet(false, true)) {
+                frontRenderQueuedAtMs.set(SystemClock.uptimeMillis())
+                try {
+                    fr.renderFrontBufferedLayer(Unit)
+                } catch (_: Throwable) {
+                    frontRenderQueued.set(false)
+                    frontRenderQueuedAtMs.set(0L)
+                    fallbackToSoftwareView()
+                }
+            }
+        }
+    }
 
     // Wet stroke stage (UI writes frontStage under wetLock; each CanvasFrontBufferedRenderer callback copies into its own private WetBuffer)
     private val wetLock = Any()
     private val frontStage = WetBuffer(256)
+    private var eraserActive = false
+    private var eraserX = 0f
+    private var eraserY = 0f
+    private var eraserRadiusPx = 0f
+    private var eraserDark = true
 
     @Volatile
     private var hasActiveWet = false
+    @Volatile
+    private var hasActiveEraser = false
 
     private val pendingStrokes = ConcurrentHashMap<Long, BakedPendingStroke>()
     private val pendingOrder = ArrayList<Long>()
@@ -132,6 +186,8 @@ class NativeInkOverlayView @JvmOverloads constructor(
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
+    private val uiEraserFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val uiEraserStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val uiScratchPath = Path()
     private val uiScratch = InkGeometry.Scratch(512)
 
@@ -143,21 +199,39 @@ class NativeInkOverlayView @JvmOverloads constructor(
 
         surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
-                surfaceReady = true
                 requestMaxSurfaceFrameRate(holder.surface)
-                if (useFrontBuffer && frontRenderer == null) {
-                    initFrontRenderer()
-                }
             }
 
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                surfaceReady = width > 0 && height > 0 && holder.surface?.isValid == true
                 frontRenderQueued.set(false)
+                frontRenderQueuedAtMs.set(0L)
+                consecutiveFrontStalls = 0
+                pendingMultiClearDirty = false
                 requestMaxSurfaceFrameRate(holder.surface)
+                if (surfaceReady && frontBufferRequested && !useFrontBuffer &&
+                    frontBufferFailures.get() < MAX_FRONT_BUFFER_RECOVERIES
+                ) {
+                    useFrontBuffer = true
+                }
+                if (surfaceReady && useFrontBuffer &&
+                    (frontRenderer == null || frontRenderer?.isValid() != true || surfaceDestroyedSinceInit)
+                ) {
+                    releaseFrontRenderer()
+                    surfaceDestroyedSinceInit = false
+                    initFrontRenderer()
+                }
+                updateModeVisibility()
             }
 
             override fun surfaceDestroyed(holder: SurfaceHolder) {
                 surfaceReady = false
+                surfaceDestroyedSinceInit = true
                 frontRenderQueued.set(false)
+                frontRenderQueuedAtMs.set(0L)
+                consecutiveFrontStalls = 0
+                pendingMultiClearDirty = false
+                removeCallbacks(reKickFrontRunnable)
                 // Не вызываем releaseFrontRenderer() здесь — CanvasFrontBufferedRenderer сам управляет
                 // своим mHolderCallback при surfaceDestroyed; двойной release() вызывает гонку на API 31.
                 updateModeVisibility()
@@ -214,11 +288,27 @@ class NativeInkOverlayView @JvmOverloads constructor(
 
     private fun fallbackToSoftwareView() {
         frontRenderQueued.set(false)
-        useFrontBuffer = false
-        releaseFrontRenderer()
-        post {
+        frontRenderQueuedAtMs.set(0L)
+        consecutiveFrontStalls = 0
+        pendingMultiClearDirty = false
+        lastFrontFallbackAtMs = SystemClock.uptimeMillis()
+        removeCallbacks(reKickFrontRunnable)
+        if (useFrontBuffer) {
+            useFrontBuffer = false
+            frontBufferFailures.incrementAndGet()
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            releaseFrontRenderer()
             updateModeVisibility()
             fallbackView.invalidate()
+        } else {
+            post {
+                if (!useFrontBuffer) {
+                    releaseFrontRenderer()
+                    updateModeVisibility()
+                    fallbackView.invalidate()
+                }
+            }
         }
     }
 
@@ -227,6 +317,17 @@ class NativeInkOverlayView @JvmOverloads constructor(
             useFrontBuffer = false
             updateModeVisibility()
             return
+        }
+        val surfaceValid = surfaceReady &&
+            surfaceView.holder.surface?.isValid == true &&
+            surfaceView.width > 0 &&
+            surfaceView.height > 0
+        if (!surfaceValid) {
+            updateModeVisibility()
+            return
+        }
+        if (frontRenderer != null) {
+            releaseFrontRenderer()
         }
         try {
             frontRenderer = CanvasFrontBufferedRenderer(
@@ -239,9 +340,24 @@ class NativeInkOverlayView @JvmOverloads constructor(
                         strokeCap = Paint.Cap.ROUND
                         strokeJoin = Paint.Join.ROUND
                     }
+                    private val cbEraserFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+                    private val cbEraserStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
                     private val cbActivePath = Path()
                     private val cbScratch = InkGeometry.Scratch(512)
                     private val cbRenderBuf = WetBuffer(256)
+                    private val cbPendingSnapshot = ArrayList<BakedPendingStroke>(8)
+                    private var lastCbResetGen = scratchResetGen.get()
+
+                    private fun syncCbScratchReset() {
+                        val g = scratchResetGen.get()
+                        if (g != lastCbResetGen) {
+                            lastCbResetGen = g
+                            cbScratch.hardReset()
+                            cbActivePath.reset()
+                            cbRenderBuf.count = 0
+                            cbRenderBuf.trimIfLarge()
+                        }
+                    }
 
                     override fun onDrawFrontBufferedLayer(
                         canvas: Canvas,
@@ -250,13 +366,20 @@ class NativeInkOverlayView @JvmOverloads constructor(
                         param: Unit
                     ) {
                         frontRenderQueued.set(false)
+                        frontRenderQueuedAtMs.set(0L)
+                        consecutiveFrontStalls = 0
                         if (bufferWidth <= 0 || bufferHeight <= 0) return
                         try {
+                            syncCbScratchReset()
                             canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-                            val hasData = synchronized(wetLock) {
-                                if (!hasActiveWet || frontStage.count <= 0) {
-                                    false
-                                } else {
+                            var hasData = false
+                            var showEraser = false
+                            var ex = 0f
+                            var ey = 0f
+                            var er = 0f
+                            var eDark = true
+                            synchronized(wetLock) {
+                                if (hasActiveWet && frontStage.count > 0) {
                                     cbRenderBuf.copyFrom(
                                         frontStage.strokeId,
                                         frontStage.style,
@@ -270,11 +393,21 @@ class NativeInkOverlayView @JvmOverloads constructor(
                                         frontStage.predR,
                                         frontStage.scaleK
                                     )
-                                    true
+                                    hasData = true
+                                }
+                                if (eraserActive) {
+                                    showEraser = true
+                                    ex = eraserX
+                                    ey = eraserY
+                                    er = eraserRadiusPx
+                                    eDark = eraserDark
                                 }
                             }
                             if (hasData) {
                                 drawWetBufferOnCanvas(canvas, cbRenderBuf, cbActivePath, cbScratch, cbPenPaint, cbHlPaint)
+                            }
+                            if (showEraser) {
+                                drawEraserRingOnCanvas(canvas, ex, ey, er, eDark, cbEraserFillPaint, cbEraserStrokePaint)
                             }
                         } catch (_: Throwable) {
                             fallbackToSoftwareView()
@@ -289,19 +422,31 @@ class NativeInkOverlayView @JvmOverloads constructor(
                     ) {
                         if (bufferWidth <= 0 || bufferHeight <= 0) return
                         try {
+                            syncCbScratchReset()
                             canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-                            val pendingSnapshot: List<BakedPendingStroke>
+                            cbPendingSnapshot.clear()
                             synchronized(pendingLock) {
                                 if (pendingOrder.isEmpty()) return
-                                pendingSnapshot = ArrayList(pendingOrder.size)
                                 for (id in pendingOrder) {
-                                    pendingStrokes[id]?.let { pendingSnapshot.add(it) }
+                                    pendingStrokes[id]?.let { cbPendingSnapshot.add(it) }
                                 }
                             }
-                            for (p in pendingSnapshot) {
-                                drawBakedOnCanvas(canvas, p, cbPenPaint, cbHlPaint)
+                            // Two-pass z-order matching draw.js (hlLayer under penLayer)
+                            for (i in 0 until cbPendingSnapshot.size) {
+                                val baked = cbPendingSnapshot[i]
+                                if (baked.style.isHighlighter) {
+                                    drawBakedOnCanvas(canvas, baked, cbPenPaint, cbHlPaint)
+                                }
                             }
+                            for (i in 0 until cbPendingSnapshot.size) {
+                                val baked = cbPendingSnapshot[i]
+                                if (!baked.style.isHighlighter) {
+                                    drawBakedOnCanvas(canvas, baked, cbPenPaint, cbHlPaint)
+                                }
+                            }
+                            cbPendingSnapshot.clear()
                         } catch (_: Throwable) {
+                            cbPendingSnapshot.clear()
                             fallbackToSoftwareView()
                         }
                     }
@@ -311,36 +456,38 @@ class NativeInkOverlayView @JvmOverloads constructor(
                         multiBufferedLayerSurfaceControl: SurfaceControlCompat,
                         transaction: SurfaceControlCompat.Transaction
                     ) {
-                        // Dispatch re-kick on UI thread so it runs AFTER transaction.commit()
-                        // and serialized with flushPendingLayer/renderWet (zero frontRenderQueued wedge).
-                        if (hasActiveWet) {
-                            post {
-                                val fr = frontRenderer
-                                if (hasActiveWet && useFrontBuffer && surfaceReady && fr != null && fr.isValid()) {
-                                    if (frontRenderQueued.compareAndSet(false, true)) {
-                                        try {
-                                            fr.renderFrontBufferedLayer(Unit)
-                                        } catch (_: Throwable) {
-                                            frontRenderQueued.set(false)
-                                        }
-                                    }
-                                }
-                            }
+                        // Dispatch pre-allocated re-kick on UI thread AFTER transaction.commit()
+                        // so clearing a pending stroke never leaves an active wet stroke or eraser ring hidden.
+                        if (hasActiveWet || hasActiveEraser) {
+                            removeCallbacks(reKickFrontRunnable)
+                            post(reKickFrontRunnable)
                         }
                     }
                 }
             )
+            surfaceDestroyedSinceInit = false
         } catch (_: Throwable) {
-            frontRenderer = null
-            useFrontBuffer = false
+            releaseFrontRenderer()
+            lastFrontFallbackAtMs = SystemClock.uptimeMillis()
+            if (useFrontBuffer) {
+                useFrontBuffer = false
+                frontBufferFailures.incrementAndGet()
+            }
         }
         updateModeVisibility()
     }
 
     fun setFrontBufferEnabled(enabled: Boolean) {
         val want = enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        frontBufferRequested = want
+        if (want) {
+            frontBufferFailures.set(0)
+            lastFrontFallbackAtMs = 0L
+        }
         useFrontBuffer = want
-        if (want && frontRenderer == null && surfaceReady) {
+        if (want && surfaceReady && (frontRenderer == null || frontRenderer?.isValid() != true || surfaceDestroyedSinceInit)) {
+            releaseFrontRenderer()
+            surfaceDestroyedSinceInit = false
             initFrontRenderer()
         } else if (!want) {
             releaseFrontRenderer()
@@ -349,10 +496,31 @@ class NativeInkOverlayView @JvmOverloads constructor(
     }
 
     private fun updateModeVisibility() {
-        val fbActive = useFrontBuffer && surfaceReady && frontRenderer != null
-        surfaceView.visibility = if (useFrontBuffer) View.VISIBLE else View.GONE
+        val fr = frontRenderer
+        val fbActive = useFrontBuffer && surfaceReady && !surfaceDestroyedSinceInit && fr != null && fr.isValid()
+        val keepSurfaceAlive = useFrontBuffer ||
+            (frontBufferRequested && frontBufferFailures.get() < MAX_FRONT_BUFFER_RECOVERIES)
+        surfaceView.visibility = if (keepSurfaceAlive) View.VISIBLE else View.GONE
         fallbackView.visibility = if (fbActive) View.GONE else View.VISIBLE
         if (!fbActive) fallbackView.invalidate()
+    }
+
+    private fun drawEraserRingOnCanvas(
+        canvas: Canvas,
+        xPx: Float,
+        yPx: Float,
+        radiusPx: Float,
+        isDark: Boolean,
+        fillPaint: Paint,
+        strokePaint: Paint
+    ) {
+        if (!xPx.isFinite() || !yPx.isFinite() || !radiusPx.isFinite() || radiusPx <= 0.5f) return
+        val d = resources.displayMetrics.density.coerceAtLeast(1f)
+        fillPaint.color = if (isDark) Color.argb(34, 255, 255, 255) else Color.argb(26, 24, 26, 32)
+        strokePaint.color = if (isDark) Color.argb(185, 244, 245, 247) else Color.argb(175, 24, 26, 32)
+        strokePaint.strokeWidth = 1.5f * d
+        canvas.drawCircle(xPx, yPx, radiusPx, fillPaint)
+        canvas.drawCircle(xPx, yPx, radiusPx, strokePaint)
     }
 
     private fun drawWetBufferOnCanvas(
@@ -367,18 +535,24 @@ class NativeInkOverlayView @JvmOverloads constructor(
         if (buf.style.isHighlighter) {
             InkGeometry.buildHighlighterPath(buf.xPx, buf.yPx, buf.count, buf.hasPred, buf.predX, buf.predY, path)
             hlPaint.color = buf.style.colorInt
-            hlPaint.alpha = 82
+            hlPaint.alpha = if (buf.style.isDark) 62 else 82
             hlPaint.strokeWidth = buf.style.strokeWidthPx
             canvas.drawPath(path, hlPaint)
         } else {
-            InkGeometry.buildPenPath(
+            val prefix = InkGeometry.buildPenPathSplit(
                 buf.xPx, buf.yPx, buf.rPx, buf.count,
                 buf.hasPred, buf.predX, buf.predY, buf.predR,
-                buf.scaleK, scratch, path
+                buf.scaleK, scratch, path,
+                strokeId = buf.strokeId
             )
             penPaint.color = buf.style.colorInt
             penPaint.alpha = 255
-            canvas.drawPath(path, penPaint)
+            if (prefix != null) {
+                canvas.drawPath(prefix, penPaint)
+            }
+            if (!path.isEmpty) {
+                canvas.drawPath(path, penPaint)
+            }
         }
     }
 
@@ -390,7 +564,7 @@ class NativeInkOverlayView @JvmOverloads constructor(
     ) {
         if (baked.style.isHighlighter) {
             hlPaint.color = baked.style.colorInt
-            hlPaint.alpha = 82
+            hlPaint.alpha = if (baked.style.isDark) 62 else 82
             hlPaint.strokeWidth = baked.style.strokeWidthPx
             canvas.drawPath(baked.path, hlPaint)
         } else {
@@ -398,6 +572,53 @@ class NativeInkOverlayView @JvmOverloads constructor(
             penPaint.alpha = 255
             canvas.drawPath(baked.path, penPaint)
         }
+    }
+
+    private fun ensureFrontRendererReady() {
+        if (!useFrontBuffer && frontBufferRequested && surfaceReady &&
+            frontBufferFailures.get() < MAX_FRONT_BUFFER_RECOVERIES &&
+            (SystemClock.uptimeMillis() - lastFrontFallbackAtMs) >= FRONT_RECOVERY_COOLDOWN_MS &&
+            synchronized(pendingLock) { pendingOrder.isEmpty() }
+        ) {
+            if (surfaceDestroyedSinceInit) releaseFrontRenderer()
+            useFrontBuffer = true
+            initFrontRenderer()
+            return
+        }
+        if (useFrontBuffer && surfaceReady && (frontRenderer == null || surfaceDestroyedSinceInit)) {
+            if (surfaceDestroyedSinceInit) releaseFrontRenderer()
+            initFrontRenderer()
+        } else if (useFrontBuffer && frontRenderer?.isValid() == false) {
+            fallbackToSoftwareView()
+        }
+    }
+
+    private fun tryQueueFrontRender(fr: CanvasFrontBufferedRenderer<Unit>): Boolean {
+        val now = SystemClock.uptimeMillis()
+        if (frontRenderQueued.get()) {
+            val queuedAt = frontRenderQueuedAtMs.get()
+            if (queuedAt > 0L && (now - queuedAt) > FRONT_RENDER_STALL_MS) {
+                frontRenderQueued.set(false)
+                frontRenderQueuedAtMs.set(0L)
+                if (++consecutiveFrontStalls >= 3) {
+                    consecutiveFrontStalls = 0
+                    fallbackToSoftwareView()
+                    return false
+                }
+            }
+        }
+        if (frontRenderQueued.compareAndSet(false, true)) {
+            frontRenderQueuedAtMs.set(now)
+            try {
+                fr.renderFrontBufferedLayer(Unit)
+            } catch (_: Throwable) {
+                frontRenderQueued.set(false)
+                frontRenderQueuedAtMs.set(0L)
+                fallbackToSoftwareView()
+                return false
+            }
+        }
+        return true
     }
 
     fun renderWet(
@@ -418,21 +639,59 @@ class NativeInkOverlayView @JvmOverloads constructor(
             frontStage.copyFrom(strokeId, style, xPx, yPx, rPx, count, hasPred, predX, predY, predR, scaleK)
             hasActiveWet = true
         }
-        if (useFrontBuffer && surfaceReady && frontRenderer == null) {
-            initFrontRenderer()
-        } else if (useFrontBuffer && frontRenderer?.isValid() == false) {
-            fallbackToSoftwareView()
-        }
+        ensureFrontRendererReady()
         val fr = frontRenderer
-        if (useFrontBuffer && fr != null && surfaceReady && fr.isValid()) {
-            if (frontRenderQueued.compareAndSet(false, true)) {
+        if (useFrontBuffer && fr != null && surfaceReady && !surfaceDestroyedSinceInit && fr.isValid()) {
+            if (tryQueueFrontRender(fr)) return
+        }
+        fallbackView.invalidate()
+    }
+
+    fun renderEraserCursor(xPx: Float, yPx: Float, radiusPx: Float, isDark: Boolean) {
+        if (!xPx.isFinite() || !yPx.isFinite() || !radiusPx.isFinite() || radiusPx <= 0.5f) return
+        synchronized(wetLock) {
+            eraserActive = true
+            eraserX = xPx
+            eraserY = yPx
+            eraserRadiusPx = radiusPx
+            eraserDark = isDark
+            hasActiveEraser = true
+        }
+        ensureFrontRendererReady()
+        val fr = frontRenderer
+        if (useFrontBuffer && fr != null && surfaceReady && !surfaceDestroyedSinceInit && fr.isValid()) {
+            if (tryQueueFrontRender(fr)) return
+        }
+        fallbackView.invalidate()
+    }
+
+    fun clearEraserCursor() {
+        val wasActive: Boolean
+        synchronized(wetLock) {
+            wasActive = eraserActive
+            eraserActive = false
+            hasActiveEraser = false
+        }
+        if (!wasActive) return
+        val fr = frontRenderer
+        if (useFrontBuffer && fr != null && surfaceReady && !surfaceDestroyedSinceInit && fr.isValid()) {
+            if (hasActiveWet) {
+                if (tryQueueFrontRender(fr)) return
+            } else {
+                frontRenderQueued.set(false)
+                frontRenderQueuedAtMs.set(0L)
+                consecutiveFrontStalls = 0
                 try {
-                    fr.renderFrontBufferedLayer(Unit)
+                    fr.cancel()
+                    if (pendingMultiClearDirty) {
+                        flushPendingLayer(allowDuringActive = false)
+                    }
+                    return
                 } catch (_: Throwable) {
                     fallbackToSoftwareView()
+                    return
                 }
             }
-            return
         }
         fallbackView.invalidate()
     }
@@ -451,36 +710,39 @@ class NativeInkOverlayView @JvmOverloads constructor(
             if (style.isHighlighter) {
                 InkGeometry.buildHighlighterPath(xPx, yPx, count, false, 0f, 0f, bakedPath)
             } else {
-                InkGeometry.buildPenPath(xPx, yPx, rPx, count, false, 0f, 0f, 0f, scaleK, uiScratch, bakedPath)
+                InkGeometry.buildPenPath(xPx, yPx, rPx, count, false, 0f, 0f, 0f, scaleK, uiScratch, bakedPath, strokeId = strokeId)
             }
         }
         val baked = BakedPendingStroke(strokeId, style, bakedPath)
         synchronized(pendingLock) {
+            if (pendingStrokes.containsKey(strokeId)) {
+                pendingOrder.remove(strokeId)
+            } else {
+                while (pendingOrder.size >= MAX_PENDING_STROKES) {
+                    val oldestId = pendingOrder.removeAt(0)
+                    pendingStrokes.remove(oldestId)
+                }
+            }
             pendingStrokes[strokeId] = baked
             pendingOrder.add(strokeId)
         }
-        val otherWetActive: Boolean
         synchronized(wetLock) {
-            val isSameStroke = hasActiveWet && frontStage.strokeId == strokeId
-            if (isSameStroke) {
+            if (hasActiveWet && frontStage.strokeId == strokeId) {
                 hasActiveWet = false
-                otherWetActive = false
-            } else {
-                otherWetActive = hasActiveWet
+                frontStage.count = 0
             }
         }
-        if (!otherWetActive) {
-            frontRenderQueued.set(false)
-        }
+        pendingMultiClearDirty = false
         val fr = frontRenderer
-        if (useFrontBuffer && fr != null && surfaceReady && fr.isValid()) {
+        if (useFrontBuffer && fr != null && surfaceReady && !surfaceDestroyedSinceInit && fr.isValid()) {
+            // Unconditionally use renderMultiBufferedLayer(emptyList()) instead of fr.commit():
+            // avoids CanvasFrontBufferedRenderer.mCommitCount deadlock on surfaceDestroyed while
+            // rendering pendingStrokes & hiding the front layer atomically.
+            frontRenderQueued.set(false)
+            frontRenderQueuedAtMs.set(0L)
+            consecutiveFrontStalls = 0
             try {
-                if (otherWetActive) {
-                    fr.renderMultiBufferedLayer(emptyList())
-                    frontRenderQueued.set(false)
-                } else {
-                    fr.commit()
-                }
+                fr.renderMultiBufferedLayer(emptyList())
                 return
             } catch (_: Throwable) {
                 fallbackToSoftwareView()
@@ -493,10 +755,15 @@ class NativeInkOverlayView @JvmOverloads constructor(
     fun cancelActive() {
         synchronized(wetLock) {
             hasActiveWet = false
+            frontStage.count = 0
+            eraserActive = false
+            hasActiveEraser = false
         }
         frontRenderQueued.set(false)
+        frontRenderQueuedAtMs.set(0L)
+        consecutiveFrontStalls = 0
         val fr = frontRenderer
-        if (useFrontBuffer && fr != null && surfaceReady && fr.isValid()) {
+        if (useFrontBuffer && fr != null && surfaceReady && !surfaceDestroyedSinceInit && fr.isValid()) {
             try {
                 fr.cancel()
                 flushPendingLayer(allowDuringActive = false)
@@ -506,19 +773,22 @@ class NativeInkOverlayView @JvmOverloads constructor(
                 return
             }
         }
+        pendingMultiClearDirty = false
         fallbackView.invalidate()
     }
 
     fun clearPendingStroke(strokeId: Long, urgent: Boolean = false) {
         val removedStroke: BakedPendingStroke?
+        val pendingEmptyNow: Boolean
         synchronized(pendingLock) {
             removedStroke = pendingStrokes.remove(strokeId)
             if (removedStroke != null) pendingOrder.remove(strokeId)
+            pendingEmptyNow = pendingOrder.isEmpty()
         }
         if (removedStroke != null) {
             // Highlighter strokes double-darken over dry SVG if left in multi-buffered layer;
-            // rejected/urgent clears must also flush immediately.
-            val mustFlush = urgent || removedStroke.style.isHighlighter
+            // urgent clears and transitions to empty pending queue must also flush immediately.
+            val mustFlush = urgent || removedStroke.style.isHighlighter || pendingEmptyNow
             flushPendingLayer(allowDuringActive = mustFlush)
         }
     }
@@ -530,10 +800,23 @@ class NativeInkOverlayView @JvmOverloads constructor(
         }
         synchronized(wetLock) {
             hasActiveWet = false
+            frontStage.count = 0
+            frontStage.trimIfLarge()
+            eraserActive = false
+            hasActiveEraser = false
         }
+        scratchResetGen.incrementAndGet()
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            uiScratch.hardReset()
+            uiScratchPath.reset()
+        }
+        removeCallbacks(reKickFrontRunnable)
+        pendingMultiClearDirty = false
         frontRenderQueued.set(false)
+        frontRenderQueuedAtMs.set(0L)
+        consecutiveFrontStalls = 0
         val fr = frontRenderer
-        if (useFrontBuffer && fr != null && surfaceReady && fr.isValid()) {
+        if (useFrontBuffer && fr != null && surfaceReady && !surfaceDestroyedSinceInit && fr.isValid()) {
             try {
                 fr.cancel()
                 fr.clear()
@@ -553,27 +836,39 @@ class NativeInkOverlayView @JvmOverloads constructor(
 
     private fun flushPendingLayer(allowDuringActive: Boolean) {
         val fr = frontRenderer
-        if (useFrontBuffer && fr != null && surfaceReady && fr.isValid()) {
-            if (hasActiveWet && !allowDuringActive) return
+        if (useFrontBuffer && fr != null && surfaceReady && !surfaceDestroyedSinceInit && fr.isValid()) {
+            val frontActive = hasActiveWet || hasActiveEraser
+            if (frontActive && !allowDuringActive) {
+                pendingMultiClearDirty = true
+                return
+            }
+            pendingMultiClearDirty = false
             try {
                 val hasPending = synchronized(pendingLock) { pendingOrder.isNotEmpty() }
-                if (!hasPending) {
+                frontRenderQueued.set(false)
+                frontRenderQueuedAtMs.set(0L)
+                consecutiveFrontStalls = 0
+                if (!hasPending && !frontActive) {
                     fr.clear()
                 } else {
                     fr.renderMultiBufferedLayer(emptyList())
                 }
-                frontRenderQueued.set(false)
                 return
             } catch (_: Throwable) {
                 fallbackToSoftwareView()
                 return
             }
         }
+        pendingMultiClearDirty = false
         fallbackView.invalidate()
     }
 
     private fun releaseFrontRenderer() {
+        removeCallbacks(reKickFrontRunnable)
         frontRenderQueued.set(false)
+        frontRenderQueuedAtMs.set(0L)
+        consecutiveFrontStalls = 0
+        pendingMultiClearDirty = false
         try {
             frontRenderer?.release(true)
         } catch (_: Throwable) {
@@ -588,30 +883,70 @@ class NativeInkOverlayView @JvmOverloads constructor(
         }
         synchronized(wetLock) {
             hasActiveWet = false
+            frontStage.count = 0
+            frontStage.trimIfLarge()
+            eraserActive = false
+            hasActiveEraser = false
+        }
+        scratchResetGen.incrementAndGet()
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            uiScratch.hardReset()
+            uiScratchPath.reset()
         }
         releaseFrontRenderer()
         super.onDetachedFromWindow()
     }
 
+    private val uiPendingSnapshot = ArrayList<BakedPendingStroke>(8)
+
     private inner class FallbackCanvasView(context: Context) : View(context) {
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val pendingSnapshot: List<BakedPendingStroke>
+            uiPendingSnapshot.clear()
             synchronized(pendingLock) {
-                pendingSnapshot = if (pendingOrder.isEmpty()) emptyList() else pendingOrder.mapNotNull { pendingStrokes[it] }
+                if (pendingOrder.isNotEmpty()) {
+                    for (id in pendingOrder) {
+                        pendingStrokes[id]?.let { uiPendingSnapshot.add(it) }
+                    }
+                }
             }
-            for (p in pendingSnapshot) {
-                drawBakedOnCanvas(canvas, p, uiPenPaint, uiHlPaint)
+            for (i in 0 until uiPendingSnapshot.size) {
+                val baked = uiPendingSnapshot[i]
+                if (baked.style.isHighlighter) {
+                    drawBakedOnCanvas(canvas, baked, uiPenPaint, uiHlPaint)
+                }
             }
+            for (i in 0 until uiPendingSnapshot.size) {
+                val baked = uiPendingSnapshot[i]
+                if (!baked.style.isHighlighter) {
+                    drawBakedOnCanvas(canvas, baked, uiPenPaint, uiHlPaint)
+                }
+            }
+            uiPendingSnapshot.clear()
             synchronized(wetLock) {
                 if (hasActiveWet && frontStage.count > 0) {
                     drawWetBufferOnCanvas(canvas, frontStage, uiScratchPath, uiScratch, uiPenPaint, uiHlPaint)
+                }
+                if (eraserActive) {
+                    drawEraserRingOnCanvas(
+                        canvas,
+                        eraserX,
+                        eraserY,
+                        eraserRadiusPx,
+                        eraserDark,
+                        uiEraserFillPaint,
+                        uiEraserStrokePaint
+                    )
                 }
             }
         }
     }
 
     companion object {
-        private val DEFAULT_STYLE = StrokeStyle(false, Color.WHITE, 4f)
+        private const val MAX_PENDING_STROKES = 16
+        private const val MAX_FRONT_BUFFER_RECOVERIES = 3
+        private const val FRONT_RENDER_STALL_MS = 64L
+        private const val FRONT_RECOVERY_COOLDOWN_MS = 3_000L
+        private val DEFAULT_STYLE = StrokeStyle(false, Color.WHITE, 4f, true)
     }
 }

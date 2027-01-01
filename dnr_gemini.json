@@ -8,12 +8,14 @@
         { "header": "x-frame-options", "operation": "remove" },
         { "header": "frame-options", "operation": "remove" },
         { "header": "content-security-policy", "operation": "remove" },
-        { "header": "content-security-policy-report-only", "operation": "remove" }
+        { "header": "content-security-policy-report-only", "operation": "remove" },
+        { "header": "cross-origin-embedder-policy", "operation": "remove" },
+        { "header": "cross-origin-resource-policy", "operation": "remove" }
       ]
     },
     "condition": {
       "urlFilter": "||gemini.google.com/",
-      "initiatorDomains": ["mathacademy.com", "gemini.google.com", "accounts.google.com", "ogs.google.com"],
+      "initiatorDomains": ["www.mathacademy.com", "mathacademy.com", "gemini.google.com", "accounts.google.com", "consent.google.com", "ogs.google.com", "accounts.youtube.com"],
       "resourceTypes": ["sub_frame"]
     }
   },
@@ -24,12 +26,16 @@
       "type": "modifyHeaders",
       "responseHeaders": [
         { "header": "x-frame-options", "operation": "remove" },
-        { "header": "content-security-policy", "operation": "remove" }
+        { "header": "frame-options", "operation": "remove" },
+        { "header": "content-security-policy", "operation": "remove" },
+        { "header": "content-security-policy-report-only", "operation": "remove" },
+        { "header": "cross-origin-embedder-policy", "operation": "remove" },
+        { "header": "cross-origin-resource-policy", "operation": "remove" }
       ]
     },
     "condition": {
       "urlFilter": "||accounts.google.com/",
-      "initiatorDomains": ["mathacademy.com", "gemini.google.com", "accounts.google.com", "ogs.google.com"],
+      "initiatorDomains": ["www.mathacademy.com", "mathacademy.com", "gemini.google.com", "accounts.google.com", "consent.google.com", "ogs.google.com", "accounts.youtube.com"],
       "resourceTypes": ["sub_frame"]
     }
   },
@@ -40,12 +46,56 @@
       "type": "modifyHeaders",
       "responseHeaders": [
         { "header": "x-frame-options", "operation": "remove" },
-        { "header": "content-security-policy", "operation": "remove" }
+        { "header": "frame-options", "operation": "remove" },
+        { "header": "content-security-policy", "operation": "remove" },
+        { "header": "content-security-policy-report-only", "operation": "remove" },
+        { "header": "cross-origin-embedder-policy", "operation": "remove" },
+        { "header": "cross-origin-resource-policy", "operation": "remove" }
       ]
     },
     "condition": {
       "urlFilter": "||ogs.google.com/",
-      "initiatorDomains": ["mathacademy.com", "gemini.google.com"],
+      "initiatorDomains": ["www.mathacademy.com", "mathacademy.com", "gemini.google.com", "accounts.google.com", "consent.google.com", "ogs.google.com", "accounts.youtube.com"],
+      "resourceTypes": ["sub_frame"]
+    }
+  },
+  {
+    "id": 4,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "responseHeaders": [
+        { "header": "x-frame-options", "operation": "remove" },
+        { "header": "frame-options", "operation": "remove" },
+        { "header": "content-security-policy", "operation": "remove" },
+        { "header": "content-security-policy-report-only", "operation": "remove" },
+        { "header": "cross-origin-embedder-policy", "operation": "remove" },
+        { "header": "cross-origin-resource-policy", "operation": "remove" }
+      ]
+    },
+    "condition": {
+      "urlFilter": "||consent.google.com/",
+      "initiatorDomains": ["www.mathacademy.com", "mathacademy.com", "gemini.google.com", "accounts.google.com", "consent.google.com", "ogs.google.com", "accounts.youtube.com"],
+      "resourceTypes": ["sub_frame"]
+    }
+  },
+  {
+    "id": 5,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "responseHeaders": [
+        { "header": "x-frame-options", "operation": "remove" },
+        { "header": "frame-options", "operation": "remove" },
+        { "header": "content-security-policy", "operation": "remove" },
+        { "header": "content-security-policy-report-only", "operation": "remove" },
+        { "header": "cross-origin-embedder-policy", "operation": "remove" },
+        { "header": "cross-origin-resource-policy", "operation": "remove" }
+      ]
+    },
+    "condition": {
+      "urlFilter": "||accounts.youtube.com/",
+      "initiatorDomains": ["www.mathacademy.com", "mathacademy.com", "gemini.google.com", "accounts.google.com", "consent.google.com", "ogs.google.com", "accounts.youtube.com"],
       "resourceTypes": ["sub_frame"]
     }
   }

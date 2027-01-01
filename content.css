@@ -1,9 +1,10 @@
 #mat-badge {
-  position: fixed; right: 14px; bottom: 14px; z-index: 2147483647;
+  position: fixed; right: 14px; bottom: 14px; z-index: 2147483645;
   font: 600 12px/1 -apple-system, system-ui, sans-serif;
   padding: 7px 10px; border-radius: 14px; cursor: pointer; user-select: none;
   background: #1f2937; color: #f9fafb; box-shadow: 0 2px 8px rgba(0,0,0,.25); opacity: .85;
 }
+html.mat-ma #mat-badge { bottom: 62px; }
 #mat-badge:hover { opacity: 1; }
 #mat-badge.mat-err { background: #b91c1c; }
 #mat-badge.mat-off { background: #6b7280; }
@@ -12,9 +13,90 @@
 #mat-badge .mat-prov { border-left: 1px solid rgba(255,255,255,.25); font-weight: 500; }
 #mat-badge > span:hover { background: rgba(255,255,255,.12); }
 
+/* Компактная плашка ошибки перевода (Desktop Chrome/Safari): 1 клик — повтор или настройки. */
+#mat-err-pill {
+  position: fixed; right: 14px; bottom: 62px; z-index: 2147483645;
+  display: inline-flex; align-items: center; gap: 8px;
+  max-width: calc(100vw - 28px);
+  padding: 6px 8px 6px 12px; border-radius: 9999px;
+  font: 500 12.5px/1.2 -apple-system, system-ui, sans-serif;
+  background: #fef2f2; color: #991b1b;
+  border: 1px solid rgba(185, 28, 28, .28);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .16);
+  user-select: none;
+}
+html.mat-dark #mat-err-pill,
+html.mat-feed-dark #mat-err-pill,
+html.mat-winter[data-mat-winter="dark"] #mat-err-pill {
+  background: #1f1214; color: #fecaca;
+  border-color: rgba(248, 113, 113, .38);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .48);
+}
+#mat-err-pill .mat-err-msg {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px;
+}
+#mat-err-pill .mat-err-act {
+  border: 0; border-radius: 9999px; padding: 4px 10px; cursor: pointer;
+  font: 600 12px/1.1 -apple-system, system-ui, sans-serif;
+  background: #b91c1c; color: #fff; white-space: nowrap;
+}
+#mat-err-pill .mat-err-act:hover { background: #991b1b; }
+html.mat-dark #mat-err-pill .mat-err-act,
+html.mat-feed-dark #mat-err-pill .mat-err-act,
+html.mat-winter[data-mat-winter="dark"] #mat-err-pill .mat-err-act {
+  background: #dc2626; color: #fff;
+}
+html.mat-dark #mat-err-pill .mat-err-act:hover,
+html.mat-feed-dark #mat-err-pill .mat-err-act:hover,
+html.mat-winter[data-mat-winter="dark"] #mat-err-pill .mat-err-act:hover {
+  background: #ef4444;
+}
+#mat-err-pill .mat-err-close {
+  border: 0; background: transparent; color: inherit; opacity: .7;
+  cursor: pointer; padding: 2px 6px; border-radius: 9999px;
+  font: 600 15px/1 -apple-system, system-ui, sans-serif;
+}
+#mat-err-pill .mat-err-close:hover { opacity: 1; background: rgba(127, 127, 127, .16); }
+@media (max-width: 480px) {
+  #mat-err-pill {
+    left: 10px; right: 10px; bottom: 112px;
+    justify-content: space-between;
+  }
+  #mat-err-pill .mat-err-msg { max-width: none; flex: 1 1 auto; }
+}
+
 /* «Чем интересно» под статьями в списках arXiv. */
-.mat-why { margin: 6px 0 2px; padding: 6px 10px; border-radius: 6px; background: #f1f3f6; color: #374151; font-size: .92em; line-height: 1.4; max-width: 70em; }
-.mat-why.mat-wait { color: #9ca3af; }
+.mat-why {
+  position: relative;
+  margin: 6px 0 2px; padding: 8px 30px 8px 12px; border-radius: 8px;
+  background: #f1f3f6; color: #374151; font-size: .92em; line-height: 1.45; max-width: 70em;
+  overflow-x: auto; overflow-wrap: anywhere;
+}
+.mat-why.mat-wait { color: #4b5563; }
+.mat-why.mat-err {
+  background: #fef2f2; color: #991b1b; border: 1px solid rgba(185, 28, 28, .25); cursor: pointer;
+}
+html.mat-dark .mat-why,
+html.mat-feed-dark .mat-why {
+  background: #16181c; color: #e7e9ea;
+}
+html.mat-dark .mat-why.mat-wait,
+html.mat-feed-dark .mat-why.mat-wait { color: #9ca3af; }
+html.mat-dark .mat-why.mat-err,
+html.mat-feed-dark .mat-why.mat-err {
+  background: #231215; color: #fca5a5; border-color: rgba(248, 113, 113, .35);
+}
+.mat-why .mat-why-close {
+  position: absolute; top: 6px; right: 6px;
+  width: 22px; height: 22px; border: 0; border-radius: 9999px;
+  background: transparent; color: inherit; opacity: .55; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  font: 600 15px/1 -apple-system, system-ui, sans-serif; padding: 0;
+}
+.mat-why .mat-why-close:hover { opacity: 1; background: rgba(127, 127, 127, .18); }
+.mat-why .mat-why-retry {
+  margin-left: 8px; text-decoration: underline; font-weight: 600;
+}
 
 /* Списки arXiv лентой в стиле X: колонка 600 px, разделители между постами, аватар 40 px,
    цвета и шрифтовой стек X (Chirp, если установлен; иначе системный). */
@@ -22,6 +104,7 @@ html.mat-feed, html.mat-article {
   --f-bg: #fff; --f-fg: #0f1419; --f-muted: #536471; --f-line: #eff3f4; --f-link: #1d9bf0;
   --f-hover: #f7f9f9; --f-card: #f7f9f9;
   --f-font: "TwitterChirp", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color-scheme: light;
 }
 html.mat-feed.mat-feed-dark, html.mat-article.mat-feed-dark {
   --f-bg: #000; --f-fg: #e7e9ea; --f-muted: #71767b; --f-line: #2f3336; --f-hover: #080808; --f-card: #16181c;
@@ -40,7 +123,7 @@ html.mat-feed #dlpage h2, html.mat-feed #dlpage h3 { margin: 0; padding: 0 16px 
 html.mat-feed #dlpage .paging, html.mat-feed #dlpage .morefewer { padding: 2px 16px 10px; font-size: 13px; color: var(--f-muted); }
 html.mat-feed #dlpage a { color: var(--f-link); text-decoration: none; }
 html.mat-feed #dlpage a:hover { text-decoration: underline; }
-html.mat-feed dl#articles { margin: 0; border-top: 1px solid var(--f-line); }
+html.mat-feed #dlpage dl { margin: 0; border-top: 1px solid var(--f-line); }
 
 html.mat-feed .mat-post {
   display: grid; grid-template-columns: minmax(0, 1fr);
@@ -63,17 +146,25 @@ html.mat-feed .mat-post p.mathjax {
 }
 html.mat-feed .mat-post p.mathjax.mat-open { display: block; }
 html.mat-feed .mat-post .mat-why {
-  order: 4; margin: 10px 0 0; padding: 12px 14px; max-width: none; border-radius: 16px;
+  order: 4; margin: 10px 0 0; padding: 12px 34px 12px 14px; max-width: none; border-radius: 16px;
   background: var(--f-card); color: var(--f-fg); font: 15px/20px var(--f-font);
+  overflow-x: auto; overflow-wrap: anywhere;
 }
-html.mat-feed .mat-post .mat-why.mat-wait { color: var(--f-muted); }
+html.mat-feed .mat-post .mat-why.mat-wait { color: #4b5563; }
+html.mat-feed.mat-feed-dark .mat-post .mat-why.mat-wait { color: #9ca3af; }
+html.mat-feed .mat-post .mat-why.mat-err {
+  background: #fef2f2; color: #991b1b; border: 1px solid rgba(185, 28, 28, .28);
+}
+html.mat-feed.mat-feed-dark .mat-post .mat-why.mat-err {
+  background: #231215; color: #fca5a5; border-color: rgba(248, 113, 113, .38);
+}
 html.mat-feed .mat-post .list-comments, html.mat-feed .mat-post .list-journal-ref,
 html.mat-feed .mat-post .list-subjects { order: 5; margin-top: 6px; font-size: 12px; line-height: 15px; color: var(--f-muted); opacity: .75; }
 html.mat-feed .mat-post .list-comments a, html.mat-feed .mat-post .list-journal-ref a { color: inherit !important; text-decoration: underline !important; text-decoration-color: var(--f-line) !important; }
 html.mat-feed .mat-post .list-journal-ref, html.mat-feed .mat-post .list-subjects { margin-top: 2px; }
 html.mat-feed .mat-post .primary-subject { color: var(--f-muted); font-weight: 400; }
 /* панель действий снизу: номер, PDF, HTML, другое — без скобок и запятых */
-html.mat-feed .mat-post dt { order: 6; margin: 8px 0 0; font-size: 0; display: flex; gap: 18px; align-items: center; opacity: .75; }
+html.mat-feed .mat-post dt { order: 6; margin: 8px 0 0; font-size: 0; display: flex; flex-wrap: wrap; gap: 18px; row-gap: 6px; align-items: center; opacity: .75; }
 html.mat-feed .mat-post:hover dt { opacity: 1; }
 html.mat-feed .mat-post dt a { font: 400 12px/16px var(--f-font) !important; color: var(--f-muted) !important; }
 html.mat-feed .mat-post dt a:hover { color: var(--f-link) !important; text-decoration: none !important; }
@@ -91,7 +182,15 @@ html.mat-feed #mat-nav {
   font: 13px/16px var(--f-font); color: var(--f-fg); scrollbar-width: none;
 }
 html.mat-feed #mat-nav::-webkit-scrollbar { display: none; }
-html.mat-feed #mat-nav .mat-nav-h { padding: 2px 10px 6px; font: 800 15px/20px var(--f-font); }
+html.mat-feed #mat-nav .mat-nav-h {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 2px 10px 6px; font: 800 15px/20px var(--f-font);
+}
+html.mat-feed #mat-nav .mat-nav-close {
+  display: none; border: 0; background: transparent; color: var(--f-muted);
+  cursor: pointer; font: 600 18px/1 var(--f-font); padding: 4px 8px; border-radius: 9999px;
+}
+html.mat-feed #mat-nav .mat-nav-close:hover { background: var(--f-navhover); color: var(--f-fg); }
 html.mat-feed #mat-nav summary {
   list-style: none; cursor: pointer; padding: 4px 10px; border-radius: 9999px; font-size: 14px; line-height: 18px;
 }
@@ -118,27 +217,43 @@ html.mat-feed.mat-feed-dark { --f-navhover: rgba(231, 233, 234, .1); }
     border: 0; border-radius: 9999px; background: var(--f-link); color: #fff; font: 700 14px/18px var(--f-font);
   }
   html.mat-feed.mat-nav-open #mat-nav {
-    display: block; left: 0; top: 0; width: min(280px, 85vw); padding-top: 12px; background: var(--f-bg);
+    display: block; z-index: 55; left: 0; top: 0; width: min(280px, 85vw); padding-top: 12px; background: var(--f-bg);
+    border-right: 1px solid var(--f-line); box-shadow: 4px 0 24px rgba(0,0,0,.28);
   }
+  html.mat-feed.mat-nav-open #mat-nav .mat-nav-close { display: inline-flex; }
 }
 
-/* Лампочка «💡»: при наведении загорается (свечение и лёгкое покачивание), пока модель пишет — пульсирует. */
-.mat-why-btn { cursor: pointer; display: inline-block; transition: transform .2s, filter .2s; }
+/* Кнопка «💡 Объяснить»: читаемая пилюля в светлой и тёмной теме, удобная для тапа. */
+.mat-why-btn {
+  cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 10px; min-height: 28px; box-sizing: border-box;
+  border-radius: 9999px; border: 1px solid rgba(127, 127, 127, .28);
+  background: transparent; color: inherit; text-decoration: none !important;
+  font: 600 12px/16px -apple-system, system-ui, sans-serif;
+  transition: background .15s, border-color .15s, color .15s, transform .2s;
+}
 html.mat-feed .mat-post dt a.mat-why-btn {
-  font-size: 15px !important; line-height: 16px !important; text-decoration: none !important;
-  filter: grayscale(1) brightness(1.4); opacity: .8;
+  font: 600 12.5px/16px var(--f-font) !important;
+  color: var(--f-fg) !important; background: var(--f-card);
+  border: 1px solid var(--f-line); opacity: .92;
 }
 html.mat-feed .mat-post dt a.mat-why-btn:hover {
-  filter: grayscale(0) drop-shadow(0 0 6px rgba(255, 214, 10, .9)); opacity: 1;
-  animation: mat-bulb-wiggle .5s ease-in-out;
+  background: var(--f-navhover); border-color: var(--f-link);
+  color: var(--f-link) !important; opacity: 1;
 }
 html.mat-feed .mat-post dt a.mat-why-btn[data-busy] {
-  filter: grayscale(0); opacity: 1; animation: mat-bulb-pulse 1s ease-in-out infinite;
+  opacity: 1; border-color: rgba(245, 158, 11, .55);
+  animation: mat-bulb-pulse 1s ease-in-out infinite;
 }
-@keyframes mat-bulb-wiggle { 0%, 100% { transform: rotate(0) scale(1.15); } 30% { transform: rotate(-14deg) scale(1.15); } 60% { transform: rotate(10deg) scale(1.15); } }
+@media (pointer: coarse) {
+  .mat-why-btn,
+  html.mat-feed .mat-post dt a.mat-why-btn {
+    min-height: 40px; padding: 6px 12px; font-size: 13px !important;
+  }
+}
 @keyframes mat-bulb-pulse {
-  0%, 100% { transform: scale(1); filter: drop-shadow(0 0 0 rgba(255, 214, 10, 0)); }
-  50% { transform: scale(1.2); filter: drop-shadow(0 0 8px rgba(255, 214, 10, 1)); }
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.04); }
 }
 
 /* HTML-статья arXiv как статья в X: колонка 640 px, Chirp/системный шрифт 17/26, крупный заголовок,
@@ -152,12 +267,25 @@ html.mat-article .ltx_page_main {
 html.mat-article .ltx_page_content, html.mat-article article.ltx_document {
   max-width: none !important; width: auto !important; margin: 0 !important; padding: 0 !important;
 }
-html.mat-article #infobox, html.mat-article .ltx_authors, html.mat-article .color-tog { display: none !important; }
+html.mat-article #infobox, html.mat-article.mat-has-authors .ltx_authors, html.mat-article .color-tog, html.mat-article .ar5iv-toggle-color-scheme { display: none !important; }
 html.mat-article article.ltx_document { font: 17px/26px var(--f-font) !important; }
 html.mat-article .ltx_document .ltx_p, html.mat-article .ltx_document .ltx_para,
 html.mat-article .ltx_document .ltx_item, html.mat-article .ltx_document li {
-  font: inherit !important; color: inherit; text-align: left !important; hyphens: auto;
+  font: inherit !important; color: inherit; text-align: left !important;
+  hyphens: none !important; overflow-wrap: break-word;
 }
+html.mat-article header.desktop_header,
+html.mat-article header.mobile_header,
+html.mat-article .arxiv-html-header {
+  background: var(--f-bg) !important; color: var(--f-fg) !important;
+  border-color: var(--f-line) !important;
+}
+html.mat-article header.desktop_header a,
+html.mat-article header.mobile_header a,
+html.mat-article .arxiv-html-header a { color: var(--f-link) !important; }
+html.mat-article header.desktop_header button,
+html.mat-article header.mobile_header button,
+html.mat-article .arxiv-html-header button { color: var(--f-fg) !important; }
 html.mat-article .ltx_para { margin: 0 0 16px !important; }
 html.mat-article .ltx_p { margin: 0 !important; }
 html.mat-article h1.ltx_title_document {
@@ -171,7 +299,22 @@ html.mat-article .ltx_title .ltx_tag { color: var(--f-muted); margin-right: .4em
 html.mat-article .mat-art-head { display: flex; gap: 0; align-items: center; margin: 0 0 24px; padding-bottom: 16px; border-bottom: 1px solid var(--f-line); }
 html.mat-article .mat-art-names { font: 15px/20px var(--f-font); color: var(--f-muted); }
 html.mat-article .mat-art-names b { color: var(--f-fg); }
-html.mat-article .mat-art-sub { font: 13px/18px var(--f-font); color: var(--f-muted); }
+html.mat-article .mat-art-more {
+  display: inline; margin-left: 6px; padding: 1px 6px; border: 0; border-radius: 9999px;
+  background: var(--f-card); color: var(--f-link); cursor: pointer;
+  font: 600 12.5px/18px var(--f-font);
+}
+html.mat-article .mat-art-more:hover { text-decoration: underline; }
+html.mat-article .mat-art-sub {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px;
+  font: 13px/18px var(--f-font); color: var(--f-muted);
+}
+html.mat-article .mat-art-sub a {
+  display: inline-block; padding: 2px 8px; border-radius: 9999px;
+  background: var(--f-card); border: 1px solid var(--f-line);
+  color: var(--f-link) !important; font-weight: 600; text-decoration: none !important;
+}
+html.mat-article .mat-art-sub a:hover { border-color: var(--f-link); }
 
 html.mat-article .ltx_abstract {
   margin: 0 0 28px !important; padding: 16px 18px !important; border-radius: 16px; background: var(--f-card) !important;
@@ -182,25 +325,96 @@ html.mat-article .ltx_theorem {
 }
 html.mat-article .ltx_theorem .ltx_para:last-child { margin-bottom: 0 !important; }
 html.mat-article .ltx_title_theorem, html.mat-article .ltx_title_proof { font: 700 17px/26px var(--f-font) !important; }
-html.mat-article .ltx_equation, html.mat-article .ltx_equationgroup, html.mat-article table.ltx_eqn_table {
-  display: block; max-width: 100%; overflow-x: auto; overflow-y: hidden; margin: 8px 0 !important;
+html.mat-article .mat-eqn-scroll {
+  display: block; max-width: 100%; overflow-x: auto; overflow-y: visible;
+  padding: 6px 0; margin: 8px 0 !important;
+}
+html.mat-article .ltx_equation, html.mat-article .ltx_equationgroup {
+  max-width: 100%; overflow-x: auto; overflow-y: visible; padding: 4px 0; margin: 8px 0 !important;
+}
+html.mat-article table.ltx_eqn_table {
+  display: table !important; width: 100% !important; margin: 0 !important;
+}
+html.mat-article .ltx_listing, html.mat-article .ltx_verbatim, html.mat-article pre {
+  display: block; max-width: 100%; overflow-x: auto;
+  padding: 12px 14px !important; margin: 14px 0 !important; border-radius: 12px;
+  background: var(--f-card) !important; color: var(--f-fg) !important;
+  border: 1px solid var(--f-line);
+  font: 13.5px/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace !important;
+  hyphens: none !important;
+}
+html.mat-article code, html.mat-article .ltx_font_typewriter {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace !important;
+  font-size: 0.9em; background: var(--f-card); color: var(--f-fg);
+  padding: 1px 4px; border-radius: 4px;
+}
+html.mat-article :is(.ltx_listing, .ltx_verbatim, pre) :is(code, .ltx_font_typewriter) {
+  background: transparent; padding: 0; font-size: inherit;
 }
 html.mat-article math { color: inherit !important; }
 html.mat-article .ltx_document a { color: var(--f-link) !important; text-decoration: none !important; }
 html.mat-article .ltx_document a:hover { text-decoration: underline !important; }
-html.mat-article .ltx_figure img, html.mat-article .ltx_graphics { max-width: 100% !important; height: auto !important; border-radius: 16px; }
+html.mat-article .ltx_figure img,
+html.mat-article .ltx_graphics,
+html.mat-article svg.ltx_picture,
+html.mat-article .ltx_figure svg:not(.ltx_caption svg) { max-width: 100% !important; height: auto !important; border-radius: 8px; }
+html.mat-article.mat-feed-dark .ltx_figure img,
+html.mat-article.mat-feed-dark .ltx_graphics,
+html.mat-article.mat-feed-dark svg.ltx_picture,
+html.mat-article.mat-feed-dark .ltx_figure svg:not(.ltx_caption svg) {
+  background: #f8fafc !important;
+  color: #0f1419 !important;
+  padding: 8px !important;
+  border-radius: 8px !important;
+  box-sizing: border-box;
+}
+html.mat-article.mat-feed-dark .ltx_p .ltx_graphics,
+html.mat-article.mat-feed-dark .ltx_p svg.ltx_picture {
+  padding: 2px 4px !important;
+  border-radius: 4px !important;
+  vertical-align: middle;
+}
 html.mat-article .ltx_caption { font: 14px/20px var(--f-font) !important; color: var(--f-muted) !important; }
-html.mat-article .ltx_tabular { font-size: 15px; }
-html.mat-article .ltx_tabular td, html.mat-article .ltx_tabular th { border-color: var(--f-line) !important; }
+html.mat-article .ltx_tabular {
+  display: table; margin: 0 auto; font: 14px/1.45 var(--f-font);
+}
+html.mat-article .ltx_tabular,
+html.mat-article .ltx_tabular :is(thead, tbody, tfoot, tr, th, td) {
+  border-color: var(--f-line) !important;
+}
+html.mat-article.mat-feed-dark .ltx_tabular :is(tr, th, td)[style*="background"] {
+  background-color: var(--f-card) !important; color: var(--f-fg) !important;
+}
 html.mat-article .ltx_bibliography { font: 14px/20px var(--f-font) !important; }
 html.mat-article .ltx_bibliography .ltx_title_bibliography { font: 800 24px/30px var(--f-font) !important; }
-html.mat-article .ltx_bibitem { margin-bottom: 8px !important; color: var(--f-fg); }
-html.mat-article .ltx_note_content { background: var(--f-card) !important; color: var(--f-fg) !important; border-radius: 12px; }
+html.mat-article .ltx_bibitem {
+  margin-bottom: 8px !important; color: var(--f-fg);
+  overflow-wrap: anywhere; scroll-margin-top: 72px;
+}
+html.mat-article .ltx_bibitem:target {
+  background: var(--f-card); border-radius: 8px; padding: 4px 8px;
+}
+html.mat-article .ltx_section,
+html.mat-article .ltx_subsection,
+html.mat-article .ltx_equation,
+html.mat-article .ltx_figure,
+html.mat-article .ltx_table {
+  scroll-margin-top: 72px;
+}
+html.mat-article .ltx_note_outer { background: transparent !important; border: 0 !important; }
+html.mat-article .ltx_note_content {
+  background: var(--f-card) !important; color: var(--f-fg) !important;
+  border: 1px solid var(--f-line) !important; border-radius: 12px !important;
+  padding: 8px 12px !important; font: 14px/20px var(--f-font) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .28) !important;
+}
+html.mat-article .ltx_note_mark { color: var(--f-link); font-weight: 600; padding: 0 2px; }
 
 /* Оглавление — компактной колонкой слева, как меню разделов в ленте. */
+#mat-toc-btn { display: none; }
 html.mat-article nav.ltx_page_navbar {
   position: fixed !important; z-index: 50; top: 64px !important; bottom: 0; left: max(8px, calc(50% - 320px - 232px)) !important;
-  width: 220px !important; height: auto !important; overflow-y: auto; padding: 0 !important; margin: 0 !important;
+  width: 220px !important; height: auto !important; overflow-y: auto; padding: 0 0 64px !important; margin: 0 !important;
   background: transparent !important; border: 0 !important; scrollbar-width: none;
 }
 html.mat-article nav.ltx_page_navbar .ltx_TOC { padding: 0 !important; margin: 0 !important; background: transparent !important; border: 0 !important; }
@@ -212,15 +426,35 @@ html.mat-article nav.ltx_page_navbar a:hover { background: rgba(127, 127, 127, .
 html.mat-article nav.ltx_page_navbar li { list-style: none; margin: 0 !important; padding: 0 !important; }
 html.mat-article nav.ltx_page_navbar ol, html.mat-article nav.ltx_page_navbar ul { margin: 0 !important; padding: 0 0 0 10px !important; }
 html.mat-article nav.ltx_page_navbar .ltx_tag { color: var(--f-muted) !important; }
-html.mat-article nav.ltx_page_navbar * { font-weight: 400 !important; }
-@media (max-width: 1099px) { html.mat-article nav.ltx_page_navbar { display: none !important; } }
+html.mat-article nav.ltx_page_navbar :is(a, span, li, ol, ul) { font-weight: 400 !important; }
+@media (max-width: 1099px) {
+  html.mat-article nav.ltx_page_navbar { display: none !important; }
+  html.mat-article #mat-toc-btn {
+    display: block; position: fixed; z-index: 51; left: 12px; bottom: 62px; padding: 8px 14px;
+    border: 0; border-radius: 9999px; background: var(--f-link); color: #fff;
+    font: 700 14px/18px var(--f-font); cursor: pointer;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .25);
+  }
+  html.mat-article.mat-toc-open nav.ltx_page_navbar {
+    display: block !important; z-index: 55 !important; left: 0 !important; top: 0 !important; bottom: 0;
+    width: min(290px, 85vw) !important; padding: 14px 8px 64px !important;
+    background: var(--f-bg) !important; border-right: 1px solid var(--f-line) !important;
+    box-shadow: 4px 0 24px rgba(0, 0, 0, .3);
+  }
+}
 
-html.mat-article .arxiv-html-footer, html.mat-article .ds-site-footer { background: var(--f-bg) !important; color: var(--f-muted) !important; border-color: var(--f-line) !important; }
+html.mat-article .arxiv-html-footer, html.mat-article .ds-site-footer, html.mat-article .ar5iv-footer, html.mat-article .ltx_page_footer { background: var(--f-bg) !important; color: var(--f-muted) !important; border-color: var(--f-line) !important; }
 /* На телефоне широкие таблицы и формулы не должны раздвигать страницу — они прокручиваются у себя. */
 html.mat-article .ltx_page_main { box-sizing: border-box; }
 html.mat-article, html.mat-article body { overflow-x: clip; }
-html.mat-article .ltx_tabular, html.mat-article .ltx_table { display: block; max-width: 100%; overflow-x: auto; }
+html.mat-article .ltx_table { display: block; max-width: 100%; overflow-x: auto; }
+html.mat-article table.ltx_tabular:not(.ltx_table table) { display: block; max-width: 100%; overflow-x: auto; }
 @media (max-width: 680px) { html.mat-article .ltx_page_main { border: 0; } }
+
+/* Запас прокрутки снизу при открытом MathPad на Android (для всех тем, включая Plain Light/Dark). */
+html.mat-android.mat-keypad-open body {
+  padding-bottom: max(220px, 38vh) !important;
+}
 
 /* Прокрутку при вставке перевода держит content.js (keepScroll); родная привязка Chrome/Firefox
    сработала бы второй раз поверх неё. */
@@ -236,7 +470,7 @@ html, body { overflow-anchor: none; }
   100% { opacity: 1; }
 }
 
-html body .mat-tr-loading {
+html:not(.mat-android) body .mat-tr-loading {
   --mat-skel-base: rgba(120, 120, 120, 0.16);
   --mat-skel-shine: rgba(255, 255, 255, 0.55);
   color: transparent !important;
@@ -244,40 +478,41 @@ html body .mat-tr-loading {
   text-decoration-color: transparent !important;
   user-select: none !important;
 }
-html body .mat-tr-loading.mat-tr-rel {
+html:not(.mat-android) body .mat-tr-loading.mat-tr-rel {
   position: relative !important;
 }
-html body .mat-tr-loading * {
+html:not(.mat-android) body .mat-tr-loading :is(a, span, b, strong, i, em, u, s, sub, sup, small, mark, code, label, font) {
   color: transparent !important;
   -webkit-text-fill-color: transparent !important;
   text-decoration-color: transparent !important;
 }
-html body .mat-tr-loading img,
-html body .mat-tr-loading svg,
-html body .mat-tr-loading mjx-container,
-html body .mat-tr-loading .MathJax,
-html body .mat-tr-loading .katex {
+html:not(.mat-android) body .mat-tr-loading img,
+html:not(.mat-android) body .mat-tr-loading svg,
+html:not(.mat-android) body .mat-tr-loading math,
+html:not(.mat-android) body .mat-tr-loading mjx-container,
+html:not(.mat-android) body .mat-tr-loading .MathJax,
+html:not(.mat-android) body .mat-tr-loading .katex {
   opacity: 0.12 !important;
   transition: opacity 180ms ease;
 }
 
 /* Палитры под все темы (0% синевы) */
-html.mat-winter[data-mat-winter="dark"] body .mat-tr-loading,
-html.mat-feed-dark body .mat-tr-loading {
+html:not(.mat-android).mat-winter[data-mat-winter="dark"] body .mat-tr-loading,
+html:not(.mat-android).mat-feed-dark body .mat-tr-loading {
   --mat-skel-base: rgba(255, 255, 255, 0.085);
   --mat-skel-shine: rgba(255, 255, 255, 0.24);
 }
-html.mat-winter[data-mat-winter="light"] body .mat-tr-loading {
+html:not(.mat-android).mat-winter[data-mat-winter="light"] body .mat-tr-loading {
   --mat-skel-base: rgba(18, 18, 18, 0.085);
   --mat-skel-shine: rgba(255, 255, 255, 0.80);
 }
-html.mat-dark:not(.mat-winter) body .mat-tr-loading {
+html:not(.mat-android).mat-dark:not(.mat-winter) body .mat-tr-loading {
   --mat-skel-base: rgba(0, 0, 0, 0.11);
-  --mat-skel-shine: rgba(255, 255, 255, 0.62);
+  --mat-skel-shine: rgba(0, 0, 0, 0.28);
 }
 
 /* Многострочные морозные полоски: шиммер маскируется строго внутри полосок, промежутки чистые */
-html body .mat-tr-loading::after {
+html:not(.mat-android) body .mat-tr-loading::after {
   content: "" !important;
   position: absolute !important;
   inset: var(--mat-pt, 2px) var(--mat-pr, 0px) var(--mat-pb, 2px) var(--mat-pl, 0px) !important;
@@ -306,7 +541,7 @@ html body .mat-tr-loading::after {
 }
 
 /* Однострочный блок: одна аккуратная pill-полоска */
-html body .mat-tr-loading.mat-tr-1line::after {
+html:not(.mat-android) body .mat-tr-loading.mat-tr-1line::after {
   -webkit-mask-image: none;
   mask-image: none;
   top: calc(var(--mat-pt, 0px) + 0.18em) !important;
@@ -314,36 +549,18 @@ html body .mat-tr-loading.mat-tr-1line::after {
   border-radius: 6px !important;
 }
 
-/* Плавное проявление (120 Гц compositor-only, без белой вспышки в классической dark) */
-.mat-tr-reveal {
+/* Плавное проявление (120 Гц compositor-only на десктопе; на Android без анимации) */
+html:not(.mat-android) .mat-tr-reveal {
   animation: mat-tr-fadein 240ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+html.mat-android .mat-tr-reveal {
+  animation: none !important;
+  transition: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html body .mat-tr-loading::after,
-  .mat-tr-reveal {
+  html:not(.mat-android) body .mat-tr-loading::after,
+  html:not(.mat-android) .mat-tr-reveal {
     animation: none !important;
   }
-}
-
-/* Android WebView: не прячем английский текст за 28-секундными серыми полосками на слабой LTE-сети —
-   текст сразу читается на английском и плавно заменяется русским по мере прихода батча. */
-html.mat-android body .mat-tr-loading,
-html.mat-android body .mat-tr-loading * {
-  color: inherit !important;
-  -webkit-text-fill-color: unset !important;
-  text-decoration-color: currentColor !important;
-  user-select: auto !important;
-}
-html.mat-android body .mat-tr-loading img,
-html.mat-android body .mat-tr-loading svg,
-html.mat-android body .mat-tr-loading mjx-container,
-html.mat-android body .mat-tr-loading .MathJax,
-html.mat-android body .mat-tr-loading .katex {
-  opacity: 1 !important;
-}
-html.mat-android body .mat-tr-loading::after {
-  content: none !important;
-  display: none !important;
-  animation: none !important;
 }

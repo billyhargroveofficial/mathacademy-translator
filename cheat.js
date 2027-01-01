@@ -16,27 +16,30 @@
   const XP_KEY = 'mat-xp-count';
   const XP_GOAL_KEY = 'mat-xp-goal';
 
-  let collapsed = false;
+  let collapsed = true;
   let openState = { id: false, deriv: false, integ: true, geom: false, stat: false, graph: false };
   let scale = 1.0;
   let pos = null;
   let xpCount = 0;
   let xpGoal = 120;
 
+  const clampXp = (v) => Math.max(0, Math.min(99999, Math.round(v)));
+  const clampXpGoal = (v) => Math.max(1, Math.min(99999, Math.round(v)));
+
   try {
     const savedCol = localStorage.getItem(COLLAPSE_KEY);
-    if (savedCol === '1' || savedCol === '0') collapsed = savedCol === '1';
-    else if (window.innerWidth < 900) collapsed = true;
+    if (savedCol === '0') collapsed = false;
+    else if (savedCol === '1') collapsed = true;
   } catch {}
   try {
     const savedScale = Number(localStorage.getItem(SCALE_KEY));
-    if (Number.isFinite(savedScale) && savedScale >= 0.7 && savedScale <= 2.2) scale = savedScale;
+    if (Number.isFinite(savedScale) && savedScale >= 0.7 && savedScale <= 1.8) scale = savedScale;
   } catch {}
   try {
     const savedXp = Number(localStorage.getItem(XP_KEY));
-    if (Number.isFinite(savedXp)) xpCount = Math.round(savedXp);
+    if (Number.isFinite(savedXp)) xpCount = clampXp(savedXp);
     const savedGoal = Number(localStorage.getItem(XP_GOAL_KEY));
-    if (Number.isFinite(savedGoal) && savedGoal > 0) xpGoal = Math.round(savedGoal);
+    if (Number.isFinite(savedGoal) && savedGoal > 0) xpGoal = clampXpGoal(savedGoal);
   } catch {}
   try {
     const savedOpen = JSON.parse(localStorage.getItem(OPEN_KEY) || 'null');
@@ -62,6 +65,7 @@
   );
 
   function tex(expr) {
+    if (collapsed) return expr;
     const K = globalThis.katex;
     if (K && typeof K.renderToString === 'function') {
       try {
@@ -92,13 +96,32 @@
     }
 
     const trace = (func, cls) => {
-      const steps = 120;
+      const steps = 64;
       const ySpan = yMax - yMin;
+      const xs = [];
+      for (let i = 0; i <= steps; i++) {
+        xs.push(xMin + (i / steps) * (xMax - xMin));
+      }
+      if (xMin < 0 && xMax > 0) {
+        let yZero = NaN, yNeg = NaN, yPos = NaN;
+        try { yZero = func(0); } catch {}
+        try { yNeg = func(-1e-6); } catch {}
+        try { yPos = func(0.02); } catch {}
+        if (Number.isFinite(yZero) && !Number.isFinite(yNeg)) {
+          xs.push(0);
+        } else if (!Number.isFinite(yZero) && Number.isFinite(yPos)) {
+          for (const sx of [0.015, 0.03, 0.05, 0.08]) {
+            if (sx > xMin && sx < xMax) xs.push(sx);
+          }
+        }
+        xs.sort((a, b) => a - b);
+      }
       let d = '';
       let prevY = null;
       let penDown = false;
-      for (let i = 0; i <= steps; i++) {
-        const x = xMin + (i / steps) * (xMax - xMin);
+      for (let i = 0; i < xs.length; i++) {
+        const x = xs[i];
+        if (i > 0 && Math.abs(x - xs[i - 1]) < 1e-9) continue;
         let y;
         try { y = func(x); } catch { y = NaN; }
         if (!Number.isFinite(y) || y < yMin - ySpan * 0.45 || y > yMax + ySpan * 0.45) {
@@ -133,12 +156,12 @@
     { label: '\\tfrac{1}{x}', spec: { fn: (x) => (Math.abs(x) > 0.05 ? 1 / x : NaN), xMin: -3.8, xMax: 3.8, yMin: -3.8, yMax: 3.8 } },
     { label: '\\tfrac{1}{x^2}', spec: { fn: (x) => (Math.abs(x) > 0.06 ? 1 / (x * x) : NaN), xMin: -3.4, xMax: 3.4, yMin: -0.6, yMax: 5.2 } },
     {
-      label: 'e^x,\\,a^x',
+      label: 'e^x,\\,e^{-x}',
       spec: { fn: Math.exp, altFn: (x) => Math.exp(-x), xMin: -2.5, xMax: 2.3, yMin: -0.6, yMax: 6.2, ticks: [[0, 1, '1', 3, 2]] },
     },
     {
       label: '\\ln x',
-      spec: { fn: (x) => (x > 0.02 ? Math.log(x) : NaN), xMin: -0.7, xMax: 5.0, yMin: -2.8, yMax: 2.2, ticks: [[1, 0, '1', 1, 7]] },
+      spec: { fn: (x) => (x > 0 ? Math.log(x) : NaN), xMin: -0.7, xMax: 5.0, yMin: -2.8, yMax: 2.2, ticks: [[1, 0, '1', 1, 7]] },
     },
   ];
 
@@ -156,7 +179,7 @@
 
   const gripEl = document.createElement('span');
   gripEl.className = 'mc-grip';
-  gripEl.title = 'Перетащить шпаргалку';
+  gripEl.title = 'Перетащить шпаргалку (двойной клик — сбросить)';
 
   const scaleWrap = document.createElement('div');
   scaleWrap.className = 'mc-scale-wrap';
@@ -176,6 +199,12 @@
   btnZoomIn.textContent = '+';
   btnZoomIn.title = 'Увеличить формулы';
 
+  const btnCloseCheat = document.createElement('button');
+  btnCloseCheat.type = 'button';
+  btnCloseCheat.id = 'mat-cheat-close';
+  btnCloseCheat.textContent = '×';
+  btnCloseCheat.title = 'Скрыть шпаргалку (Alt+Shift+F)';
+
   scaleWrap.append(btnZoomOut, scaleVal, btnZoomIn);
 
   function applyScale(next, persist = false) {
@@ -192,18 +221,21 @@
     [btnZoomOut, () => applyScale(scale - 0.1, true)],
     [scaleVal, () => applyScale(1.0, true)],
     [btnZoomIn, () => applyScale(scale + 0.1, true)],
+    [btnCloseCheat, () => setCollapsed(true)],
   ]) {
     btn.addEventListener('pointerdown', (e) => e.stopPropagation());
     btn.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
   }
   applyScale(scale, false);
 
-  head.append(gripEl, scaleWrap);
+  head.append(gripEl, scaleWrap, btnCloseCheat);
 
   const secEls = {};
   const secBuilders = {};
   const secRendered = new Set();
-  let katexLoading = false;
+  let katexRetryArmed = false;
+  let chunkRenderRaf = 0;
+  let chunkRenderQueue = [];
 
   function renderSectionNow(key) {
     if (secRendered.has(key)) return;
@@ -213,26 +245,67 @@
     const body = sec.querySelector('.mc-sec-body');
     if (!body) return;
     body.innerHTML = builder();
-    secRendered.add(key);
+    if (globalThis.katex) {
+      secRendered.add(key);
+    } else if (!katexRetryArmed) {
+      katexRetryArmed = true;
+      if (document.readyState === 'complete') {
+        let tries = 0;
+        const pollKatex = () => {
+          if (globalThis.katex) {
+            katexRetryArmed = false;
+            renderOpenSections();
+          } else if (++tries < 15) {
+            setTimeout(pollKatex, 120);
+          } else {
+            katexRetryArmed = false;
+          }
+        };
+        setTimeout(pollKatex, 80);
+      } else {
+        window.addEventListener('load', () => {
+          katexRetryArmed = false;
+          renderOpenSections();
+        }, { once: true });
+      }
+    }
+  }
+
+  function pumpChunkRender() {
+    chunkRenderRaf = 0;
+    if (collapsed || !panel.isConnected) {
+      chunkRenderQueue.length = 0;
+      return;
+    }
+    while (chunkRenderQueue.length) {
+      const key = chunkRenderQueue.shift();
+      if (!openState[key] || secRendered.has(key)) continue;
+      renderSectionNow(key);
+      break;
+    }
+    if (chunkRenderQueue.length) {
+      chunkRenderRaf = requestAnimationFrame(pumpChunkRender);
+    } else {
+      scheduleApplyPos();
+    }
   }
 
   function renderOpenSections() {
-    if (collapsed) return;
+    if (collapsed || !panel.isConnected) return;
     const needKeys = Object.keys(secEls).filter((k) => openState[k] && !secRendered.has(k));
-    if (!needKeys.length) return;
-    if (!globalThis.katex && typeof window.__matEnsureKatex === 'function') {
-      if (katexLoading) return;
-      katexLoading = true;
-      window.__matEnsureKatex()
-        .catch(() => {})
-        .finally(() => {
-          katexLoading = false;
-          renderOpenSections();
-        });
+    if (!needKeys.length) {
+      scheduleApplyPos();
       return;
     }
-    for (const k of needKeys) renderSectionNow(k);
-    if (typeof applyPos === 'function') applyPos();
+    // Первая открытая секция рендерится синхронно (<15ms), остальные — по 1 за rAF
+    renderSectionNow(needKeys.shift());
+    scheduleApplyPos();
+    if (needKeys.length) {
+      for (const k of needKeys) {
+        if (!chunkRenderQueue.includes(k)) chunkRenderQueue.push(k);
+      }
+      if (!chunkRenderRaf) chunkRenderRaf = requestAnimationFrame(pumpChunkRender);
+    }
   }
 
   function mkSection(key, title, bodyBuilder) {
@@ -374,9 +447,16 @@
   const xpInput = document.createElement('input');
   xpInput.id = 'mat-xp-input';
   xpInput.type = 'text';
-  xpInput.inputMode = window.__matAndroidInk ? 'text' : 'numeric';
-  xpInput.placeholder = '+15, -5, =44';
+  xpInput.inputMode = 'text';
+  xpInput.enterKeyHint = 'done';
+  xpInput.spellcheck = false;
+  xpInput.placeholder = '+15, =44, /120';
   xpInput.autocomplete = 'off';
+
+  const isTouchLike = () => !!(
+    window.__matAndroidInk
+    || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches)
+  );
 
   const mkXpBtn = (label, title, onClick, extraCls = '') => {
     const b = document.createElement('button');
@@ -384,21 +464,32 @@
     b.className = 'mc-xp-btn' + (extraCls ? ' ' + extraCls : '');
     b.textContent = label;
     if (title) b.title = title;
-    b.addEventListener('pointerdown', (e) => e.stopPropagation());
-    b.addEventListener('click', (e) => { e.stopPropagation(); onClick(); });
+    b.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      e.preventDefault(); // Не теряем фокус xpInput раньше click
+    });
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onClick();
+    });
     return b;
   };
 
+  let xpDirty = false;
+  let btnGoalEdit = null;
   function renderXp() {
     xpVal.textContent = String(xpCount);
     xpUnit.textContent = `/ ${xpGoal} XP`;
-    const pct = xpGoal > 0 ? Math.max(0, Math.min(100, (xpCount / xpGoal) * 100)) : 0;
-    xpFill.style.width = `${pct.toFixed(1)}%`;
+    if (btnGoalEdit) btnGoalEdit.textContent = `Цель: ${xpGoal}`;
+    const frac = xpGoal > 0 ? Math.max(0, Math.min(1, xpCount / xpGoal)) : 0;
+    xpFill.style.transform = `scaleX(${frac.toFixed(4)})`;
     xpFill.classList.toggle('mc-xp-done', xpCount >= xpGoal);
   }
 
   function setXp(val) {
-    xpCount = Math.round(val);
+    if (!Number.isFinite(val)) return;
+    xpDirty = true;
+    xpCount = clampXp(val);
     try { localStorage.setItem(XP_KEY, String(xpCount)); } catch {}
     try { window.MatNative?.onXpChanged?.(xpCount, xpGoal); } catch {}
     renderXp();
@@ -406,41 +497,125 @@
 
   function setXpGoal(val) {
     if (!Number.isFinite(val) || val <= 0) return;
-    xpGoal = Math.round(val);
+    xpDirty = true;
+    xpGoal = clampXpGoal(val);
     try { localStorage.setItem(XP_GOAL_KEY, String(xpGoal)); } catch {}
     try { window.MatNative?.onXpChanged?.(xpCount, xpGoal); } catch {}
     renderXp();
   }
 
-  function applyInput(sign = 1) {
-    const raw = xpInput.value.trim().replace(',', '.');
-    if (!raw) return;
-    if (raw.startsWith('/')) {
-      const g = Number(raw.slice(1).trim());
-      if (Number.isFinite(g) && g > 0) setXpGoal(g);
-    } else if (raw.startsWith('=')) {
-      const v = Number(raw.slice(1).trim());
-      if (Number.isFinite(v)) setXp(v);
-    } else {
-      const v = Number(raw);
-      if (Number.isFinite(v)) setXp(xpCount + (raw.startsWith('-') || raw.startsWith('+') ? v : sign * v));
-    }
-    xpInput.value = '';
+  let invalidShakeTid = 0;
+  function flashXpInvalid() {
+    xpInput.classList.remove('mc-xp-invalid');
+    void xpInput.offsetWidth;
+    xpInput.classList.add('mc-xp-invalid');
+    clearTimeout(invalidShakeTid);
+    invalidShakeTid = setTimeout(() => xpInput.classList.remove('mc-xp-invalid'), 320);
   }
 
-  const btnSub = mkXpBtn('−', 'Вычесть введённое число', () => applyInput(-1));
-  const btnAdd = mkXpBtn('+', 'Добавить введённое число', () => applyInput(1));
+  function applyInput(sign = 1) {
+    const raw = xpInput.value.trim().replace(',', '.');
+    if (!raw) return false;
+    let applied = false;
+    if (raw.startsWith('/')) {
+      const rest = raw.slice(1).trim();
+      const g = rest ? Number(rest) : NaN;
+      if (Number.isFinite(g) && g > 0) {
+        setXpGoal(g);
+        applied = true;
+      }
+    } else if (raw.startsWith('=')) {
+      const rest = raw.slice(1).trim();
+      const v = rest ? Number(rest) : NaN;
+      if (Number.isFinite(v)) {
+        setXp(v);
+        applied = true;
+      }
+    } else {
+      const v = Number(raw);
+      if (Number.isFinite(v)) {
+        const delta = raw.startsWith('-') ? v : sign * Math.abs(v);
+        setXp(xpCount + delta);
+        applied = true;
+      }
+    }
+    if (applied) {
+      xpInput.value = '';
+      xpInput.classList.remove('mc-xp-invalid');
+      return true;
+    }
+    flashXpInvalid();
+    return false;
+  }
+
+  let resetConfirmTid = 0;
+  let resetArmed = false;
+  let btnReset = null;
+  function disarmReset() {
+    clearTimeout(resetConfirmTid);
+    resetConfirmTid = 0;
+    resetArmed = false;
+    if (btnReset) {
+      btnReset.textContent = '↺ 0';
+      btnReset.classList.remove('mc-xp-confirm');
+    }
+  }
+
+  function positionXpPop() {
+    xpPop.style.marginRight = '0px';
+    if (!xpBox.classList.contains('mat-xp-open')) return;
+    const drawBar = document.getElementById('mat-draw-bar');
+    if (!drawBar || drawBar.closest('.mat-draw-hidden')) return;
+    const br = drawBar.getBoundingClientRect();
+    if (br.width <= 0 || br.height <= 0) return;
+    const pr = xpPop.getBoundingClientRect();
+    if (pr.width <= 0 || pr.height <= 0) return;
+    const overlapX = pr.right > br.left - 6 && pr.left < br.right + 6;
+    const overlapY = pr.bottom > br.top - 6 && pr.top < br.bottom + 6;
+    if (overlapX && overlapY) {
+      const needed = Math.ceil(pr.right - br.left + 8);
+      const maxSafe = Math.max(0, Math.floor(pr.left - 8));
+      const shift = Math.min(needed, maxSafe);
+      if (shift > 0) xpPop.style.marginRight = `${shift}px`;
+    }
+  }
+
+  function setXpOpen(open) {
+    if (!open) disarmReset();
+    xpBox.classList.toggle('mat-xp-open', open);
+    if (open) positionXpPop();
+  }
+
+  const btnSub = mkXpBtn('−', 'Вычесть введённое число', () => { disarmReset(); applyInput(-1); });
+  const btnAdd = mkXpBtn('+', 'Добавить введённое число', () => { disarmReset(); applyInput(1); });
   xpInputRow.append(xpInput, btnSub, btnAdd);
 
   xpInput.addEventListener('pointerdown', (e) => e.stopPropagation());
+  xpInput.addEventListener('focus', () => {
+    disarmReset();
+    if (xpInput.value) {
+      setTimeout(() => {
+        if (document.activeElement === xpInput) {
+          try {
+            if (xpInput.value.startsWith('/')) xpInput.setSelectionRange(1, xpInput.value.length);
+            else xpInput.select();
+          } catch {}
+        }
+      }, 0);
+    }
+  });
   xpInput.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.key === 'Enter') {
       e.preventDefault();
-      applyInput(1);
+      disarmReset();
+      const ok = applyInput(1);
+      if (ok && isTouchLike()) xpInput.blur();
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      xpBox.classList.remove('mat-xp-open');
+      disarmReset();
+      xpInput.value = '';
+      setXpOpen(false);
       xpInput.blur();
     }
   });
@@ -448,16 +623,37 @@
   const xpQuick = document.createElement('div');
   xpQuick.className = 'mc-xp-quick';
   for (const d of [-5, -1, 5, 10]) {
-    xpQuick.append(mkXpBtn(d > 0 ? `+${d}` : `${d}`, `${d > 0 ? 'Добавить' : 'Вычесть'} ${Math.abs(d)} XP`, () => setXp(xpCount + d)));
+    xpQuick.append(mkXpBtn(d > 0 ? `+${d}` : `${d}`, `${d > 0 ? 'Добавить' : 'Вычесть'} ${Math.abs(d)} XP`, () => { disarmReset(); setXp(xpCount + d); }));
   }
 
   const xpFoot = document.createElement('div');
   xpFoot.className = 'mc-xp-foot';
-  const xpHint = document.createElement('span');
-  xpHint.className = 'mc-xp-hint';
-  xpHint.textContent = '=N · /цель';
-  const btnReset = mkXpBtn('↺ 0', 'Обнулить счётчик', () => setXp(0), 'mc-xp-reset');
-  xpFoot.append(xpHint, btnReset);
+  btnGoalEdit = document.createElement('button');
+  btnGoalEdit.type = 'button';
+  btnGoalEdit.className = 'mc-xp-goal-btn';
+  btnGoalEdit.title = 'Изменить цель XP (формат /N)';
+  btnGoalEdit.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); });
+  btnGoalEdit.addEventListener('click', (e) => {
+    e.stopPropagation();
+    disarmReset();
+    xpInput.value = `/${xpGoal}`;
+    xpInput.focus();
+    try { xpInput.setSelectionRange(1, xpInput.value.length); } catch {}
+  });
+  btnReset = mkXpBtn('↺ 0', 'Обнулить счётчик (нажмите дважды)', () => {
+    if (!resetArmed) {
+      resetArmed = true;
+      btnReset.textContent = 'Точно? 0';
+      btnReset.classList.add('mc-xp-confirm');
+      clearTimeout(resetConfirmTid);
+      resetConfirmTid = setTimeout(disarmReset, 3000);
+      return;
+    }
+    disarmReset();
+    xpInput.value = '';
+    setXp(0);
+  }, 'mc-xp-reset');
+  xpFoot.append(btnGoalEdit, btnReset);
 
   xpPop.append(xpInputRow, xpQuick, xpFoot);
 
@@ -483,23 +679,38 @@
   xpPill.addEventListener('pointerdown', (e) => e.stopPropagation());
   xpPill.addEventListener('click', (e) => {
     e.stopPropagation();
-    const open = xpBox.classList.toggle('mat-xp-open');
-    if (open && !window.__matAndroidInk) setTimeout(() => xpInput.focus(), 20);
+    const open = !xpBox.classList.contains('mat-xp-open');
+    setXpOpen(open);
+    if (open && !isTouchLike()) setTimeout(() => xpInput.focus(), 20);
+    else if (!open) xpInput.blur();
   });
 
   document.addEventListener('pointerdown', (e) => {
     if (xpBox.classList.contains('mat-xp-open') && !xpBox.contains(e.target)) {
-      xpBox.classList.remove('mat-xp-open');
+      setXpOpen(false);
+      if (document.activeElement === xpInput) xpInput.blur();
     }
   }, true);
+
+  addEventListener('pageshow', (e) => {
+    if (e && e.persisted) {
+      try {
+        const sx = Number(localStorage.getItem(XP_KEY));
+        if (Number.isFinite(sx)) xpCount = clampXp(sx);
+        const sg = Number(localStorage.getItem(XP_GOAL_KEY));
+        if (Number.isFinite(sg) && sg > 0) xpGoal = clampXpGoal(sg);
+        renderXp();
+      } catch {}
+    }
+  }, { passive: true });
 
   addEventListener('storage', (e) => {
     if (e.key === XP_KEY) {
       const v = Number(e.newValue);
-      if (Number.isFinite(v)) { xpCount = Math.round(v); renderXp(); }
+      if (Number.isFinite(v)) { xpCount = clampXp(v); renderXp(); }
     } else if (e.key === XP_GOAL_KEY) {
       const g = Number(e.newValue);
-      if (Number.isFinite(g) && g > 0) { xpGoal = Math.round(g); renderXp(); }
+      if (Number.isFinite(g) && g > 0) { xpGoal = clampXpGoal(g); renderXp(); }
     } else if (e.key === SCALE_KEY) {
       const s = Number(e.newValue);
       if (Number.isFinite(s)) applyScale(s, false);
@@ -530,57 +741,114 @@
     return { vw: cw, vh: ch };
   }
 
+  let posRaf = 0;
+  function scheduleApplyPos() {
+    if (xpBox.classList.contains('mat-xp-open')) positionXpPop();
+    if (collapsed || posRaf) return;
+    posRaf = requestAnimationFrame(() => { posRaf = 0; applyPos(); });
+  }
+
   function applyPos() {
-    if (!pos) return;
+    if (collapsed || !panel.isConnected) return;
     const { vw, vh } = getViewportDims();
-    const w = Math.min(panel.offsetWidth || 260, vw - 12);
-    const h = Math.min(panel.offsetHeight || 160, vh - 12);
-    const bottomReserve = 62;
-    const x = Math.max(6, Math.min(vw - w - 6, pos.x));
-    const maxY = Math.max(6, vh - Math.min(h, 120) - bottomReserve);
-    const y = Math.max(6, Math.min(maxY, pos.y));
-    panel.style.left = `${x}px`;
-    panel.style.top = `${y}px`;
-    panel.style.maxHeight = `${Math.max(120, vh - y - bottomReserve)}px`;
+    if (pos) {
+      const minPanelW = Math.min(160, Math.max(120, vw - 12));
+      const w = Math.min(panel.offsetWidth || 260, Math.max(minPanelW, vw - 12));
+      const h = Math.min(panel.offsetHeight || 160, vh - 12);
+      const bottomReserve = 62;
+      const maxX = Math.max(6, Math.min(vw - minPanelW - 12, vw - Math.min(w, 220) - 12));
+      const x = Math.max(6, Math.min(maxX, pos.x));
+      const maxY = Math.max(6, vh - Math.min(h, 120) - bottomReserve);
+      const y = Math.max(6, Math.min(maxY, pos.y));
+      pos = { x, y };
+      panel.style.left = `${x}px`;
+      panel.style.top = `${y}px`;
+      panel.style.maxHeight = `${Math.max(120, vh - y - bottomReserve)}px`;
+      panel.style.maxWidth = `${Math.max(minPanelW, vw - x - 12)}px`;
+    } else {
+      panel.style.maxWidth = '';
+    }
+    const hasOpenSec = Object.values(openState).some(Boolean);
+    let needsScrim = false;
+    if (hasOpenSec) {
+      const pr = panel.getBoundingClientRect();
+      const contentEl = document.querySelector('#wrap #content, #wrap #questions, #wrap #stepsFrame, #wrap > div:not(#header):not(#topBarContainer)') || document.getElementById('wrap');
+      if (contentEl) {
+        const cr = contentEl.getBoundingClientRect();
+        needsScrim = cr.width > 0 && pr.right > cr.left - 4 && pr.left < cr.right + 4 && pr.bottom > cr.top && pr.top < cr.bottom;
+      } else {
+        needsScrim = vw <= 1360;
+      }
+    }
+    panel.classList.toggle('mc-scrim', needsScrim);
+
+    const canScrollY = panel.scrollHeight > panel.clientHeight + 2;
+    const canScrollX = panel.scrollWidth > panel.clientWidth + 2;
+    panel.classList.toggle('mc-scrollable', canScrollY || canScrollX);
+    panel.classList.toggle('mc-overflow-x', canScrollX);
   }
 
   let drag = null;
+  head.addEventListener('dblclick', (e) => {
+    if (e.target.closest('button, input')) return;
+    e.stopPropagation();
+    e.preventDefault();
+    pos = null;
+    try { localStorage.removeItem(POS_KEY); } catch {}
+    panel.style.left = '';
+    panel.style.top = '';
+    panel.style.maxHeight = '';
+    panel.style.maxWidth = '';
+    applyPos();
+  });
   head.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || e.target.closest('button, input')) return;
+    if (e.button !== 0 || !e.isPrimary || drag || e.target.closest('button, input')) return;
     e.stopPropagation();
     e.preventDefault();
     const r = panel.getBoundingClientRect();
-    drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
-    head.setPointerCapture(e.pointerId);
+    drag = { pointerId: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top };
+    try { head.setPointerCapture(e.pointerId); } catch {}
   });
   head.addEventListener('pointermove', (e) => {
-    if (!drag) return;
+    if (!drag || e.pointerId !== drag.pointerId) return;
     e.stopPropagation();
     pos = { x: e.clientX - drag.dx, y: e.clientY - drag.dy };
     applyPos();
   });
   const endDrag = (e) => {
     if (!drag) return;
-    e.stopPropagation();
+    if (e && typeof e.pointerId === 'number' && e.pointerId !== drag.pointerId) return;
+    e?.stopPropagation?.();
+    const pid = drag.pointerId;
     drag = null;
+    try { head.releasePointerCapture(pid); } catch {}
+    if (pos) applyPos();
     try { localStorage.setItem(POS_KEY, JSON.stringify(pos)); } catch {}
   };
   head.addEventListener('pointerup', endDrag);
   head.addEventListener('pointercancel', endDrag);
   head.addEventListener('lostpointercapture', endDrag);
+  window.addEventListener('blur', () => { if (drag) endDrag(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && drag) endDrag(); });
 
   let prevKeypadOpen = false;
   function syncTheme() {
     ui.dataset.theme = isDarkTheme() ? 'dark' : 'light';
     const kpOpen = document.documentElement.classList.contains('mat-keypad-open');
-    if (kpOpen && !prevKeypadOpen) {
-      xpBox.classList.remove('mat-xp-open');
+    if (kpOpen !== prevKeypadOpen) {
+      if (kpOpen) setXpOpen(false);
+      prevKeypadOpen = kpOpen;
+      applyPos();
     }
-    prevKeypadOpen = kpOpen;
   }
 
   function setCollapsed(next) {
     collapsed = !!next;
+    if (collapsed && chunkRenderRaf) {
+      cancelAnimationFrame(chunkRenderRaf);
+      chunkRenderRaf = 0;
+      chunkRenderQueue.length = 0;
+    }
     try { localStorage.setItem(COLLAPSE_KEY, collapsed ? '1' : '0'); } catch {}
     ui.classList.toggle('mat-cheat-collapsed', collapsed);
     if (!collapsed) {
@@ -594,11 +862,18 @@
     if (e.altKey && e.shiftKey && e.code === 'KeyF') {
       e.preventDefault();
       setCollapsed(!collapsed);
+      return;
+    }
+    if (e.key === 'Escape' && xpBox.classList.contains('mat-xp-open')) {
+      e.preventDefault();
+      e.stopPropagation();
+      setXpOpen(false);
+      if (document.activeElement === xpInput) xpInput.blur();
     }
   }, true);
 
-  addEventListener('resize', applyPos, { passive: true });
-  window.visualViewport?.addEventListener('resize', applyPos, { passive: true });
+  addEventListener('resize', scheduleApplyPos, { passive: true });
+  window.visualViewport?.addEventListener('resize', scheduleApplyPos, { passive: true });
 
   new MutationObserver(syncTheme).observe(document.documentElement, {
     attributes: true,
@@ -611,18 +886,20 @@
     toggle: () => { setCollapsed(!collapsed); return !collapsed; },
     getXp: () => ({ count: xpCount, goal: xpGoal }),
     syncXpFromNative: (count, goal) => {
+      if (xpDirty) return;
       if (Number.isFinite(count)) {
-        xpCount = Math.round(count);
+        xpCount = clampXp(count);
         try { localStorage.setItem(XP_KEY, String(xpCount)); } catch {}
       }
       if (Number.isFinite(goal) && goal > 0) {
-        xpGoal = Math.round(goal);
+        xpGoal = clampXpGoal(goal);
         try { localStorage.setItem(XP_GOAL_KEY, String(xpGoal)); } catch {}
       }
       renderXp();
     },
     onChange: null,
   };
+  try { window.dispatchEvent(new CustomEvent('mat-cheat-ready')); } catch {}
 
   function mount() {
     if (!document.body) return;
@@ -630,6 +907,11 @@
     syncTheme();
     if (!collapsed) renderOpenSections();
     applyPos();
+    try {
+      document.fonts?.ready?.then(() => {
+        if (!collapsed && panel.isConnected) scheduleApplyPos();
+      });
+    } catch {}
   }
   if (document.body) mount();
   else document.addEventListener('DOMContentLoaded', mount, { once: true });

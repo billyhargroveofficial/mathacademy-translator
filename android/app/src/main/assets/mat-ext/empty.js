@@ -1,0 +1,1 @@
+/* blocked analytics/telemetry script */

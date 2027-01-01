@@ -126,13 +126,26 @@
       .replace(/²/g, '^2')
       .replace(/³/g, '^3');
 
+    // Запятая верхнего уровня (вне скобок функций log(2,8)/nCr(5,2)) -> десятичная точка (RU-раскладка: 1,5 -> 1.5)
+    if (s.includes(',')) {
+      let depth = 0;
+      let norm = '';
+      for (let idx = 0; idx < s.length; idx++) {
+        const c = s[idx];
+        if (c === '(') depth++;
+        else if (c === ')') depth = Math.max(0, depth - 1);
+        norm += (c === ',' && depth === 0) ? '.' : c;
+      }
+      s = norm;
+    }
+
     const tokens = [];
     let i = 0;
     while (i < s.length) {
       const ch = s[i];
       if (/\s/.test(ch)) { i++; continue; }
 
-      // Числа (научная запись только по заглавной E: 1.5E-3, чтобы 2e+1 оставалось 2·e + 1)
+      // Числа (научная запись [eE][+-]?\d+: 1.5e-7, 1e+5, 2e3; при этом 2e, 2e + 1, 2*e+1, e-1 оставляют e константой)
       if (/[0-9.]/.test(ch)) {
         let start = i;
         let hasDot = ch === '.';
@@ -141,11 +154,10 @@
           if (s[i] === '.') hasDot = true;
           i++;
         }
-        if (i < s.length && (s[i] === 'E' || (s[i] === 'e' && s[i + 1] >= '0' && s[i + 1] <= '9'))) {
-          const isUpperE = s[i] === 'E';
+        if (i < s.length && (s[i] === 'e' || s[i] === 'E')) {
           const next = s[i + 1];
           const next2 = s[i + 2];
-          if ((next >= '0' && next <= '9') || (isUpperE && (next === '+' || next === '-') && next2 >= '0' && next2 <= '9')) {
+          if ((next >= '0' && next <= '9') || ((next === '+' || next === '-') && next2 >= '0' && next2 <= '9')) {
             i++;
             if (s[i] === '+' || s[i] === '-') i++;
             while (i < s.length && s[i] >= '0' && s[i] <= '9') i++;
@@ -158,16 +170,24 @@
         continue;
       }
 
-      // Идентификаторы (функции / константы)
+      // Идентификаторы (функции / константы, включая log_<base>)
       if (/[a-zA-Z_]/.test(ch)) {
         let start = i;
         i++;
         while (i < s.length && /[a-zA-Z0-9_]/.test(s[i])) i++;
+        if (
+          /^log_\d+$/i.test(s.slice(start, i))
+          && s[i] === '.'
+          && s[i + 1] >= '0' && s[i + 1] <= '9'
+        ) {
+          i++;
+          while (i < s.length && s[i] >= '0' && s[i] <= '9') i++;
+        }
         tokens.push({ t: 'id', v: s.slice(start, i).toLowerCase() });
         continue;
       }
 
-      if ('+-*/^%!(),|'.includes(ch)) {
+      if ('+-*/^%!°(),|'.includes(ch)) {
         tokens.push({ t: 'op', v: ch });
         i++;
         continue;
@@ -185,7 +205,7 @@
         const prev = withAbs[withAbs.length - 1];
         const canClose = absDepth > 0 && prev && (
           prev.t === 'num' || (prev.t === 'id' && !isFnName(prev.v))
-          || (prev.t === 'op' && (prev.v === ')' || prev.v === '!' || prev.v === '%'))
+          || (prev.t === 'op' && (prev.v === ')' || prev.v === '!' || prev.v === '%' || prev.v === '°'))
         );
         if (canClose) {
           withAbs.push({ t: 'op', v: ')' });
@@ -208,7 +228,7 @@
         const prevEndsVal = (
           prev.t === 'num'
           || (prev.t === 'id' && !isFnName(prev.v))
-          || (prev.t === 'op' && (prev.v === ')' || prev.v === '!' || prev.v === '%'))
+          || (prev.t === 'op' && (prev.v === ')' || prev.v === '!' || prev.v === '%' || prev.v === '°'))
         );
         const curStartsVal = (
           cur.t === 'num'
@@ -238,15 +258,17 @@
     const toRad = (x) => (deg ? (x * Math.PI) / 180 : x);
     const fromRad = (x) => (deg ? (x * 180) / Math.PI : x);
     const snapTrig = (v) => (Math.abs(v) < 1e-15 ? 0 : v);
+    const sinVal = (x) => snapTrig(Math.sin(toRad(x)));
+    const cosVal = (x) => snapTrig(Math.cos(toRad(x)));
     return {
-      sin: (x) => snapTrig(Math.sin(toRad(x))),
-      cos: (x) => snapTrig(Math.cos(toRad(x))),
-      tan: (x) => snapTrig(Math.tan(toRad(x))),
-      tg: (x) => snapTrig(Math.tan(toRad(x))),
-      cot: (x) => snapTrig(1 / Math.tan(toRad(x))),
-      ctg: (x) => snapTrig(1 / Math.tan(toRad(x))),
-      sec: (x) => 1 / Math.cos(toRad(x)),
-      csc: (x) => 1 / Math.sin(toRad(x)),
+      sin: (x) => sinVal(x),
+      cos: (x) => cosVal(x),
+      tan: (x) => { const c = cosVal(x); return c === 0 ? NaN : sinVal(x) / c; },
+      tg: (x) => { const c = cosVal(x); return c === 0 ? NaN : sinVal(x) / c; },
+      cot: (x) => { const s = sinVal(x); return s === 0 ? NaN : cosVal(x) / s; },
+      ctg: (x) => { const s = sinVal(x); return s === 0 ? NaN : cosVal(x) / s; },
+      sec: (x) => { const c = cosVal(x); return c === 0 ? NaN : 1 / c; },
+      csc: (x) => { const s = sinVal(x); return s === 0 ? NaN : 1 / s; },
       asin: (x) => fromRad(Math.asin(x)),
       arcsin: (x) => fromRad(Math.asin(x)),
       acos: (x) => fromRad(Math.acos(x)),
@@ -261,7 +283,9 @@
       acosh: (x) => Math.acosh(x),
       atanh: (x) => Math.atanh(x),
       ln: (x) => Math.log(x),
-      log: (...a) => (a.length >= 2 ? Math.log(a[1]) / Math.log(a[0]) : Math.log10(a[0])),
+      log: (...a) => (a.length >= 2
+        ? (!(a[0] > 0 && a[0] !== 1 && a[1] > 0) ? NaN : Math.log(a[1]) / Math.log(a[0]))
+        : Math.log10(a[0])),
       log10: (x) => Math.log10(x),
       log2: (x) => Math.log2(x),
       lg: (x) => Math.log10(x),
@@ -299,9 +323,19 @@
     };
   }
 
-  const FN_NAMES = new Set(Object.keys(getFuncs(false)));
+  const FUNCS_RAD = getFuncs(false);
+  const FUNCS_DEG = getFuncs(true);
+  const FN_NAMES = new Set(Object.keys(FUNCS_RAD));
+  const LOG_BASE_RE = /^log_(\d+(?:\.\d+)?|e|pi)$/i;
+  function parseLogBaseFn(name) {
+    const m = LOG_BASE_RE.exec(name);
+    if (!m) return null;
+    const bStr = m[1].toLowerCase();
+    const base = bStr === 'e' ? Math.E : bStr === 'pi' ? Math.PI : Number(bStr);
+    return (x) => (!(base > 0 && base !== 1 && x > 0) ? NaN : Math.log(x) / Math.log(base));
+  }
   function isFnName(name) {
-    return FN_NAMES.has(name);
+    return FN_NAMES.has(name) || LOG_BASE_RE.test(name);
   }
 
   function evaluateExpr(raw) {
@@ -322,7 +356,7 @@
       openParens--;
     }
 
-    const funcs = getFuncs(angleMode === 'DEG');
+    const funcs = angleMode === 'DEG' ? FUNCS_DEG : FUNCS_RAD;
     let posIdx = 0;
     const peek = () => tokens[posIdx];
     const next = () => tokens[posIdx++];
@@ -368,10 +402,11 @@
 
     function parsePostfix() {
       let val = parsePrimary();
-      while (peek() && peek().t === 'op' && (peek().v === '!' || peek().v === '%')) {
+      while (peek() && peek().t === 'op' && (peek().v === '!' || peek().v === '%' || peek().v === '°')) {
         const op = next().v;
         if (op === '!') val = factorial(val);
         else if (op === '%') val = val / 100;
+        else if (op === '°') val = angleMode === 'RAD' ? (val * Math.PI) / 180 : val;
       }
       return val;
     }
@@ -395,8 +430,9 @@
 
       if (tok.t === 'id') {
         const name = next().v;
-        // Функция
-        if (funcs[name]) {
+        // Функция (включая log_<base>)
+        const fn = funcs[name] || parseLogBaseFn(name);
+        if (fn) {
           if (peek() && peek().t === 'op' && peek().v === '(') {
             next();
             const args = [];
@@ -410,11 +446,11 @@
             if (!peek() || peek().t !== 'op' || peek().v !== ')') throw new Error('Нет )');
             next();
             if (!args.length) throw new Error('Нужен аргумент');
-            return funcs[name](...args);
+            return fn(...args);
           }
           // Поддержка короткой записи без скобок: sin pi, sqrt 2, ln e (sin 30 * 2 = (sin 30) * 2)
           const arg = parseUnary();
-          return funcs[name](arg);
+          return fn(arg);
         }
         if (CONSTS[name]) return CONSTS[name]();
         throw new Error(`Неизвестно: ${name}`);
@@ -447,18 +483,18 @@
   }
 
   // Поиск красивого точного вида: p/q, pπ/q, p√k/q (для быстрой проверки в MathAcademy!)
-  function approxRational(x, maxDen = 500, eps = 1e-9) {
+  function approxRational(x, maxDen = 500, eps = 1e-11, maxNum = 10000) {
     if (!Number.isFinite(x)) return null;
     const sign = x < 0 ? -1 : 1;
     const ax = Math.abs(x);
-    if (ax < eps || ax > 1e6) return null;
+    if (ax < eps || ax > maxNum + 1) return null;
     let h1 = 1, h2 = 0, k1 = 0, k2 = 1;
     let b = ax;
     for (let iter = 0; iter < 16; iter++) {
       const a = Math.floor(b);
       const h = a * h1 + h2;
       const k = a * k1 + k2;
-      if (k > maxDen) break;
+      if (k > maxDen || h > maxNum) break;
       h2 = h1; h1 = h;
       k2 = k1; k1 = k;
       if (Math.abs(ax - h1 / k1) <= eps * Math.max(1, ax)) {
@@ -477,11 +513,11 @@
     if (n === 0 || Math.abs(n - Math.round(n)) < 1e-11) return '';
 
     // 1. Обыкновенная дробь p/q
-    const r = approxRational(n, 500, 1e-9);
+    const r = approxRational(n, 500, 1e-11, 10000);
     if (r && r.q > 1) return `${r.p}/${r.q}`;
 
     // 2. Кратное π: pπ/q
-    const rp = approxRational(n / Math.PI, 48, 1e-9);
+    const rp = approxRational(n / Math.PI, 48, 1e-11, 100);
     if (rp && rp.p !== 0) {
       const sign = rp.p < 0 ? '-' : '';
       const ap = Math.abs(rp.p);
@@ -489,9 +525,18 @@
       return rp.q === 1 ? `${sign}${num}` : `${sign}${num}/${rp.q}`;
     }
 
-    // 3. Простые радикалы p√k / q (k = 2, 3, 5, 6, 7, 10)
-    for (const k of [2, 3, 5, 6, 7, 10]) {
-      const rk = approxRational(n / Math.sqrt(k), 24, 1e-9);
+    // 2b. Кратное π²: pπ²/q
+    const rp2 = approxRational(n / (Math.PI * Math.PI), 24, 1e-11, 100);
+    if (rp2 && rp2.p !== 0) {
+      const sign = rp2.p < 0 ? '-' : '';
+      const ap = Math.abs(rp2.p);
+      const num = ap === 1 ? 'π²' : `${ap}π²`;
+      return rp2.q === 1 ? `${sign}${num}` : `${sign}${num}/${rp2.q}`;
+    }
+
+    // 3. Бесквадратные радикалы p√k / q (k ∈ [2..30])
+    for (const k of [2, 3, 5, 6, 7, 10, 11, 13, 14, 15, 17, 19, 21, 22, 23, 26, 29, 30]) {
+      const rk = approxRational(n / Math.sqrt(k), 24, 1e-11, 100);
       if (rk && rk.p !== 0) {
         const sign = rk.p < 0 ? '-' : '';
         const ap = Math.abs(rk.p);
@@ -501,6 +546,48 @@
     }
     return '';
   }
+
+  function exactToLatex(exactText) {
+    let sign = '';
+    let body = exactText;
+    if (body.startsWith('-')) {
+      sign = '-';
+      body = body.slice(1);
+    }
+    const conv = (s) => s.replace(/π²/g, '\\pi^2').replace(/π/g, '\\pi').replace(/√(\d+)/g, '\\sqrt{$1}');
+    if (body.includes('/')) {
+      const [num, den] = body.split('/');
+      return `${sign}\\frac{${conv(num)}}{${conv(den)}}`;
+    }
+    return `${sign}${conv(body)}`;
+  }
+
+  function toMathQuillLatex(val, exactText = '') {
+    if (exactText) return exactToLatex(exactText);
+    if (!Number.isFinite(val)) return val > 0 ? '\\infty' : '-\\infty';
+    const formatted = formatNumber(val);
+    const m = formatted.match(/^(-?\d+(?:\.\d+)?)\s*×\s*10\^(-?\d+)$/);
+    if (m) return `${m[1]}\\cdot 10^{${m[2]}}`;
+    return formatted;
+  }
+
+  function toPlainInsertValue(val, exactText = '') {
+    if (exactText) {
+      return exactText.replace(/π²/g, 'pi^2').replace(/π/g, 'pi').replace(/√(\d+)/g, 'sqrt($1)');
+    }
+    if (!Number.isFinite(val)) return val > 0 ? 'infinity' : '-infinity';
+    const formatted = formatNumber(val);
+    const m = formatted.match(/^(-?\d+(?:\.\d+)?)\s*×\s*10\^(-?\d+)$/);
+    if (m) return `${m[1]}e${m[2]}`;
+    return formatted;
+  }
+
+  window.__matBumpWidget = window.__matBumpWidget || ((activeEl) => {
+    for (const id of ['mat-calc-ui', 'mat-gem-ui']) {
+      const n = document.getElementById(id);
+      if (n) n.style.zIndex = (n === activeEl) ? '2147483643' : '2147483642';
+    }
+  });
 
   // =========================================================================
   // DOM-интерфейс калькулятора
@@ -520,6 +607,8 @@
 
   const panel = document.createElement('div');
   panel.id = 'mat-calc-panel';
+  panel.tabIndex = -1;
+  panel.style.outline = 'none';
   if (!showPad) panel.classList.add('mcalc-compact');
 
   // Шапка
@@ -528,15 +617,24 @@
 
   const grip = document.createElement('span');
   grip.className = 'mcalc-grip';
-  grip.title = 'Перетащить калькулятор';
+  grip.title = 'Перетащить калькулятор (двойной клик — сбросить)';
 
   const title = document.createElement('span');
   title.className = 'mcalc-title';
   title.textContent = 'Калькулятор';
 
+  const btnUndo = document.createElement('button');
+  btnUndo.type = 'button';
+  btnUndo.id = 'mat-calc-undo';
+  btnUndo.className = 'mcalc-pill-btn';
+  btnUndo.textContent = '↶';
+  btnUndo.title = 'Отменить (⌘Z / Ctrl+Z)';
+  btnUndo.disabled = true;
+
   const btnAngle = document.createElement('button');
   btnAngle.type = 'button';
-  btnAngle.className = 'mcalc-pill-btn' + (angleMode === 'DEG' ? ' active' : '');
+  btnAngle.id = 'mat-calc-angle';
+  btnAngle.className = 'mcalc-pill-btn' + (angleMode === 'DEG' ? ' active is-deg' : '');
   btnAngle.textContent = angleMode;
   btnAngle.title = 'Переключить радианы / градусы';
 
@@ -552,7 +650,7 @@
   btnClose.textContent = '×';
   btnClose.title = 'Скрыть калькулятор (Esc / Alt+Shift+K)';
 
-  head.append(grip, title, btnAngle, btnPad, btnClose);
+  head.append(grip, title, btnUndo, btnAngle, btnPad, btnClose);
 
   // История
   const histEl = document.createElement('div');
@@ -566,6 +664,9 @@
   input.id = 'mat-calc-input';
   input.type = 'text';
   input.autocomplete = 'off';
+  input.autocapitalize = 'none';
+  input.autocorrect = 'off';
+  input.enterKeyHint = 'done';
   input.spellcheck = false;
   input.placeholder = 'sin(pi/6) + sqrt(3)^2 ...';
   try { input.value = localStorage.getItem(EXPR_KEY) || ''; } catch {}
@@ -583,7 +684,13 @@
   resultEl.textContent = '= 0';
   resultEl.title = 'Нажми, чтобы скопировать ответ';
 
-  resRow.append(exactEl, resultEl);
+  const insertBtn = document.createElement('button');
+  insertBtn.id = 'mat-calc-insert';
+  insertBtn.type = 'button';
+  insertBtn.textContent = '→';
+  insertBtn.title = 'Вставить в поле ответа';
+
+  resRow.append(exactEl, resultEl, insertBtn);
   display.append(input, resRow);
 
   // Инженерная клавиатура (6 колонок × 5 рядов)
@@ -635,20 +742,142 @@
   ];
 
   let savedCaret = null;
-  function isAndroidApp() { return !!window.__matAndroidInk; }
-  function focusInputDesktop() {
-    if (!isAndroidApp()) input.focus();
+  let lastInteractionInCalc = false;
+  const MAX_UNDO = 64;
+  const undoStack = [];
+  const redoStack = [];
+  let isApplyingUndoRedo = false;
+  let lastEditKind = '';
+  let lastInputAt = 0;
+  let lastSnap = { value: input.value, start: input.value.length, end: input.value.length };
+
+  function syncUndoBtn() {
+    btnUndo.disabled = undoStack.length === 0;
   }
 
-  function insertText(str) {
+  function currentCaretRange() {
     const useCaret = document.activeElement === input || savedCaret === null;
     const start = useCaret ? (input.selectionStart ?? input.value.length) : Math.min(savedCaret, input.value.length);
     const end = useCaret ? (input.selectionEnd ?? input.value.length) : start;
+    return { start, end };
+  }
+
+  function pushUndoBeforeProgrammaticEdit() {
+    const cur = currentCaretRange();
+    lastSnap = { value: input.value, start: cur.start, end: cur.end };
+    undoStack.push({ ...lastSnap });
+    if (undoStack.length > MAX_UNDO) undoStack.shift();
+    redoStack.length = 0;
+    lastEditKind = 'prog';
+    lastInputAt = 0;
+    syncUndoBtn();
+  }
+
+  function syncSnapAfterProgrammaticEdit(caretPos) {
+    const posClamped = Math.max(0, Math.min(caretPos ?? input.value.length, input.value.length));
+    lastSnap = { value: input.value, start: posClamped, end: posClamped };
+  }
+
+  function recordTypedEdit(e) {
+    if (isApplyingUndoRedo) return;
+    const curVal = input.value;
+    const s = input.selectionStart ?? curVal.length;
+    const en = input.selectionEnd ?? s;
+    if (curVal === lastSnap.value) {
+      lastSnap = { value: curVal, start: s, end: en };
+      return;
+    }
+    const now = Date.now();
+    const inputType = e?.inputType || '';
+    const inserted = typeof e?.data === 'string' ? e.data : '';
+    const isSimpleCharInsert = inputType === 'insertText'
+      && inserted.length === 1
+      && !/[\s+\-*/^(),=!]/.test(inserted)
+      && curVal.length === lastSnap.value.length + 1;
+    const shouldCoalesce = isSimpleCharInsert
+      && lastEditKind === 'type-insert'
+      && undoStack.length > 0
+      && (now - lastInputAt) < 450;
+
+    if (!shouldCoalesce) {
+      undoStack.push({ ...lastSnap });
+      if (undoStack.length > MAX_UNDO) undoStack.shift();
+      redoStack.length = 0;
+    }
+    lastEditKind = isSimpleCharInsert ? 'type-insert' : 'type-other';
+    lastInputAt = now;
+    lastSnap = { value: curVal, start: s, end: en };
+    syncUndoBtn();
+  }
+
+  function applySnapshot(snap) {
+    isApplyingUndoRedo = true;
+    try {
+      input.value = snap.value;
+      const s = Math.max(0, Math.min(snap.start ?? snap.value.length, snap.value.length));
+      const en = Math.max(s, Math.min(snap.end ?? s, snap.value.length));
+      savedCaret = en;
+      if (!isTouchLike() || document.activeElement === input) {
+        try { input.setSelectionRange(s, en); } catch {}
+      }
+      lastSnap = { value: snap.value, start: s, end: en };
+      lastEditKind = '';
+      lastInputAt = 0;
+      evaluateAndRender();
+      syncUndoBtn();
+    } finally {
+      isApplyingUndoRedo = false;
+    }
+  }
+
+  function calcUndo() {
+    if (!undoStack.length) return false;
+    const cur = currentCaretRange();
+    redoStack.push({ value: input.value, start: cur.start, end: cur.end });
+    if (redoStack.length > MAX_UNDO) redoStack.shift();
+    applySnapshot(undoStack.pop());
+    return true;
+  }
+
+  function calcRedo() {
+    if (!redoStack.length) return false;
+    const cur = currentCaretRange();
+    undoStack.push({ value: input.value, start: cur.start, end: cur.end });
+    if (undoStack.length > MAX_UNDO) undoStack.shift();
+    applySnapshot(redoStack.pop());
+    return true;
+  }
+
+  function isAndroidApp() { return !!window.__matAndroidInk; }
+  function isTouchLike() {
+    return !!(
+      window.__matAndroidInk
+      || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches)
+    );
+  }
+  function syncInputMode(allowIme = false) {
+    if (window.__matAndroidInk) {
+      input.inputMode = showPad ? 'none' : 'text';
+      return;
+    }
+    input.inputMode = (showPad && isTouchLike() && !allowIme) ? 'none' : 'text';
+  }
+  syncInputMode(false);
+
+  function focusInputDesktop() {
+    if (!isTouchLike()) input.focus();
+  }
+
+  function insertText(str) {
+    syncInputMode(false);
+    const { start, end } = currentCaretRange();
+    pushUndoBeforeProgrammaticEdit();
     input.value = input.value.slice(0, start) + str + input.value.slice(end);
     const caret = start + str.length;
     savedCaret = caret;
-    if (!isAndroidApp() || document.activeElement === input) {
-      input.focus();
+    syncSnapAfterProgrammaticEdit(caret);
+    if (!isTouchLike() || document.activeElement === input) {
+      if (!isTouchLike()) input.focus();
       try { input.setSelectionRange(caret, caret); } catch {}
     } else if (caret === input.value.length) {
       input.scrollLeft = input.scrollWidth;
@@ -656,54 +885,139 @@
     evaluateAndRender();
   }
 
-  for (const k of KEYS) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'mcalc-key' + (k.cls ? ` ${k.cls}` : '');
-    b.textContent = k.lbl;
-    b.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-      e.preventDefault(); // Не теряем фокус с input (и не вызываем лишнюю системную клавиатуру)
-    });
-    b.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (k.act === 'clear') {
-        input.value = '';
-        savedCaret = 0;
-        focusInputDesktop();
-        evaluateAndRender();
-      } else if (k.act === 'back') {
-        const useCaret = document.activeElement === input || savedCaret === null;
-        const s = useCaret ? (input.selectionStart ?? input.value.length) : Math.min(savedCaret, input.value.length);
-        const en = useCaret ? (input.selectionEnd ?? input.value.length) : s;
-        if (s !== en) {
-          input.value = input.value.slice(0, s) + input.value.slice(en);
-          savedCaret = s;
-          if (!isAndroidApp() || document.activeElement === input) {
-            try { input.setSelectionRange(s, s); } catch {}
-          }
-        } else if (s > 0) {
-          input.value = input.value.slice(0, s - 1) + input.value.slice(s);
-          savedCaret = s - 1;
-          if (!isAndroidApp() || document.activeElement === input) {
-            try { input.setSelectionRange(s - 1, s - 1); } catch {}
-          }
-        }
-        focusInputDesktop();
-        evaluateAndRender();
-      } else if (k.act === 'enter') {
-        commitCurrent();
-      } else {
-        insertText(k.ins);
-      }
-    });
-    pad.append(b);
+  let padBuilt = false;
+  function ensurePadBuilt() {
+    if (padBuilt) return;
+    padBuilt = true;
+    const frag = document.createDocumentFragment();
+    for (let idx = 0; idx < KEYS.length; idx++) {
+      const k = KEYS[idx];
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mcalc-key' + (k.cls ? ` ${k.cls}` : '');
+      b.textContent = k.lbl;
+      b.dataset.k = String(idx);
+      frag.append(b);
+    }
+    pad.append(frag);
   }
+
+  function doBackspace() {
+    syncInputMode(false);
+    const { start: s, end: en } = currentCaretRange();
+    if (s !== en) {
+      pushUndoBeforeProgrammaticEdit();
+      input.value = input.value.slice(0, s) + input.value.slice(en);
+      savedCaret = s;
+      syncSnapAfterProgrammaticEdit(s);
+      if (!isTouchLike() || document.activeElement === input) {
+        try { input.setSelectionRange(s, s); } catch {}
+      }
+    } else if (s > 0) {
+      pushUndoBeforeProgrammaticEdit();
+      input.value = input.value.slice(0, s - 1) + input.value.slice(s);
+      savedCaret = s - 1;
+      syncSnapAfterProgrammaticEdit(s - 1);
+      if (!isTouchLike() || document.activeElement === input) {
+        try { input.setSelectionRange(s - 1, s - 1); } catch {}
+      }
+    }
+    focusInputDesktop();
+    evaluateAndRender();
+  }
+
+  let backRepeatDelayTid = 0;
+  let backRepeatIntTid = 0;
+  let backRepeatPid = null;
+  let backRepeatDidRepeat = false;
+  let backRepeatBtn = null;
+
+  function stopBackRepeat() {
+    clearTimeout(backRepeatDelayTid);
+    clearInterval(backRepeatIntTid);
+    backRepeatDelayTid = 0;
+    backRepeatIntTid = 0;
+    backRepeatPid = null;
+    backRepeatBtn = null;
+  }
+
+  pad.addEventListener('pointerdown', (e) => {
+    const btn = e.target.closest('.mcalc-key');
+    if (!btn) return;
+    e.stopPropagation();
+    e.preventDefault(); // Не теряем фокус с input (и не вызываем лишнюю системную клавиатуру)
+    syncInputMode(false);
+    lastInteractionInCalc = true;
+    const k = KEYS[Number(btn.dataset.k)];
+    if (k && k.act === 'back') {
+      stopBackRepeat();
+      backRepeatPid = e.pointerId;
+      backRepeatBtn = btn;
+      backRepeatDidRepeat = false;
+      try { btn.setPointerCapture(e.pointerId); } catch {}
+      backRepeatDelayTid = setTimeout(() => {
+        backRepeatDelayTid = 0;
+        if (!isOpen || !btn.isConnected) {
+          stopBackRepeat();
+          return;
+        }
+        backRepeatDidRepeat = true;
+        doBackspace();
+        backRepeatIntTid = setInterval(() => {
+          if (!isOpen || !btn.isConnected || !input.value) {
+            stopBackRepeat();
+            return;
+          }
+          doBackspace();
+        }, 70);
+      }, 340);
+    }
+  });
+  pad.addEventListener('pointermove', (e) => {
+    if (backRepeatPid === null || e.pointerId !== backRepeatPid || !backRepeatBtn) return;
+    const r = backRepeatBtn.getBoundingClientRect();
+    if (e.clientX < r.left - 12 || e.clientX > r.right + 12 || e.clientY < r.top - 12 || e.clientY > r.bottom + 12) {
+      stopBackRepeat();
+    }
+  });
+  const onBackPointerEnd = (e) => {
+    if (backRepeatPid !== null && e.pointerId === backRepeatPid) stopBackRepeat();
+  };
+  pad.addEventListener('pointerup', onBackPointerEnd);
+  pad.addEventListener('pointercancel', onBackPointerEnd);
+  pad.addEventListener('lostpointercapture', onBackPointerEnd);
+  pad.addEventListener('click', (e) => {
+    const btn = e.target.closest('.mcalc-key');
+    if (!btn) return;
+    e.stopPropagation();
+    lastInteractionInCalc = true;
+    const k = KEYS[Number(btn.dataset.k)];
+    if (!k) return;
+    if (k.act === 'clear') {
+      syncInputMode(false);
+      if (input.value) pushUndoBeforeProgrammaticEdit();
+      input.value = '';
+      savedCaret = 0;
+      syncSnapAfterProgrammaticEdit(0);
+      focusInputDesktop();
+      evaluateAndRender();
+    } else if (k.act === 'back') {
+      if (backRepeatDidRepeat) {
+        backRepeatDidRepeat = false;
+        return;
+      }
+      doBackspace();
+    } else if (k.act === 'enter') {
+      commitCurrent();
+    } else {
+      insertText(k.ins);
+    }
+  });
 
   const hint = document.createElement('div');
   hint.className = 'mcalc-hint';
   hint.innerHTML = isAndroidApp()
-    ? '<span>= — в историю · тап по ответу — копия</span><span>стилус / палец</span>'
+    ? '<span>= — в историю · → — вставить · тап — копия</span><span>стилус / палец</span>'
     : '<span>Enter — в историю · клик по ответу — копия</span><span>Alt+⇧K</span>';
 
   panel.append(head, histEl, display, pad, hint);
@@ -715,10 +1029,127 @@
   let currentResultText = '';
   let currentExactText = '';
   let currentVal = null;
+  let evalSeq = 0;
+  let histNavIdx = -1;
+  let histDraft = '';
+
+  const ANSWER_INPUT_SEL =
+    '.mq-editable-field, #questions input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="range"]), #stepsFrame input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="range"]), .questionWidget input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="range"]), .question input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="range"])';
+  const WIDGET_ROOT_SEL = '#mat-calc-ui, #mat-cheat-ui, #mat-gem-ui, #mat-draw-ui';
+  let lastAnswerTarget = null;
+
+  function isVisibleTarget(el) {
+    if (!el || !el.isConnected) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return false;
+    const cs = getComputedStyle(el);
+    return cs.display !== 'none' && cs.visibility !== 'hidden';
+  }
+
+  function hasAnswerInputsOnPage() {
+    if (typeof window.__matInsertFromCalc === 'function') return true;
+    if (isVisibleTarget(lastAnswerTarget)) return true;
+    const list = document.querySelectorAll(ANSWER_INPUT_SEL);
+    for (let i = 0; i < list.length; i++) {
+      if (!list[i].closest(WIDGET_ROOT_SEL) && isVisibleTarget(list[i])) return true;
+    }
+    return false;
+  }
+
+  function desktopInsertIntoAnswer(latex, plain, decPlain) {
+    let target = isVisibleTarget(lastAnswerTarget) ? lastAnswerTarget : null;
+    if (!target) {
+      const list = document.querySelectorAll(ANSWER_INPUT_SEL);
+      for (let i = 0; i < list.length; i++) {
+        if (!list[i].closest(WIDGET_ROOT_SEL) && isVisibleTarget(list[i])) {
+          target = list[i];
+          break;
+        }
+      }
+    }
+    if (!target) return false;
+    try {
+      const mqField = target.classList?.contains('mq-editable-field')
+        ? target
+        : target.closest?.('.mq-editable-field');
+      if (mqField) {
+        const ta = mqField.querySelector('.mq-textarea textarea, textarea');
+        const mqLatex = String(latex || plain || '');
+        if (!ta || !mqLatex) return false;
+        ta.focus({ preventScroll: true });
+        ta.value = '';
+        ta.dispatchEvent(new Event('paste', { bubbles: true }));
+        ta.value = mqLatex;
+        setTimeout(() => {
+          if (ta.value === mqLatex) {
+            ta.value = '';
+            const fb = String(plain || mqLatex);
+            for (const ch of fb) {
+              if (!document.execCommand('insertText', false, ch)) {
+                ta.value = ch;
+                ta.dispatchEvent(new InputEvent('input', { bubbles: true, data: ch, inputType: 'insertText' }));
+              }
+            }
+          }
+        }, 0);
+        return true;
+      }
+      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') {
+        const isNum = target.tagName === 'INPUT' && String(target.type || '').toLowerCase() === 'number';
+        const ins = isNum ? String(decPlain ?? '').trim() : String(plain ?? '');
+        if (!ins) return false;
+        if (isNum && !/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(ins)) return false;
+        target.focus({ preventScroll: true });
+        if (!isNum && document.execCommand('insertText', false, ins)) return true;
+        let start = target.value.length;
+        let end = start;
+        if (!isNum) {
+          try {
+            if (typeof target.selectionStart === 'number') start = target.selectionStart;
+            if (typeof target.selectionEnd === 'number') end = target.selectionEnd;
+          } catch {}
+        }
+        const nextVal = isNum ? ins : (target.value.slice(0, start) + ins + target.value.slice(end));
+        const proto = target.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+        if (setter) setter.call(target, nextVal);
+        else target.value = nextVal;
+        if (!isNum) {
+          const posC = start + ins.length;
+          try { target.setSelectionRange(posC, posC); } catch {}
+        }
+        target.dispatchEvent(new Event('input', { bubbles: true }));
+        target.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      }
+    } catch {}
+    return false;
+  }
 
   function renderHistory() {
     histEl.innerHTML = '';
     histEl.classList.toggle('has-items', history.length > 0);
+    if (history.length > 0) {
+      const hHead = document.createElement('div');
+      hHead.className = 'mcalc-hist-head';
+      const hLbl = document.createElement('span');
+      hLbl.textContent = 'История';
+      const hClr = document.createElement('button');
+      hClr.type = 'button';
+      hClr.className = 'mcalc-hist-clear';
+      hClr.textContent = 'Очистить';
+      hClr.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); });
+      hClr.addEventListener('click', (e) => {
+        e.stopPropagation();
+        history = [];
+        histNavIdx = -1;
+        try { localStorage.removeItem(HIST_KEY); } catch {}
+        renderHistory();
+        focusInputDesktop();
+      });
+      hHead.append(hLbl, hClr);
+      histEl.append(hHead);
+    }
     for (const item of history) {
       const row = document.createElement('div');
       row.className = 'mcalc-hrow';
@@ -727,8 +1158,11 @@
       ex.textContent = item.expr;
       ex.title = 'Вставить выражение';
       ex.addEventListener('click', () => {
+        if (input.value !== item.expr) pushUndoBeforeProgrammaticEdit();
+        histNavIdx = -1;
         input.value = item.expr;
         savedCaret = input.value.length;
+        syncSnapAfterProgrammaticEdit(savedCaret);
         focusInputDesktop();
         evaluateAndRender();
       });
@@ -748,12 +1182,21 @@
   }
 
   function evaluateAndRender() {
+    evalSeq++;
+    clearTimeout(resultEl._matCopyTid);
+    clearTimeout(exactEl._matCopyTid);
     const raw = input.value;
     try { localStorage.setItem(EXPR_KEY, raw); } catch {}
     currentResultText = '';
     currentExactText = '';
     currentVal = null;
+    delete resultEl.dataset.matOrigText;
+    delete exactEl.dataset.matOrigText;
     exactEl.classList.remove('show');
+    insertBtn.classList.remove('show');
+    resultEl.title = 'Нажми, чтобы скопировать ответ';
+    exactEl.title = 'Точный вид';
+    insertBtn.title = 'Вставить в поле ответа';
 
     if (!raw.trim()) {
       resultEl.className = 'muted';
@@ -772,12 +1215,19 @@
       currentResultText = formatNumber(out.val);
       resultEl.className = '';
       resultEl.textContent = `= ${currentResultText}`;
+      resultEl.title = `${currentResultText} — нажми, чтобы скопировать`;
+      if (hasAnswerInputsOnPage()) insertBtn.classList.add('show');
 
       const exact = findExactForm(out.val);
       if (exact) {
         currentExactText = exact;
         exactEl.textContent = exact;
         exactEl.classList.add('show');
+        const plainExact = toPlainInsertValue(out.val, exact);
+        exactEl.title = isAndroidApp()
+          ? `${exact} — нажми, чтобы вставить`
+          : `${exact} — клик: копировать (${plainExact}), Shift+клик: вставить`;
+        insertBtn.title = `Вставить точный вид (${exact}) · Shift+клик — десятичный`;
       }
     } catch (err) {
       const msg = String(err.message || '');
@@ -795,6 +1245,8 @@
   function commitCurrent() {
     const raw = input.value.trim();
     if (!raw || currentVal === null || !currentResultText) return;
+    pushUndoBeforeProgrammaticEdit();
+    histNavIdx = -1;
     lastAns = currentVal;
     history.unshift({ expr: raw, val: currentVal, text: currentResultText });
     if (history.length > 8) history = history.slice(0, 8);
@@ -802,67 +1254,182 @@
     renderHistory();
     input.value = wrapInsertValue(currentResultText);
     savedCaret = input.value.length;
-    if (!isAndroidApp() || document.activeElement === input) {
+    syncSnapAfterProgrammaticEdit(savedCaret);
+    if (!isTouchLike() || document.activeElement === input) {
       try { input.setSelectionRange(input.value.length, input.value.length); } catch {}
     }
     evaluateAndRender();
     applyPos();
   }
 
+  function flashFeedback(el, label) {
+    const origText = el.dataset.matOrigText || el.textContent;
+    const mySeq = evalSeq;
+    el.dataset.matOrigText = origText;
+    clearTimeout(el._matCopyTid);
+    el.textContent = label;
+    el._matCopyTid = setTimeout(() => {
+      if (mySeq === evalSeq && el.textContent === label) el.textContent = origText;
+      if (mySeq === evalSeq) delete el.dataset.matOrigText;
+    }, 900);
+  }
+
   async function copyValue(el, text) {
     if (!text) return;
+    const mySeq = evalSeq;
     let copied = false;
     if (window.MatNative && typeof window.MatNative.copyToClipboard === 'function') {
       try {
-        window.MatNative.copyToClipboard(text);
-        copied = true;
+        const res = window.MatNative.copyToClipboard(text);
+        if (res !== false) copied = true;
       } catch {}
     }
-    if (!copied) {
+    if (!copied && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       try {
         await navigator.clipboard.writeText(text);
         copied = true;
       } catch {}
     }
     if (!copied) {
+      const prevActive = document.activeElement;
       const ta = document.createElement('textarea');
       ta.value = text;
-      ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none;';
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;pointer-events:none;';
       document.body.append(ta);
-      ta.select();
-      try { if (document.execCommand('copy')) copied = true; } catch {}
+      try {
+        ta.focus({ preventScroll: true });
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        if (document.execCommand('copy')) copied = true;
+      } catch {}
       ta.remove();
+      if (prevActive && prevActive !== ta && typeof prevActive.focus === 'function') {
+        try { prevActive.focus({ preventScroll: true }); } catch {}
+      }
     }
-    if (!copied) return;
-    const prev = el.textContent;
-    el.textContent = 'Скопировано';
-    setTimeout(() => { if (el.textContent === 'Скопировано') el.textContent = prev; }, 900);
+    if (!copied || mySeq !== evalSeq) return;
+    flashFeedback(el, 'Скопировано');
   }
 
+  resultEl.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    lastInteractionInCalc = true;
+  });
+  exactEl.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    lastInteractionInCalc = true;
+  });
+  insertBtn.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    lastInteractionInCalc = true;
+  });
   resultEl.addEventListener('click', (e) => {
     e.stopPropagation();
-    if (currentResultText) copyValue(resultEl, currentResultText);
+    if (currentVal !== null && currentResultText) copyValue(resultEl, toPlainInsertValue(currentVal, ''));
   });
   exactEl.addEventListener('click', (e) => {
     e.stopPropagation();
-    if (currentExactText) copyValue(exactEl, currentExactText);
+    if (!currentExactText || currentVal === null) return;
+    const latex = toMathQuillLatex(currentVal, currentExactText);
+    const plain = toPlainInsertValue(currentVal, currentExactText);
+    const decPlain = toPlainInsertValue(currentVal, '');
+    if (isAndroidApp() || e.shiftKey) {
+      if (typeof window.__matInsertFromCalc === 'function' && window.__matInsertFromCalc(latex, plain, decPlain)) {
+        flashFeedback(exactEl, 'Вставлено');
+        return;
+      }
+      if (!isAndroidApp() && desktopInsertIntoAnswer(latex, plain, decPlain)) {
+        flashFeedback(exactEl, 'Вставлено');
+        return;
+      }
+    }
+    copyValue(exactEl, plain);
+  });
+  insertBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (currentVal === null || !currentResultText) return;
+    const useExact = !!currentExactText && !e.shiftKey;
+    const latex = toMathQuillLatex(currentVal, useExact ? currentExactText : '');
+    const plain = toPlainInsertValue(currentVal, useExact ? currentExactText : '');
+    const decPlain = toPlainInsertValue(currentVal, '');
+    if (typeof window.__matInsertFromCalc === 'function' && window.__matInsertFromCalc(latex, plain, decPlain)) {
+      flashFeedback(resultEl, 'Вставлено');
+      return;
+    }
+    if (!isAndroidApp() && desktopInsertIntoAnswer(latex, plain, decPlain)) {
+      flashFeedback(resultEl, 'Вставлено');
+      return;
+    }
+    copyValue(resultEl, plain);
   });
 
-  input.addEventListener('input', () => {
+  function syncCaretSelection() {
+    const s = input.selectionStart ?? input.value.length;
+    const en = input.selectionEnd ?? s;
+    savedCaret = en;
+    if (input.value === lastSnap.value) {
+      lastSnap = { value: input.value, start: s, end: en };
+    }
+  }
+
+  input.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    lastInteractionInCalc = true;
+    if (!window.__matAndroidInk && isTouchLike()) {
+      syncInputMode(true);
+    }
+  });
+  input.addEventListener('input', (e) => {
+    lastInteractionInCalc = true;
+    histNavIdx = -1;
     savedCaret = input.selectionStart ?? input.value.length;
+    recordTypedEdit(e);
     evaluateAndRender();
   });
+  input.addEventListener('focus', () => {
+    lastInteractionInCalc = true;
+    window.__matBumpWidget(ui);
+  });
+  input.addEventListener('keyup', syncCaretSelection);
+  input.addEventListener('pointerup', syncCaretSelection);
+  input.addEventListener('select', syncCaretSelection);
   input.addEventListener('blur', () => {
     savedCaret = input.selectionStart ?? input.value.length;
+    syncInputMode(false);
   });
   input.addEventListener('keydown', (e) => {
     e.stopPropagation();
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' || (e.key === '=' && !e.ctrlKey && !e.metaKey && !e.altKey)) {
       e.preventDefault();
       commitCurrent();
     } else if (e.key === 'Escape') {
       e.preventDefault();
       setOpen(false);
+    } else if (e.key === 'ArrowUp' && history.length) {
+      e.preventDefault();
+      if (histNavIdx === -1) histDraft = input.value;
+      histNavIdx = Math.min(history.length - 1, histNavIdx + 1);
+      const nextExpr = history[histNavIdx].expr;
+      if (input.value !== nextExpr) pushUndoBeforeProgrammaticEdit();
+      input.value = nextExpr;
+      savedCaret = input.value.length;
+      syncSnapAfterProgrammaticEdit(savedCaret);
+      try { input.setSelectionRange(savedCaret, savedCaret); } catch {}
+      evaluateAndRender();
+    } else if (e.key === 'ArrowDown' && histNavIdx >= 0) {
+      e.preventDefault();
+      histNavIdx--;
+      const nextExpr = histNavIdx === -1 ? histDraft : history[histNavIdx].expr;
+      if (input.value !== nextExpr) pushUndoBeforeProgrammaticEdit();
+      input.value = nextExpr;
+      savedCaret = input.value.length;
+      syncSnapAfterProgrammaticEdit(savedCaret);
+      try { input.setSelectionRange(savedCaret, savedCaret); } catch {}
+      evaluateAndRender();
     }
   });
 
@@ -876,19 +1443,30 @@
     return { vw: cw, vh: ch };
   }
 
-  function applyPos() {
-    if (!pos) return;
-    panel.style.maxHeight = '';
+  let posRaf = 0;
+  function scheduleApplyPos() {
+    if (!isOpen || posRaf) return;
+    posRaf = requestAnimationFrame(() => { posRaf = 0; applyPos(); });
+  }
+
+  function applyPos(cachedHeight = null) {
+    if (!isOpen) return;
     const { vw, vh } = getViewportDims();
+    const kp = document.documentElement.classList.contains('mat-keypad-open');
+    if (!pos) {
+      const defBottom = isTouchLike() ? (kp ? 46 : 60) : 56;
+      panel.style.maxHeight = `${Math.max(120, vh - defBottom - 10)}px`;
+      return;
+    }
+    if (cachedHeight == null) panel.style.maxHeight = '';
     const w = panel.offsetWidth || 316;
-    const h = panel.offsetHeight || 280;
+    const h = cachedHeight != null ? cachedHeight : (panel.offsetHeight || 280);
     const x = Math.max(8, Math.min(vw - w - 8, pos.x));
-    const bottomRes = x < 110
-      ? (document.documentElement.classList.contains('mat-keypad-open') ? 46 : 56)
-      : 8;
+    const bottomRes = (x < 190 || x + w > vw - 135) ? (kp ? 46 : 56) : 8;
     const maxAvailH = Math.max(120, vh - bottomRes - 8);
     const maxY = Math.max(8, vh - Math.min(h, maxAvailH) - bottomRes);
     const y = Math.max(8, Math.min(maxY, pos.y));
+    pos = { x, y };
     panel.style.left = `${x}px`;
     panel.style.top = `${y}px`;
     panel.style.bottom = 'auto';
@@ -896,39 +1474,73 @@
   }
 
   let drag = null;
+  head.addEventListener('dblclick', (e) => {
+    if (e.target.closest('button')) return;
+    e.stopPropagation();
+    e.preventDefault();
+    pos = null;
+    try { localStorage.removeItem(POS_KEY); } catch {}
+    panel.style.left = '';
+    panel.style.top = '';
+    panel.style.bottom = '';
+    panel.style.maxHeight = '';
+    applyPos();
+  });
   head.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || e.target.closest('button')) return;
+    if (e.button !== 0 || !e.isPrimary || drag || e.target.closest('button')) return;
     e.stopPropagation();
     e.preventDefault();
     const r = panel.getBoundingClientRect();
-    drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
-    head.setPointerCapture(e.pointerId);
+    drag = {
+      pointerId: e.pointerId,
+      dx: e.clientX - r.left,
+      dy: e.clientY - r.top,
+      h: panel.offsetHeight || r.height || 280,
+    };
+    try { head.setPointerCapture(e.pointerId); } catch {}
   });
   head.addEventListener('pointermove', (e) => {
-    if (!drag) return;
+    if (!drag || e.pointerId !== drag.pointerId) return;
     e.stopPropagation();
     pos = { x: e.clientX - drag.dx, y: e.clientY - drag.dy };
-    applyPos();
+    applyPos(drag.h);
   });
   const endDrag = (e) => {
     if (!drag) return;
-    e.stopPropagation();
+    if (e && typeof e.pointerId === 'number' && e.pointerId !== drag.pointerId) return;
+    e?.stopPropagation?.();
+    const pid = drag.pointerId;
     drag = null;
+    try { head.releasePointerCapture(pid); } catch {}
+    if (pos) applyPos();
     try { localStorage.setItem(POS_KEY, JSON.stringify(pos)); } catch {}
   };
   head.addEventListener('pointerup', endDrag);
   head.addEventListener('pointercancel', endDrag);
   head.addEventListener('lostpointercapture', endDrag);
+  window.addEventListener('blur', () => { if (drag) endDrag(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && drag) endDrag(); });
 
   function setOpen(next) {
     isOpen = !!next;
+    if (!isOpen) {
+      stopBackRepeat();
+      lastInteractionInCalc = false;
+      if (document.activeElement === input) input.blur();
+    }
     try { localStorage.setItem(OPEN_KEY, isOpen ? '1' : '0'); } catch {}
+    if (isOpen) {
+      window.__matBumpWidget(ui);
+      ensurePadBuilt();
+      if (!histEl.childElementCount && history.length) renderHistory();
+    }
     ui.classList.toggle('mat-calc-hidden', !isOpen);
     toggleBtn.classList.toggle('active', isOpen);
     if (isOpen) {
+      syncInputMode(false);
       applyPos();
       evaluateAndRender();
-      if (!window.__matAndroidInk) {
+      if (!isTouchLike()) {
         setTimeout(() => {
           input.focus();
           try { input.setSelectionRange(input.value.length, input.value.length); } catch {}
@@ -937,9 +1549,46 @@
     }
   }
 
-  for (const b of [toggleBtn, btnAngle, btnPad, btnClose]) {
-    b.addEventListener('pointerdown', (e) => e.stopPropagation());
+  for (const b of [toggleBtn, btnClose]) {
+    b.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      if (b === toggleBtn) window.__matBumpWidget(ui);
+    });
   }
+  for (const b of [btnUndo, btnAngle, btnPad]) {
+    b.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      lastInteractionInCalc = true;
+    });
+  }
+  panel.addEventListener('pointerdown', (e) => {
+    lastInteractionInCalc = true;
+    window.__matBumpWidget(ui);
+    if (e.target !== input && !e.target.closest?.('input, textarea')) {
+      e.preventDefault();
+    }
+  }, true);
+  document.addEventListener('pointerdown', (e) => {
+    if (!ui.contains(e.target)) lastInteractionInCalc = false;
+  }, true);
+  document.addEventListener('focusin', (e) => {
+    const t = e.target;
+    if (!ui.contains(t)) {
+      lastInteractionInCalc = false;
+      if (t && t.nodeType === 1 && !t.closest?.(WIDGET_ROOT_SEL)) {
+        const mq = t.closest?.('.mq-editable-field');
+        if (mq) lastAnswerTarget = mq;
+        else if (t.matches?.('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="range"]), textarea')) {
+          lastAnswerTarget = t;
+        }
+      }
+    }
+  }, true);
+  window.addEventListener('mat:native-ink-active', () => {
+    lastInteractionInCalc = false;
+  });
 
   toggleBtn.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -949,11 +1598,18 @@
     e.stopPropagation();
     setOpen(false);
   });
+  btnUndo.addEventListener('click', (e) => {
+    e.stopPropagation();
+    lastInteractionInCalc = true;
+    calcUndo();
+    focusInputDesktop();
+  });
   btnAngle.addEventListener('click', (e) => {
     e.stopPropagation();
     angleMode = angleMode === 'RAD' ? 'DEG' : 'RAD';
     btnAngle.textContent = angleMode;
     btnAngle.classList.toggle('active', angleMode === 'DEG');
+    btnAngle.classList.toggle('is-deg', angleMode === 'DEG');
     try { localStorage.setItem(ANGLE_KEY, angleMode); } catch {}
     evaluateAndRender();
     focusInputDesktop();
@@ -963,6 +1619,7 @@
     showPad = !showPad;
     btnPad.classList.toggle('active', showPad);
     panel.classList.toggle('mcalc-compact', !showPad);
+    syncInputMode(false);
     try { localStorage.setItem(PAD_KEY, showPad ? '1' : '0'); } catch {}
     applyPos();
     focusInputDesktop();
@@ -972,11 +1629,32 @@
     if (e.altKey && e.shiftKey && e.code === 'KeyK') {
       e.preventDefault();
       setOpen(!isOpen);
+      return;
+    }
+    if (!isOpen) return;
+    const inCalc = ui.contains(document.activeElement)
+      || (e.target instanceof Node && ui.contains(e.target))
+      || lastInteractionInCalc;
+    if (inCalc && e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      return;
+    }
+    if (inCalc && (e.metaKey || e.ctrlKey) && !e.altKey) {
+      const isUndo = e.code === 'KeyZ' && !e.shiftKey;
+      const isRedo = (e.code === 'KeyZ' && e.shiftKey) || (e.code === 'KeyY' && e.ctrlKey && !e.metaKey && !e.shiftKey);
+      if (isUndo || isRedo) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        if (isRedo) calcRedo(); else calcUndo();
+      }
     }
   }, true);
 
-  addEventListener('resize', applyPos, { passive: true });
-  window.visualViewport?.addEventListener('resize', applyPos, { passive: true });
+  addEventListener('resize', scheduleApplyPos, { passive: true });
+  window.visualViewport?.addEventListener('resize', scheduleApplyPos, { passive: true });
 
   let lastKeypadOpen = document.documentElement.classList.contains('mat-keypad-open');
   function syncTheme() {
@@ -997,15 +1675,20 @@
     setOpen,
     toggle: () => { setOpen(!isOpen); return isOpen; },
     eval: (expr) => evaluateExpr(expr),
+    hasRecentInteraction: () => lastInteractionInCalc,
   };
 
   function mount() {
     if (!document.body) return;
     document.body.append(ui);
     syncTheme();
-    renderHistory();
-    evaluateAndRender();
-    if (isOpen) applyPos();
+    syncUndoBtn();
+    if (isOpen) {
+      ensurePadBuilt();
+      renderHistory();
+      evaluateAndRender();
+      applyPos();
+    }
   }
   if (document.body) mount();
   else document.addEventListener('DOMContentLoaded', mount, { once: true });

@@ -2,6 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root {
     color-scheme: light dark;
@@ -32,7 +33,8 @@
   }
   body {
     margin: 0;
-    width: 262px;
+    min-width: 262px;
+    max-width: 100%;
     background: var(--bg);
     color: var(--fg);
     font: 13px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
@@ -66,7 +68,10 @@
     border-radius: 8px;
     background: transparent;
     color: var(--muted);
-    font: 600 11.5px/1.1 inherit;
+    font-family: inherit;
+    font-weight: 600;
+    font-size: 11.5px;
+    line-height: 1.1;
     padding: 8px 6px;
     cursor: pointer;
     transition: background .14s, color .14s, transform .12s;
@@ -106,18 +111,49 @@
   }
   .row.on .sw { background: var(--on); }
   .row.on .sw::after { left: 17px; }
+  .row:focus-visible, #status:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
   .row.off-site { opacity: .45; pointer-events: none; }
   #opts { color: var(--muted); font-size: 12px; }
   #opts:hover { color: var(--fg); }
   #status { display: none; padding: 0 14px 10px; color: var(--muted); font-size: 11px; }
   #status.err { color: var(--err); }
   #note { display: none; padding: 10px 14px; color: var(--muted); font-size: 12px; }
+  #perm-banner {
+    display: none;
+    padding: 10px 14px;
+    border-top: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--fg);
+  }
+  #perm-banner p { margin: 0 0 8px; color: var(--muted); line-height: 1.35; }
+  #perm-btn {
+    appearance: none;
+    width: 100%;
+    border: 0;
+    border-radius: 9px;
+    padding: 8px 10px;
+    background: var(--seg-active);
+    color: var(--seg-active-fg);
+    font-family: inherit;
+    font-weight: 600;
+    font-size: 12px;
+    line-height: 1.2;
+    cursor: pointer;
+  }
+  #perm-btn:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+  #perm-btn:active { transform: scale(0.98); }
+  @media (pointer: coarse) {
+    .row { min-height: 44px; padding: 12px 14px; box-sizing: border-box; }
+    .row small, .theme-head small { display: none; }
+    .seg button { min-height: 40px; padding: 10px 8px; font-size: 12.5px; }
+    #opts { min-height: 44px; font-size: 13px; }
+  }
 </style>
 </head>
 <body>
-  <div class="row" id="translate"><div>Перевод<small>Alt+Shift+T</small></div><div class="sw"></div></div>
+  <div class="row" id="translate" role="switch" tabindex="0" aria-checked="false"><div>Перевод<small>Alt+Shift+T</small></div><div class="sw"></div></div>
   <div class="row static" id="theme-row">
-    <div class="theme-head"><span>Тема</span><small>Alt+Shift+D · W</small></div>
+    <div class="theme-head"><span>Тема</span><small id="theme-hint">Alt+Shift+D · W</small></div>
     <div class="seg" id="theme-seg">
       <button type="button" data-theme="winter-dark">❄&#xFE0E; Тёмная</button>
       <button type="button" data-theme="winter-light">❄&#xFE0E; Светлая</button>
@@ -125,8 +161,12 @@
       <button type="button" data-theme="light">Обычная светл.</button>
     </div>
   </div>
-  <div class="row" id="draw"><div>Рисование поверх<small>B — перо · V — курсор · E — стёрка</small></div><div class="sw"></div></div>
-  <div class="row" id="opts"><div>Настройки Gemini…</div></div>
+  <div class="row" id="draw" role="switch" tabindex="0" aria-checked="false"><div>Рисование поверх<small>B — перо · V — курсор · E — стёрка</small></div><div class="sw"></div></div>
+  <div class="row" id="opts" role="button" tabindex="0"><div>Настройки…</div></div>
+  <div id="perm-banner">
+    <p>Браузер ещё не выдал доступ к mathacademy.com, arxiv.org и API Gemini.</p>
+    <button type="button" id="perm-btn">Разрешить доступ к сайтам</button>
+  </div>
   <div id="status"></div>
   <div id="note">Откройте mathacademy.com или arxiv.org, чтобы управлять переводом и темой.</div>
   <script src="popup.js"></script>
