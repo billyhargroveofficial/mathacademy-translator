@@ -13,6 +13,7 @@ import androidx.webkit.WebViewOutcomeReceiver
 import androidx.webkit.WebViewStartUpConfig
 import androidx.webkit.WebViewStartUpResult
 import androidx.webkit.WebViewStartupException
+import java.io.ByteArrayInputStream
 import java.security.SecureRandom
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -29,8 +30,20 @@ class MatApplication : Application() {
     lateinit var engine: TranslationEngine
         private set
 
+    lateinit var assetDiskCache: StaticAssetDiskCache
+        private set
+
+    lateinit var assetInterceptor: WebAssetCacheInterceptor
+        private set
+
+    lateinit var inkDraftStore: InkDraftStore
+        private set
+
     lateinit var bridgeToken: String
         private set
+
+    @Volatile
+    var allowGeminiNetwork: Boolean = false
 
     private val swWired = AtomicBoolean(false)
 
@@ -44,8 +57,19 @@ class MatApplication : Application() {
         prefs = Prefs(this)
         cacheDb = TranslationCacheDb(this)
         engine = TranslationEngine(prefs, cacheDb)
+        assetDiskCache = StaticAssetDiskCache(this)
+        assetInterceptor = WebAssetCacheInterceptor(assetDiskCache)
+        inkDraftStore = InkDraftStore(this)
 
         MatAssetStore.preloadAsync(this, bridgeToken)
+
+        // Warm up 6000 hottest translation fragments + DNS/H2 sockets right on app startup
+        val bgWarm = Thread({
+            try { cacheDb.warmUp(6000) } catch (_: Throwable) {}
+            try { SharedNetworkStack.prewarm() } catch (_: Throwable) {}
+        }, "mat-app-warmup")
+        bgWarm.isDaemon = true
+        bgWarm.start()
 
         val startupExec = Executors.newSingleThreadExecutor { r ->
             Thread(r, "mat-wv-startup").apply { isDaemon = true }
@@ -99,7 +123,19 @@ class MatApplication : Application() {
                 ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(
                     object : ServiceWorkerClientCompat() {
                         override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
-                            return MatAssetStore.intercept(request)
+                            val host = request.url?.host?.lowercase()
+                            // Stop hidden Gemini Service Worker from draining LTE when Gemini panel is closed
+                            if (!allowGeminiNetwork && host != null && isGeminiBgHost(host)) {
+                                return WebResourceResponse(
+                                    "text/plain",
+                                    "utf-8",
+                                    204,
+                                    "No Content",
+                                    mapOf("Cache-Control" to "no-store"),
+                                    ByteArrayInputStream(ByteArray(0))
+                                )
+                            }
+                            return MatAssetStore.intercept(request) ?: assetInterceptor.intercept(request)
                         }
                     }
                 )
@@ -107,6 +143,13 @@ class MatApplication : Application() {
         } catch (_: Throwable) {
             swWired.set(false)
         }
+    }
+
+    private fun isGeminiBgHost(host: String): Boolean {
+        return host == "gemini.google.com" ||
+            host == "bard.google.com" ||
+            host == "ogs.google.com" ||
+            host.endsWith(".gemini.google.com")
     }
 
     private fun onWebViewReady() {

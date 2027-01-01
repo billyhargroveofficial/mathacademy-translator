@@ -1,19 +1,17 @@
 package ru.billyhargrove.matranslator
 
-import okhttp3.ConnectionPool
-import okhttp3.Dispatcher
-import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
@@ -21,29 +19,9 @@ class TranslationEngine(
     private val prefs: Prefs,
     private val cache: TranslationCacheDb,
 ) {
-    private val http: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .dispatcher(Dispatcher().apply {
-                maxRequests = 8
-                maxRequestsPerHost = 2
-            })
-            .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
-            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .callTimeout(65, TimeUnit.SECONDS)
-            .pingInterval(20, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
-            .build()
-    }
-
-    private val explainHttp: OkHttpClient by lazy {
-        http.newBuilder()
-            .readTimeout(90, TimeUnit.SECONDS)
-            .callTimeout(95, TimeUnit.SECONDS)
-            .build()
-    }
+    private val http: OkHttpClient get() = SharedNetworkStack.translateClient
+    private val explainHttp: OkHttpClient get() = SharedNetworkStack.explainClient
+    private val geminiSlots = Semaphore(2, true)
 
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     // Repair raw LaTeX backslashes BEFORE AOSP JSONTokener (which silently drops unknown escapes!)
@@ -91,7 +69,7 @@ class TranslationEngine(
     }
 
     fun prewarm() {
-        try { Dns.SYSTEM.lookup("generativelanguage.googleapis.com") } catch (_: Exception) {}
+        SharedNetworkStack.prewarm()
     }
 
     private fun systemPrompt(lang: String): String = promptCache.computeIfAbsent(lang) {
@@ -199,7 +177,9 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
             put("generationConfig", genCfg)
         }
         val reqBodyStr = body.toString()
-        val maxRetries = 2
+        val maxRetries = 3
+        val ioBackoffMs = longArrayOf(400L, 1500L, 3500L)
+        var lastIoError: IOException? = null
         for (attempt in 0..maxRetries) {
             val cooldownRemMs = TimeUnit.NANOSECONDS.toMillis(rateLimitUntilNanos - System.nanoTime())
             if (cooldownRemMs > 0L) {
@@ -214,36 +194,52 @@ If the paper is a narrow technical result, honestly say so in a few words. No hy
                 .header("x-goog-api-key", key)
                 .post(reqBodyStr.toRequestBody(jsonType))
                 .build()
-            client.newCall(req).execute().use { resp ->
-                val respBody = resp.body?.string().orEmpty()
-                if (resp.isSuccessful) {
-                    val j = JSONObject(respBody)
-                    val parts = j.optJSONArray("candidates")?.optJSONObject(0)
-                        ?.optJSONObject("content")?.optJSONArray("parts")
-                    val sb = StringBuilder()
-                    if (parts != null) {
-                        for (i in 0 until parts.length()) {
-                            val part = parts.optJSONObject(i) ?: continue
-                            if (part.optBoolean("thought", false)) continue
-                            val t = part.optString("text", "")
-                            if (t.isNotEmpty()) sb.append(t)
+            var retryDelayAfterRelease = -1L
+            geminiSlots.acquire()
+            try {
+                client.newCall(req).execute().use { resp ->
+                    val respBody = resp.body?.string().orEmpty()
+                    if (resp.isSuccessful) {
+                        val j = JSONObject(respBody)
+                        val parts = j.optJSONArray("candidates")?.optJSONObject(0)
+                            ?.optJSONObject("content")?.optJSONArray("parts")
+                        val sb = StringBuilder()
+                        if (parts != null) {
+                            for (i in 0 until parts.length()) {
+                                val part = parts.optJSONObject(i) ?: continue
+                                if (part.optBoolean("thought", false)) continue
+                                val t = part.optString("text", "")
+                                if (t.isNotEmpty()) sb.append(t)
+                            }
+                        }
+                        return parseJsonObject(sb.toString(), repairLatex = repairLatex)
+                    }
+                    val retryable = resp.code == 429 || resp.code == 503 || resp.code == 504
+                    if (retryable) {
+                        val delayMs = parseRetryDelayMs(resp.header("Retry-After"), respBody, attempt)
+                        rateLimitUntilNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(delayMs)
+                        if (attempt < maxRetries) {
+                            retryDelayAfterRelease = delayMs
+                            return@use
                         }
                     }
-                    return parseJsonObject(sb.toString(), repairLatex = repairLatex)
+                    throw IllegalStateException("Gemini ${resp.code}: ${respBody.take(300)}")
                 }
-                val retryable = resp.code == 429 || resp.code == 503 || resp.code == 504
-                if (retryable) {
-                    val delayMs = parseRetryDelayMs(resp.header("Retry-After"), respBody, attempt)
-                    rateLimitUntilNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(delayMs)
-                    if (attempt < maxRetries) {
-                        Thread.sleep(delayMs)
-                        return@use
-                    }
+            } catch (ioe: IOException) {
+                lastIoError = ioe
+                if (attempt < maxRetries) {
+                    retryDelayAfterRelease = ioBackoffMs[attempt.coerceAtMost(ioBackoffMs.lastIndex)]
+                } else {
+                    throw ioe
                 }
-                throw IllegalStateException("Gemini ${resp.code}: ${respBody.take(300)}")
+            } finally {
+                geminiSlots.release()
+            }
+            if (retryDelayAfterRelease > 0L) {
+                Thread.sleep(retryDelayAfterRelease)
             }
         }
-        throw IllegalStateException("Gemini: не удалось получить ответ")
+        throw lastIoError ?: IllegalStateException("Gemini: не удалось получить ответ")
     }
 
     fun translate(sources: List<String>): JSONArray {

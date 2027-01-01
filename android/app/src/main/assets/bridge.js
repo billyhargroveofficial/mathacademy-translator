@@ -100,6 +100,284 @@
     }
   }, { passive: true });
 
+  // Early lightweight hit-test at document_start BEFORE draw.js loads so stylus taps on links/buttons NEVER get swallowed!
+  if (!window.__matHitTest) {
+    const EARLY_HIT_SEL = 'a[href],button,input,textarea,select,label,summary,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],[role="switch"],[role="option"],[role="textbox"],[contenteditable="true"],[contenteditable=""],.mq-editable-field,.mq-textarea,.mq-root-block,.button,.continueButton,.questionWidget-submitButton,.questionWidget-skipButton,.questionWidget-choiceLetterCircle,[id^="stepButton-"],[onclick],[tabindex]:not([tabindex="-1"])';
+    window.__matHitTest = (u, v) => {
+      try {
+        const vv = window.visualViewport;
+        const vw = vv ? vv.width : (window.innerWidth || 1);
+        const vh = vv ? vv.height : (window.innerHeight || 1);
+        const ox = vv ? vv.offsetLeft : 0;
+        const oy = vv ? vv.offsetTop : 0;
+        const el = document.elementFromPoint(ox + u * vw, oy + v * vh);
+        if (!el || el === document.documentElement || el === document.body) return false;
+        if (el.closest && el.closest(EARLY_HIT_SEL)) return true;
+        const cur = getComputedStyle(el).cursor;
+        return cur === 'pointer' || cur === 'text';
+      } catch {
+        return true;
+      }
+    };
+  }
+
+  // Tiered self-bootstrapping suite loader: runs Tier 1 (content + draw) as soon as document.body appears,
+  // Tier 1b (colors + winter) in rAF, Tier 2 (cheat + calc) on idle, and KaTeX strictly lazy on cheat expand!
+  let suiteBaseUrl = '';
+  let katexPromise = null;
+  window.__matEnsureKatex = () => {
+    if (globalThis.katex) return Promise.resolve(globalThis.katex);
+    if (katexPromise) return katexPromise;
+    katexPromise = new Promise((resolve, reject) => {
+      const head = document.head || document.documentElement;
+      if (!head || !suiteBaseUrl) { resolve(null); return; }
+      if (!document.getElementById('mat-katex-css')) {
+        const l = document.createElement('link');
+        l.id = 'mat-katex-css'; l.rel = 'stylesheet'; l.href = suiteBaseUrl + 'mat/katex/katex.min.css';
+        head.appendChild(l);
+      }
+      const ex = document.getElementById('mat-katex-js');
+      if (ex && ex.dataset.loaded === '1') { resolve(globalThis.katex || null); return; }
+      const s = ex || document.createElement('script');
+      if (!ex) {
+        s.id = 'mat-katex-js'; s.async = false; s.src = suiteBaseUrl + 'mat/katex/katex.min.js';
+        head.appendChild(s);
+      }
+      s.addEventListener('load', () => { s.dataset.loaded = '1'; resolve(globalThis.katex || null); }, { once: true });
+      s.addEventListener('error', (err) => { katexPromise = null; reject(err); }, { once: true });
+    });
+    return katexPromise;
+  };
+
+  let suiteMounted = false;
+  window.__matAutoMountSuite = (cfg) => {
+    const isMA = /(^|\.)mathacademy\.com$/i.test(location.hostname);
+    const isArxiv = /(^|\.)arxiv\.org$/i.test(location.hostname);
+    if (location.protocol !== 'https:' || (!isMA && !isArxiv)) return;
+    const ver = (cfg && cfg.assetVer) || window.__matAssetVer || 'v16';
+    suiteBaseUrl = location.origin + '/__mat_assets__/' + ver + '/';
+
+    function addCss(id, path) {
+      if (document.getElementById(id)) return;
+      const head = document.head || document.documentElement;
+      if (!head) return;
+      const l = document.createElement('link');
+      l.id = id; l.rel = 'stylesheet'; l.href = suiteBaseUrl + path;
+      head.appendChild(l);
+    }
+    function addJs(id, path, onload) {
+      const ex = document.getElementById(id);
+      if (ex) { if (onload && ex.dataset.loaded === '1') onload(); return; }
+      const head = document.head || document.documentElement;
+      if (!head) return;
+      const s = document.createElement('script');
+      s.id = id; s.async = false; s.src = suiteBaseUrl + path;
+      s.onload = () => { s.dataset.loaded = '1'; if (onload) onload(); };
+      s.onerror = () => { s.remove(); };
+      head.appendChild(s);
+    }
+    function syncXpAfterTools() {
+      if (!isMA || !window.__matCheat) return;
+      if (cfg && cfg.hasXp && window.__matCheat.syncXpFromNative) {
+        window.__matCheat.syncXpFromNative(cfg.xpCount, cfg.xpGoal);
+      } else if (window.__matCheat.getXp && window.MatNative && window.MatNative.onXpChanged) {
+        const x = window.__matCheat.getXp();
+        window.MatNative.onXpChanged(x.count, x.goal);
+      }
+    }
+
+    function mountNow() {
+      if (suiteMounted || !document.body) return;
+      suiteMounted = true;
+      if (isMA) {
+        // Tier 1: critical translation + stylus overlay (immediately on document.body!)
+        addCss('mat-core-css', 'bundle-ma-core.css');
+        addJs('mat-core-js', 'bundle-ma-core.js', () => {
+          if (window.__matDraw && window.__matDraw.syncNative) window.__matDraw.syncNative();
+          if (window.__matPushState) window.__matPushState(true);
+        });
+        // Tier 1b: colors + winter theme (next frame)
+        requestAnimationFrame(() => {
+          addJs('mat-theme-js', 'bundle-ma-theme.js');
+        });
+        // Tier 2: cheat sheet + calc (after short idle; KaTeX stays lazy until cheat sheet expands!)
+        const mountTools = () => {
+          addCss('mat-tools-css', 'bundle-ma-tools.css');
+          addJs('mat-tools-js', 'bundle-ma-tools.js', () => {
+            syncXpAfterTools();
+          });
+        };
+        if (typeof requestIdleCallback === 'function') {
+          requestIdleCallback(mountTools, { timeout: 600 });
+        } else {
+          setTimeout(mountTools, 250);
+        }
+      } else {
+        addCss('mat-suite-css', 'bundle-arxiv.css');
+        addCss('mat-katex-css', 'mat/katex/katex.min.css');
+        addJs('mat-katex-js', 'mat/katex/katex.min.js');
+        addJs('mat-arxiv-cats-js', 'mat/arxiv-cats.js');
+        addJs('mat-suite-js', 'bundle-arxiv.js', () => {
+          if (window.__matDraw && window.__matDraw.syncNative) window.__matDraw.syncNative();
+          if (window.__matPushState) window.__matPushState(true);
+        });
+      }
+    }
+
+    if (document.body) {
+      mountNow();
+    } else {
+      const bmo = new MutationObserver(() => {
+        if (document.body) {
+          bmo.disconnect();
+          mountNow();
+        }
+      });
+      bmo.observe(document, { childList: true, subtree: true });
+      document.addEventListener('DOMContentLoaded', () => { bmo.disconnect(); mountNow(); }, { once: true });
+    }
+  };
+
+  // === Safe LTE Network Wrapper (MathAcademy only: auto-retry GET, manual-retry banner + toast for POST) ===
+  if (/(^|\.)mathacademy\.com$/i.test(location.hostname)) {
+    let netToastEl = null;
+    let netToastTimer = 0;
+    let retryBannerEl = null;
+    function showNetToast(msg, durationMs = 2600) {
+      if (!document.body) return;
+      if (!netToastEl) {
+        netToastEl = document.createElement('div');
+        netToastEl.id = 'mat-net-toast';
+        netToastEl.className = 'notranslate';
+        netToastEl.style.cssText = 'position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:2147483646;padding:8px 14px;border-radius:10px;background:rgba(24,24,27,0.94);color:#f4f4f5;border:1px solid rgba(255,255,255,0.14);font:500 13px/1.3 -apple-system,system-ui,sans-serif;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,0.4);transition:opacity .18s;opacity:0;';
+        document.body.appendChild(netToastEl);
+      }
+      netToastEl.textContent = msg;
+      netToastEl.style.opacity = '1';
+      clearTimeout(netToastTimer);
+      netToastTimer = setTimeout(() => { if (netToastEl) netToastEl.style.opacity = '0'; }, durationMs);
+    }
+
+    function unblockProcessingDialog() {
+      const dlg = document.getElementById('processingDialog');
+      if (dlg && dlg.style.display !== 'none') dlg.style.display = 'none';
+      document.querySelectorAll('.processing').forEach((el) => el.classList.remove('processing'));
+    }
+
+    function showPostRetryBanner(onRetry) {
+      if (!document.body) return;
+      unblockProcessingDialog();
+      if (retryBannerEl) retryBannerEl.remove();
+      const box = document.createElement('div');
+      box.className = 'notranslate';
+      box.style.cssText = 'position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:2147483647;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:12px;background:#18181b;color:#f4f4f5;border:1px solid rgba(239,68,68,0.55);font:500 13px/1.3 -apple-system,system-ui,sans-serif;box-shadow:0 12px 32px rgba(0,0,0,0.5);';
+      const txt = document.createElement('span');
+      txt.textContent = 'Связь оборвалась при отправке';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = 'Повторить отправку';
+      btn.style.cssText = 'padding:6px 12px;border-radius:8px;border:0;background:#38bdf8;color:#09090b;font:600 12.5px/1 -apple-system,system-ui,sans-serif;cursor:pointer;';
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.textContent = '✕';
+      close.style.cssText = 'padding:4px 6px;border:0;background:transparent;color:#a1a1aa;font-size:14px;cursor:pointer;';
+      btn.onclick = () => { box.remove(); retryBannerEl = null; onRetry(); };
+      close.onclick = () => { box.remove(); retryBannerEl = null; };
+      box.append(txt, btn, close);
+      document.body.appendChild(box);
+      retryBannerEl = box;
+    }
+
+    const origFetch = window.fetch;
+    if (typeof origFetch === 'function' && !origFetch.__matWrapped) {
+      const wrappedFetch = async function (input, init) {
+        const urlStr = typeof input === 'string' ? input : (input && input.url) || '';
+        const method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+        const sameOrigin = !urlStr || urlStr.startsWith('/') || urlStr.startsWith(location.origin);
+        if (!sameOrigin || urlStr.includes('/__mat_assets__/')) {
+          return origFetch.apply(this, arguments);
+        }
+        if (method === 'GET' || method === 'HEAD') {
+          const delays = [900, 2200];
+          for (let attempt = 0; attempt <= delays.length; attempt++) {
+            const ac = (!init || !init.signal) ? new AbortController() : null;
+            const tid = ac ? setTimeout(() => ac.abort(), 12000) : 0;
+            try {
+              const reqInit = ac ? Object.assign({}, init || {}, { signal: ac.signal }) : init;
+              const resp = await origFetch.call(this, input, reqInit);
+              clearTimeout(tid);
+              if (attempt < delays.length && (resp.status === 502 || resp.status === 503 || resp.status === 504)) {
+                await new Promise((r) => setTimeout(r, delays[attempt]));
+                continue;
+              }
+              return resp;
+            } catch (err) {
+              clearTimeout(tid);
+              if (attempt >= delays.length) throw err;
+              await new Promise((r) => setTimeout(r, delays[attempt]));
+            }
+          }
+        }
+        // Non-idempotent POST/PUT: NEVER auto-retry; show slow toast >3.5s and manual retry on failure
+        const slowTid = setTimeout(() => showNetToast('Отправка… слабая сеть (LTE)', 3500), 3500);
+        try {
+          const resp = await origFetch.apply(this, arguments);
+          clearTimeout(slowTid);
+          return resp;
+        } catch (err) {
+          clearTimeout(slowTid);
+          showPostRetryBanner(() => {
+            const sub = document.querySelector('.questionWidget-submitButton.enabledButton, button[type="submit"]:not([disabled])');
+            if (sub) sub.click();
+            else location.reload();
+          });
+          throw err;
+        }
+      };
+      wrappedFetch.__matWrapped = true;
+      window.fetch = wrappedFetch;
+    }
+
+    // Lightweight jQuery/XHR wrapper for MathAcademy's legacy $.ajax calls
+    const origOpen = XMLHttpRequest.prototype.open;
+    const origSend = XMLHttpRequest.prototype.send;
+    if (origOpen && origSend && !origSend.__matWrapped) {
+      XMLHttpRequest.prototype.open = function (method, url) {
+        this.__matMethod = String(method || 'GET').toUpperCase();
+        this.__matUrl = String(url || '');
+        return origOpen.apply(this, arguments);
+      };
+      const wrappedSend = function () {
+        const m = this.__matMethod || 'GET';
+        const u = this.__matUrl || '';
+        const sameOrigin = !u || u.startsWith('/') || u.startsWith(location.origin);
+        if (sameOrigin && m === 'POST' && !u.includes('/api/client-errors')) {
+          const slowTid = setTimeout(() => showNetToast('Отправка ответа… слабая сеть', 3500), 3500);
+          const clearSlow = () => clearTimeout(slowTid);
+          this.addEventListener('load', clearSlow, { once: true });
+          this.addEventListener('abort', clearSlow, { once: true });
+          this.addEventListener('error', () => {
+            clearSlow();
+            showPostRetryBanner(() => {
+              const sub = document.querySelector('.questionWidget-submitButton.enabledButton, button[type="submit"]:not([disabled])');
+              if (sub) sub.click();
+            });
+          }, { once: true });
+          this.addEventListener('timeout', () => {
+            clearSlow();
+            showPostRetryBanner(() => {
+              const sub = document.querySelector('.questionWidget-submitButton.enabledButton, button[type="submit"]:not([disabled])');
+              if (sub) sub.click();
+            });
+          }, { once: true });
+        }
+        return origSend.apply(this, arguments);
+      };
+      wrappedSend.__matWrapped = true;
+      XMLHttpRequest.prototype.send = wrappedSend;
+    }
+  }
+
   // Zero-I/O RAM-only cache lookup (<0.2 ms) for instant shimmer-free SPA updates
   window.__matCacheGetMem = (sources) => {
     if (!window.MatNative || !window.MatNative.cacheGetMem || !sources || !sources.length) return null;

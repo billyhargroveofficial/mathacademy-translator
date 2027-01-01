@@ -118,6 +118,15 @@ html.mat-winter {
   min-height: 100%;
 }
 
+/* Режим слабой сети на Android: отключаем декоративные переходы и анимации ради мгновенного отклика */
+html.mat-android.mat-low-net *,
+html.mat-android.mat-low-net *::before,
+html.mat-android.mat-low-net *::after {
+  transition-duration: 0ms !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+}
+
 /* === СВЕТЛАЯ ТЕМА (БЕСЦВЕТНЫЙ МОНОХРОМ T3 CODE LIGHT: ЧИСТЫЙ #fcfcfc + #ffffff, 0% СИНЕВЫ) === */
 html.mat-winter[data-mat-winter="light"] {
   color-scheme: light;

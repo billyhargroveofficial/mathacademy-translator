@@ -123,6 +123,9 @@ class InkHostLayout @JvmOverloads constructor(
     var stylusOnlyMode: Boolean = false
 
     @Volatile
+    var drawBridgeReady: Boolean = false
+
+    @Volatile
     private var metrics = ViewportMetrics()
 
     @Volatile
@@ -252,6 +255,7 @@ class InkHostLayout @JvmOverloads constructor(
             if (tool != "eraser") previousNonEraserTool = tool
         }
         val visible = json.optBoolean("visible", drawState.visible)
+        val epoch = json.optInt("epoch", drawState.epoch)
         drawState = DrawState(
             visible = visible,
             tool = tool,
@@ -260,8 +264,9 @@ class InkHostLayout @JvmOverloads constructor(
             widthIdx = json.optInt("widthIdx", drawState.widthIdx),
             widthPx = json.optDouble("widthPx", drawState.widthPx.toDouble()).toFloat(),
             dark = json.optBoolean("dark", drawState.dark),
-            epoch = json.optInt("epoch", drawState.epoch)
+            epoch = epoch
         )
+        if (epoch > 0) drawBridgeReady = true
         if (!visible) {
             navSeq++
             if (activePenMode != null) cancelActivePen(discard = true)
@@ -290,8 +295,9 @@ class InkHostLayout @JvmOverloads constructor(
         )
     }
 
-    fun resetForNavigation() {
+    fun resetForNavigation(clearOverlay: Boolean = true) {
         navSeq++
+        drawBridgeReady = false
         cancelActivePen(discard = true)
         val wasFinger = fingerStreamActive
         cancelActiveFingerStream()
@@ -304,11 +310,12 @@ class InkHostLayout @JvmOverloads constructor(
         hoverHitInFlight = false
         if (!wasFinger) rejectedFingerStream = false
         rejectFingersUntil = -1L
-        inkOverlay?.clearAll()
+        if (clearOverlay) inkOverlay?.clearAll()
     }
 
     fun clearOverlayForRouteChange() {
         navSeq++
+        drawBridgeReady = false
         cancelActivePen(discard = true)
         removeCallbacks(hoverHitWatchdog)
         hitTestSeq++
@@ -411,7 +418,7 @@ class InkHostLayout @JvmOverloads constructor(
         val u = (xPx / width.toFloat()).coerceIn(0f, 1f)
         val v = (yPx / height.toFloat()).coerceIn(0f, 1f)
         val seq = ++hitTestSeq
-        wv.evaluateJavascript("window.__matHitTest ? !!window.__matHitTest($u, $v) : false") { raw ->
+        wv.evaluateJavascript("window.__matHitTest ? !!window.__matHitTest($u, $v) : true") { raw ->
             if (seq != hitTestSeq) return@evaluateJavascript
             removeCallbacks(hoverHitWatchdog)
             hoverHitInFlight = false
@@ -423,7 +430,7 @@ class InkHostLayout @JvmOverloads constructor(
     }
 
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
-        if (!inkEnabledForPage || !drawState.visible || webView == null || inkOverlay == null) {
+        if (!inkEnabledForPage || !drawBridgeReady || !drawState.visible || webView == null || inkOverlay == null) {
             if (activePenMode != null) {
                 cancelActivePen(discard = true)
                 return true
@@ -681,35 +688,45 @@ class InkHostLayout @JvmOverloads constructor(
         cancelPendingHitTimeout()
         val timeout = Runnable {
             if (reqId == pendingHitReqId && activePenMode == PenMode.PENDING_HIT) {
-                commitPendingHitToInk()
+                // Fail-OPEN to click on small movement (<=16px) so slow JS never swallows stylus taps on buttons!
+                if (maxMoveDistPx <= 16f) {
+                    replayPendingHitToWeb()
+                } else {
+                    commitPendingHitToInk()
+                }
             }
         }
         pendingHitTimeoutRunnable = timeout
         postDelayed(timeout, 110L)
 
-        wv.evaluateJavascript("window.__matHitTest ? !!window.__matHitTest($u, $v) : false") { raw ->
+        wv.evaluateJavascript("window.__matHitTest ? !!window.__matHitTest($u, $v) : true") { raw ->
             if (reqId != pendingHitReqId || activePenMode != PenMode.PENDING_HIT) return@evaluateJavascript
             cancelPendingHitTimeout()
             val isInteractive = (raw == "true")
             if (isInteractive && maxMoveDistPx <= 28f) {
-                if (activeStrokeTool == "eraser" && nativeEraseStarted) {
-                    nativeEraseStarted = false
-                    wv.evaluateJavascript("window.__matDraw && window.__matDraw.endNativeErase(false);", null)
-                }
-                pendingEraseSegs.clear()
-                activeBuf.clear()
-                activePenMode = PenMode.PASS_TO_WEB
-                val replay = ArrayList(pendingHitEvents)
-                pendingHitEvents.clear()
-                for (ev in replay) {
-                    try {
-                        if (activePenMode == PenMode.PASS_TO_WEB) super.dispatchTouchEvent(ev)
-                    } finally {
-                        ev.recycle()
-                    }
-                }
+                replayPendingHitToWeb()
             } else {
                 commitPendingHitToInk()
+            }
+        }
+    }
+
+    private fun replayPendingHitToWeb() {
+        val wv = webView
+        if (activeStrokeTool == "eraser" && nativeEraseStarted) {
+            nativeEraseStarted = false
+            wv?.evaluateJavascript("window.__matDraw && window.__matDraw.endNativeErase(false);", null)
+        }
+        pendingEraseSegs.clear()
+        activeBuf.clear()
+        activePenMode = PenMode.PASS_TO_WEB
+        val replay = ArrayList(pendingHitEvents)
+        pendingHitEvents.clear()
+        for (ev in replay) {
+            try {
+                if (activePenMode == PenMode.PASS_TO_WEB) super.dispatchTouchEvent(ev)
+            } finally {
+                ev.recycle()
             }
         }
     }
@@ -1017,7 +1034,7 @@ class InkHostLayout @JvmOverloads constructor(
 
             val wv = webView
             if (wv != null) {
-                wv.evaluateJavascript("window.__matHitTest ? !!window.__matHitTest($u, $v) : false") { raw ->
+                wv.evaluateJavascript("window.__matHitTest ? !!window.__matHitTest($u, $v) : true") { raw ->
                     if (capturedNav != navSeq || !inkEnabledForPage || !drawState.visible) {
                         downCopy?.recycle()
                         upCopy.recycle()

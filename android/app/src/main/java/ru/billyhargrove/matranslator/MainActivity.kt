@@ -19,6 +19,9 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
@@ -121,8 +124,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var prefs: Prefs
     private lateinit var cacheDb: TranslationCacheDb
     private lateinit var engine: TranslationEngine
+    private lateinit var assetDiskCache: StaticAssetDiskCache
+    private lateinit var assetInterceptor: WebAssetCacheInterceptor
+    private lateinit var inkDraftStore: InkDraftStore
     private lateinit var bridgeTokenBytes: ByteArray
 
+    private val cacheExecutor = Executors.newFixedThreadPool(2) { r ->
+        Thread(r, "mat-cache-read").apply { isDaemon = true }
+    }
     private val fastExecutor = Executors.newFixedThreadPool(4) { r ->
         Thread(r, "mat-fast").apply { isDaemon = true }
     }
@@ -171,6 +180,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnReload: ImageButton
     private lateinit var btnHome: ImageButton
     private lateinit var tvTitle: TextView
+    private lateinit var btnNetStatus: LinearLayout
+    private lateinit var viewNetDot: View
+    private lateinit var tvNetLabel: TextView
     private lateinit var btnGemini: LinearLayout
     private lateinit var ivGeminiIcon: ImageView
     private lateinit var tvGeminiLabel: TextView
@@ -184,6 +196,21 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnExitFullscreen: ImageButton
     private lateinit var btnSettings: ImageButton
     private lateinit var canvasContainer: FrameLayout
+    private lateinit var netErrorOverlay: FrameLayout
+    private lateinit var netErrorCard: LinearLayout
+    private lateinit var tvNetErrorTitle: TextView
+    private lateinit var tvNetErrorDetail: TextView
+    private lateinit var btnNetErrorBack: TextView
+    private lateinit var btnNetErrorRetry: TextView
+
+    @Volatile private var networkOnline = true
+    @Volatile private var networkHasVpn = false
+    @Volatile private var networkIsCellular = false
+    private var connectivityManager: ConnectivityManager? = null
+    private var networkCallbackRegistered = false
+    private var failedMainFrameUrl: String? = null
+    private var mainErrorRetryAttempt = 0
+    private var mainErrorRetryRunnable: Runnable? = null
 
     private lateinit var geminiPanel: LinearLayout
     private lateinit var geminiHeader: LinearLayout
@@ -289,11 +316,14 @@ class MainActivity : AppCompatActivity() {
         prefs = app.prefs
         cacheDb = app.cacheDb
         engine = app.engine
+        assetDiskCache = app.assetDiskCache
+        assetInterceptor = app.assetInterceptor
+        inkDraftStore = app.inkDraftStore
         bridgeTokenBytes = app.bridgeToken.toByteArray(Charsets.UTF_8)
         MatAssetStore.preloadAsync(this, app.bridgeToken)
         translateEnabled = prefs.autoTranslate
 
-        safeExecute(fastExecutor) { cacheDb.warmUp(2000) }
+        safeExecute(fastExecutor) { cacheDb.warmUp(6000) }
         safeExecute(netExecutor) { engine.prewarm() }
 
         requestMaxRefreshRate()
@@ -313,6 +343,9 @@ class MainActivity : AppCompatActivity() {
         btnReload = findViewById(R.id.btnReload)
         btnHome = findViewById(R.id.btnHome)
         tvTitle = findViewById(R.id.tvTitle)
+        btnNetStatus = findViewById(R.id.btnNetStatus)
+        viewNetDot = findViewById(R.id.viewNetDot)
+        tvNetLabel = findViewById(R.id.tvNetLabel)
         btnGemini = findViewById(R.id.btnGemini)
         ivGeminiIcon = findViewById(R.id.ivGeminiIcon)
         tvGeminiLabel = findViewById(R.id.tvGeminiLabel)
@@ -326,6 +359,12 @@ class MainActivity : AppCompatActivity() {
         btnExitFullscreen = findViewById(R.id.btnExitFullscreen)
         btnSettings = findViewById(R.id.btnSettings)
         canvasContainer = findViewById(R.id.canvasContainer)
+        netErrorOverlay = findViewById(R.id.netErrorOverlay)
+        netErrorCard = findViewById(R.id.netErrorCard)
+        tvNetErrorTitle = findViewById(R.id.tvNetErrorTitle)
+        tvNetErrorDetail = findViewById(R.id.tvNetErrorDetail)
+        btnNetErrorBack = findViewById(R.id.btnNetErrorBack)
+        btnNetErrorRetry = findViewById(R.id.btnNetErrorRetry)
         geminiPanel = findViewById(R.id.geminiPanel)
         geminiHeader = findViewById(R.id.geminiHeader)
         geminiDivider = findViewById(R.id.geminiDivider)
@@ -366,11 +405,13 @@ class MainActivity : AppCompatActivity() {
         setupWebView()
         setupGeminiPanelChrome()
         setupToolbar()
+        setupNetworkMonitoring()
         applyChromeTheme(prefs.darkMode)
         applyImmersiveMode(prefs.immersiveMode)
         applyResponsiveTopBar(resources.displayMetrics.widthPixels)
         btnScale.text = "${prefs.pageScale}%"
         updateTranslateButton()
+        updateNetworkStatusIndicator()
 
         topBar.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
             val w = right - left
@@ -471,9 +512,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (savedInstanceState != null) {
             geminiWide = savedInstanceState.getBoolean("mat_gemini_wide", false)
-            if (savedInstanceState.getBoolean("mat_gemini_open", false)) {
-                rootLayout.post { if (!activityDestroyed) toggleGeminiPanel(true) }
-            }
+            // Do NOT auto-restore mat_gemini_open on cold/config restore so hidden Gemini never drains LTE!
         }
     }
 
@@ -498,6 +537,9 @@ class MainActivity : AppCompatActivity() {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            assetDiskCache.trimMemory()
+        }
         if (!geminiPanelOpen && geminiWebView != null && level >= TRIM_MEMORY_UI_HIDDEN) {
             destroyGeminiWebView()
         }
@@ -506,6 +548,7 @@ class MainActivity : AppCompatActivity() {
     @Suppress("DEPRECATION")
     override fun onLowMemory() {
         super.onLowMemory()
+        assetDiskCache.trimMemory()
         if (!geminiPanelOpen && geminiWebView != null) {
             destroyGeminiWebView()
         }
@@ -742,7 +785,9 @@ class MainActivity : AppCompatActivity() {
                 view: WebView?,
                 request: WebResourceRequest?
             ): WebResourceResponse? {
-                return MatAssetStore.intercept(request) ?: super.shouldInterceptRequest(view, request)
+                return MatAssetStore.intercept(request)
+                    ?: assetInterceptor.intercept(request)
+                    ?: super.shouldInterceptRequest(view, request)
             }
 
             override fun shouldOverrideUrlLoading(
@@ -799,7 +844,8 @@ class MainActivity : AppCompatActivity() {
                 inFlightCount = 0
                 lastError = ""
                 setMathPadVisible(false, false, false)
-                inkHost.resetForNavigation()
+                // Keep ink overlay visible during slow LTE navigation until new page actually commits!
+                inkHost.resetForNavigation(clearOverlay = false)
                 inkHost.inkEnabledForPage = isSupportedUrl(url)
                 updateTranslateButton()
                 if (url != null && isMathAcademyUrl(url)) {
@@ -810,6 +856,13 @@ class MainActivity : AppCompatActivity() {
             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                 super.onReceivedError(view, request, error)
                 if (request?.isForMainFrame == true && view != null) {
+                    val failedUrl = request.url?.toString()
+                    val code = error?.errorCode ?: WebViewClient.ERROR_UNKNOWN
+                    val desc = error?.description?.toString().orEmpty()
+                    if (!failedUrl.isNullOrBlank() && isSupportedUrl(failedUrl) && isTransientWebError(code)) {
+                        showNetErrorOverlay(failedUrl, desc)
+                        return
+                    }
                     val activeUrl = view.url
                     mainFrameUrl = activeUrl
                     inkHost.inkEnabledForPage = isSupportedUrl(activeUrl)
@@ -826,10 +879,17 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onPageCommitVisible(view: WebView?, url: String?) {
-                mainFrameUrl = url ?: view?.url
-                if (isSupportedUrl(mainFrameUrl)) stripeCheckoutFlow = false
-                if (view != null && isSupportedUrl(url)) {
+                val targetUrl = url ?: view?.url
+                mainFrameUrl = targetUrl
+                if (isSupportedUrl(targetUrl)) {
+                    stripeCheckoutFlow = false
+                    hideNetErrorOverlay()
+                }
+                // Clear previous page's wet/pending ink only once the new document actually commits
+                inkOverlay.clearAll()
+                if (view != null && isSupportedUrl(targetUrl)) {
                     applyPageScale(prefs.pageScale, view)
+                    injectSharedSuite(view, targetUrl)
                 }
             }
 
@@ -1007,9 +1067,6 @@ class MainActivity : AppCompatActivity() {
         if (!isMathAcademy && !isArxiv) return
 
         val ver = MatAssetStore.getAssetVersionTag()
-        val relBase = "${MatAssetStore.VIRTUAL_PREFIX}$ver/"
-        val cssBundle = if (isMathAcademy) "bundle-ma.css" else "bundle-arxiv.css"
-        val jsBundle = if (isMathAcademy) "bundle-ma.js" else "bundle-arxiv.js"
         val hasSavedXp = prefs.hasSavedXp()
         val xpCount = prefs.xpCount
         val xpGoal = prefs.xpGoal
@@ -1020,12 +1077,7 @@ class MainActivity : AppCompatActivity() {
         val darkVal = if (prefs.darkMode) "1" else "0"
         val autoVal = if (prefs.autoTranslate) "1" else "0"
         val langQuoted = JSONObject.quote(prefs.targetLang)
-
-        val xpSyncJs = if (!isMathAcademy) "" else if (hasSavedXp) {
-            "if (window.__matCheat && window.__matCheat.syncXpFromNative) window.__matCheat.syncXpFromNative($xpCount, $xpGoal);"
-        } else {
-            "if (window.__matCheat && window.__matCheat.getXp && window.MatNative && window.MatNative.onXpChanged) { var _x = window.__matCheat.getXp(); window.MatNative.onXpChanged(_x.count, _x.goal); }"
-        }
+        val lowNet = prefs.lowNetworkMode
 
         val hostCheck = if (isMathAcademy) "/(^|\\.)mathacademy\\.com\$/i" else "/(^|\\.)arxiv\\.org\$/i"
         val loader = """
@@ -1037,50 +1089,22 @@ class MainActivity : AppCompatActivity() {
                 localStorage.setItem('mat-auto', '$autoVal');
                 localStorage.setItem('mat-lang', $langQuoted);
               } catch(e) {}
+              window.__matLowNet = $lowNet;
+              window.__matAssetVer = '$ver';
+              if (document.documentElement) document.documentElement.classList.toggle('mat-low-net', $lowNet);
               if (window.__matDark && window.__matDark.setTheme) window.__matDark.setTheme('$themeName');
               if (window.__matSetPageScale) window.__matSetPageScale($scale, $dpW);
               if (window.__matMqSetSystemIme) window.__matMqSetSystemIme($sysIme);
-              function mountSuite() {
-                if (!document.body) return;
-                var head = document.head || document.documentElement;
-                if (!head) return;
-                var base = location.origin + '$relBase';
-                function addCss(id, path) {
-                  if (document.getElementById(id)) return;
-                  var l = document.createElement('link');
-                  l.id = id; l.rel = 'stylesheet'; l.href = base + path;
-                  head.appendChild(l);
-                }
-                function addJs(id, path, onload) {
-                  var ex = document.getElementById(id);
-                  if (ex) { if (onload && ex.dataset.loaded === '1') onload(); return; }
-                  var s = document.createElement('script');
-                  s.id = id; s.async = false; s.src = base + path;
-                  s.onload = function(){ s.dataset.loaded = '1'; if (onload) onload(); };
-                  s.onerror = function(){ s.remove(); };
-                  head.appendChild(s);
-                }
-                addCss('mat-suite-css', '$cssBundle');
-                addCss('mat-katex-css', 'mat/katex/katex.min.css');
-                addJs('mat-katex-js', 'mat/katex.min.js');
-                ${if (isArxiv) "addJs('mat-arxiv-cats-js', 'mat/arxiv-cats.js');" else ""}
-                addJs('mat-suite-js', '$jsBundle', function(){
-                  $xpSyncJs
-                  if (window.__matDraw && window.__matDraw.syncNative) window.__matDraw.syncNative();
-                  if (window.__matPushState) window.__matPushState(true);
+              if (window.__matAutoMountSuite) {
+                window.__matAutoMountSuite({
+                  assetVer: '$ver',
+                  hasXp: $hasSavedXp,
+                  xpCount: $xpCount,
+                  xpGoal: $xpGoal
                 });
               }
-              if (!window.__matDomReady && document.readyState !== 'complete') {
-                if (!window.__matSuiteDeferred) {
-                  window.__matSuiteDeferred = true;
-                  document.addEventListener('DOMContentLoaded', function(){
-                    window.__matSuiteDeferred = false;
-                    mountSuite();
-                  }, { once: true });
-                }
-              } else {
-                mountSuite();
-              }
+              if (window.__matDraw && window.__matDraw.syncNative) window.__matDraw.syncNative();
+              if (window.__matPushState) window.__matPushState(true);
             })();
         """.trimIndent()
         // Fallback for older HarmonyOS WebViews without DOCUMENT_START_SCRIPT: serialize probe so onPageFinished never races loader before bridge.js
@@ -1620,17 +1644,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun toggleGeminiPanel(show: Boolean = !geminiPanelOpen) {
         pendingGeminiReload = false
+        val app = application as MatApplication
         if (show) {
             if (!mainWebViewDead && isSupportedUrl(webView.url)) sendMathAction("blur", "")
             if (mathPadVisible) setMathPadVisible(false, false, false)
+            app.allowGeminiNetwork = true
             geminiPanelOpen = true
             val gwv = ensureGeminiWebView()
+            gwv.settings.blockNetworkLoads = false
             gwv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
             gwv.onResume()
             geminiPopupWebView?.onResume()
             if (!geminiLoaded) {
                 geminiLoaded = true
-                gwv.loadUrl(GEMINI_URL)
+                gwv.loadUrl(prefs.lastGeminiUrl)
             }
             updateGeminiPanelSize()
             if (!geminiShotBusy) {
@@ -1642,10 +1669,17 @@ class MainActivity : AppCompatActivity() {
             cancelInFlightGeminiShot()
             closeGeminiPopup()
             geminiPanel.visibility = View.GONE
+            // Persist current chat URL & completely tear down Gemini WebView so it cannot drain LTE in background!
             geminiWebView?.let { gwv ->
-                gwv.onPause()
-                gwv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, false)
+                val curUrl = runCatching { gwv.url }.getOrNull()
+                if (isGeminiAppUrl(curUrl) && curUrl != null) {
+                    prefs.lastGeminiUrl = curUrl
+                }
+                gwv.settings.blockNetworkLoads = true
+                gwv.stopLoading()
             }
+            app.allowGeminiNetwork = false
+            destroyGeminiWebView()
         }
         updateGeminiToggleStyle()
     }
@@ -1832,7 +1866,7 @@ class MainActivity : AppCompatActivity() {
                     return
                 }
 
-                val maxSide = 1400
+                val maxSide = 1150
                 val dstScale = minOf(1f, maxSide.toFloat() / maxOf(srcRect.width(), srcRect.height()).coerceAtLeast(1))
                 val dstW = (srcRect.width() * dstScale).toInt().coerceAtLeast(2)
                 val dstH = (srcRect.height() * dstScale).toInt().coerceAtLeast(2)
@@ -1860,13 +1894,20 @@ class MainActivity : AppCompatActivity() {
                                         return@execute
                                     }
                                     val baos = ByteArrayOutputStream()
-                                    targetBmp.compress(Bitmap.CompressFormat.JPEG, 88, baos)
+                                    val useWebp = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                                    if (useWebp) {
+                                        targetBmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 74, baos)
+                                    } else {
+                                        targetBmp.compress(Bitmap.CompressFormat.JPEG, 80, baos)
+                                    }
                                     runCatching { targetBmp.recycle() }
                                     val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
                                     val quoted = JSONObject.quote(b64)
+                                    val mime = if (useWebp) "image/webp" else "image/jpeg"
+                                    val fileName = if (useWebp) "mathacademy-task.webp" else "mathacademy-task.jpg"
                                     runOnUiThread {
                                         if (!activityDestroyed && geminiShotBusy && shotGen == geminiShotGen) {
-                                            attachBase64PngToGemini(gwv, quoted, shotGen)
+                                            attachBase64PngToGemini(gwv, quoted, mime, fileName, shotGen)
                                         }
                                     }
                                 } catch (_: Throwable) {
@@ -1910,7 +1951,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun attachBase64PngToGemini(gwv: WebView, quoted: String, shotGen: Long) {
+    private fun attachBase64PngToGemini(
+        gwv: WebView,
+        quoted: String,
+        mime: String,
+        fileName: String,
+        shotGen: Long
+    ) {
         if (gwv !== geminiWebView || geminiPopupWebView != null || !geminiPanelOpen || !isGeminiAppUrl(gwv.url)) {
             finishGemShot(false)
             return
@@ -1935,7 +1982,7 @@ class MainActivity : AppCompatActivity() {
                 var bin = atob($quoted);
                 var u8 = new Uint8Array(bin.length);
                 for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-                var file = new File([new Blob([u8], { type: 'image/jpeg' })], 'mathacademy-task.jpg', { type: 'image/jpeg' });
+                var file = new File([new Blob([u8], { type: '$mime' })], '$fileName', { type: '$mime' });
                 window.__matPendingGemFile = file;
                 var before = $countJs;
                 var ed = document.querySelector('rich-textarea .ql-editor[contenteditable="true"]')
@@ -2139,7 +2186,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
         btnReload.setOnClickListener {
-            inkHost.resetForNavigation()
+            if (netErrorOverlay.visibility == View.VISIBLE) {
+                retryMainFrameNow()
+                return@setOnClickListener
+            }
+            inkHost.resetForNavigation(clearOverlay = false)
             val recovery = manualRecoveryUrl
             if (mainWebViewDead || recovery != null) {
                 val targetUrl = recovery ?: mainFrameUrl ?: Prefs.HOME_URL
@@ -2166,11 +2217,41 @@ class MainActivity : AppCompatActivity() {
         tvTitle.setOnClickListener {
             if (translateEnabled && lastError.isNotBlank()) showErrorDialog()
         }
+        btnNetStatus.setOnClickListener {
+            if (!networkOnline) {
+                Toast.makeText(this, "Нет сети — жду восстановления связи", Toast.LENGTH_SHORT).show()
+            } else {
+                val next = !prefs.lowNetworkMode
+                prefs.lowNetworkMode = next
+                syncLowNetworkMode()
+                Toast.makeText(
+                    this,
+                    if (next) "Режим слабой сети (LTE) включён" else "Режим слабой сети выключен",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        btnNetErrorRetry.setOnClickListener { retryMainFrameNow() }
+        btnNetErrorBack.setOnClickListener {
+            hideNetErrorOverlay()
+            if (!mainWebViewDead && webView.canGoBack()) {
+                webView.goBack()
+                schedulePostNavigationSync()
+            } else {
+                if (mainWebViewDead) ensureLiveMainWebView()
+                webView.loadUrl(Prefs.HOME_URL)
+            }
+        }
         btnGemini.setOnClickListener { toggleGeminiPanel() }
         btnScale.setOnClickListener { showScalePopup() }
         btnTranslate.setOnClickListener {
-            if (translateEnabled && lastError.isNotBlank() && tvTitle.visibility != View.VISIBLE) {
-                showErrorDialog()
+            // 1-tap instant retry when RU! error is showing!
+            if (translateEnabled && lastError.isNotBlank()) {
+                lastError = ""
+                updateTranslateButton()
+                if (!mainWebViewDead && isSupportedUrl(webView.url)) {
+                    dispatchToPage(JSONObject().put("type", "retry"))
+                }
                 return@setOnClickListener
             }
             if (!mainWebViewDead && isSupportedUrl(webView.url)) {
@@ -2214,6 +2295,7 @@ class MainActivity : AppCompatActivity() {
         val d = resources.displayMetrics.density.coerceAtLeast(1f)
         val dpW = widthPx / d
         tvGeminiLabel.visibility = if (dpW < 540f) View.GONE else View.VISIBLE
+        tvNetLabel.visibility = if (dpW < 460f) View.GONE else View.VISIBLE
         // Keep INVISIBLE (not GONE) so tvTitle's layout_weight=1 spacer preserves left/right anchoring!
         tvTitle.visibility = if (dpW < 420f) View.INVISIBLE else View.VISIBLE
         val ultraNarrow = dpW < 325f
@@ -2270,7 +2352,13 @@ class MainActivity : AppCompatActivity() {
         val dlg = AlertDialog.Builder(ContextThemeWrapper(this, themeRes))
             .setTitle("Ошибка перевода")
             .setMessage(lastError)
-            .setPositiveButton("OK", null)
+            .setPositiveButton("Повторить перевод") { _, _ ->
+                lastError = ""
+                updateTranslateButton()
+                if (!mainWebViewDead && isSupportedUrl(webView.url)) {
+                    dispatchToPage(JSONObject().put("type", "retry"))
+                }
+            }
             .setNeutralButton("Настройки") { _, _ -> showSettingsDialog() }
             .setNegativeButton("Выкл. перевод") { _, _ ->
                 lastError = ""
@@ -2436,7 +2524,20 @@ class MainActivity : AppCompatActivity() {
         btnScale.setTextColor(p.fg)
         btnTranslate.background = makeRippleBox(p.surface, p.border, 8f, p.ripple)
         tvTranslateLabel.setTextColor(p.fg)
+        btnNetStatus.background = makeRippleBox(p.surface, p.border, 8f, p.ripple)
+        tvNetLabel.setTextColor(p.fg)
         topBarSep.setBackgroundColor(p.border)
+
+        netErrorOverlay.setBackgroundColor(p.bg)
+        netErrorCard.background = makeBorderedBox(p.surface, p.borderStrong, 14f)
+        tvNetErrorTitle.setTextColor(p.fg)
+        tvNetErrorDetail.setTextColor(p.fgMuted)
+        btnNetErrorBack.background = makeRippleBox(p.surfaceAlt, p.border, 8f, p.ripple)
+        btnNetErrorBack.setTextColor(p.fg)
+        btnNetErrorRetry.background = makeRippleBox(p.chipActiveBg, p.chipActiveBg, 8f, p.chipActiveRipple)
+        btnNetErrorRetry.setTextColor(p.chipActiveFg)
+
+        updateNetworkStatusIndicator()
 
         btnDark.setImageResource(if (dark) R.drawable.ic_sun else R.drawable.ic_moon)
         btnDark.imageTintList = iconTint
@@ -2765,11 +2866,13 @@ class MainActivity : AppCompatActivity() {
         val tDiv1 = view.findViewById<View>(R.id.toggleDiv1)
         val tDiv2 = view.findViewById<View>(R.id.toggleDiv2)
         val tDiv3 = view.findViewById<View>(R.id.toggleDiv3)
+        val tDiv4 = view.findViewById<View>(R.id.toggleDiv4)
 
         val cbAuto = view.findViewById<SwitchCompat>(R.id.cbAutoTranslate)
         val cbWinter = view.findViewById<SwitchCompat>(R.id.cbWinterTheme)
         val cbFrontBuffer = view.findViewById<SwitchCompat>(R.id.cbFrontBufferInk)
         val cbStylusOnly = view.findViewById<SwitchCompat>(R.id.cbStylusOnly)
+        val cbLowNet = view.findViewById<SwitchCompat>(R.id.cbLowNetworkMode)
         val tvPageScale = view.findViewById<TextView>(R.id.tvPageScaleLabel)
         val sbPageScale = view.findViewById<SeekBar>(R.id.sbPageScale)
         val tvZoom = view.findViewById<TextView>(R.id.tvZoomLabel)
@@ -2791,6 +2894,7 @@ class MainActivity : AppCompatActivity() {
         tDiv1.setBackgroundColor(p.border)
         tDiv2.setBackgroundColor(p.border)
         tDiv3.setBackgroundColor(p.border)
+        tDiv4.setBackgroundColor(p.border)
 
         listOf(lblGeneral, lblScale, lblApi, lblDsKey, lblDsModel, tvCache).forEach { it.setTextColor(p.fgMuted) }
         listOf(cardToggles, cardScale, cardApi).forEach { it.background = makeBorderedBox(p.surfaceAlt, p.border, 12f) }
@@ -2818,7 +2922,7 @@ class MainActivity : AppCompatActivity() {
             arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
             intArrayOf(p.accent, p.trackBg)
         )
-        listOf(cbAuto, cbWinter, cbFrontBuffer, cbStylusOnly).forEach { sw ->
+        listOf(cbAuto, cbWinter, cbFrontBuffer, cbStylusOnly, cbLowNet).forEach { sw ->
             sw.setTextColor(p.fg)
             sw.thumbTintList = null
             sw.thumbDrawable = makeSwitchThumbDrawable()
@@ -2850,6 +2954,7 @@ class MainActivity : AppCompatActivity() {
         cbWinter.isChecked = prefs.winterMode
         cbFrontBuffer.isChecked = prefs.frontBufferInk
         cbStylusOnly.isChecked = prefs.stylusOnlyMode
+        cbLowNet.isChecked = prefs.lowNetworkMode
 
         val curPageScale = prefs.pageScale
         sbPageScale.progress = ((curPageScale - 55) / 5).coerceIn(0, 17)
@@ -3029,11 +3134,14 @@ class MainActivity : AppCompatActivity() {
             }
 
             val winterChanged = prefs.winterMode != cbWinter.isChecked
+            val lowNetChanged = prefs.lowNetworkMode != cbLowNet.isChecked
             prefs.winterMode = cbWinter.isChecked
             prefs.frontBufferInk = cbFrontBuffer.isChecked
             prefs.stylusOnlyMode = cbStylusOnly.isChecked
+            prefs.lowNetworkMode = cbLowNet.isChecked
             inkOverlay.setFrontBufferEnabled(prefs.frontBufferInk)
             inkHost.stylusOnlyMode = prefs.stylusOnlyMode
+            if (lowNetChanged) syncLowNetworkMode()
             if (winterChanged) {
                 applyChromeTheme(prefs.darkMode)
                 if (!mainWebViewDead && isSupportedUrl(webView.url)) {
@@ -3121,6 +3229,177 @@ class MainActivity : AppCompatActivity() {
         return MessageDigest.isEqual(token.toByteArray(Charsets.UTF_8), bridgeTokenBytes)
     }
 
+    // ==================== LTE / NETWORK RESILIENCE & ERROR OVERLAY ====================
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            val wasOffline = !networkOnline
+            networkOnline = true
+            SharedNetworkStack.onNetworkChanged()
+            refreshNetworkCapabilities()
+            runOnUiThread {
+                if (activityDestroyed) return@runOnUiThread
+                updateNetworkStatusIndicator()
+                if (netErrorOverlay.visibility == View.VISIBLE) {
+                    retryMainFrameNow()
+                } else if ((wasOffline || lastError.isNotBlank()) && translateEnabled && !mainWebViewDead && isSupportedUrl(webView.url)) {
+                    lastError = ""
+                    updateTranslateButton()
+                    dispatchToPage(JSONObject().put("type", "retry"))
+                }
+            }
+        }
+
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            networkOnline = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            networkHasVpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            networkIsCellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+            BlindTcpProxy.syncState(prefs.lowNetworkMode && networkHasVpn)
+            runOnUiThread {
+                if (!activityDestroyed) updateNetworkStatusIndicator()
+            }
+        }
+
+        override fun onLost(network: Network) {
+            refreshNetworkCapabilities()
+            runOnUiThread {
+                if (!activityDestroyed) updateNetworkStatusIndicator()
+            }
+        }
+    }
+
+    private fun setupNetworkMonitoring() {
+        BlindTcpProxy.onAutoDisabled = {
+            runOnUiThread {
+                if (!activityDestroyed) updateNetworkStatusIndicator()
+            }
+        }
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        connectivityManager = cm
+        refreshNetworkCapabilities()
+        try {
+            cm.registerDefaultNetworkCallback(networkCallback)
+            networkCallbackRegistered = true
+        } catch (_: Throwable) {
+            networkCallbackRegistered = false
+        }
+    }
+
+    private fun refreshNetworkCapabilities() {
+        val cm = connectivityManager ?: return
+        try {
+            val active = cm.activeNetwork
+            val caps = if (active != null) cm.getNetworkCapabilities(active) else null
+            networkOnline = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            networkHasVpn = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            networkIsCellular = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+            BlindTcpProxy.syncState(prefs.lowNetworkMode && networkHasVpn)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun syncLowNetworkMode() {
+        BlindTcpProxy.syncState(prefs.lowNetworkMode && networkHasVpn)
+        updateNetworkStatusIndicator()
+        if (!mainWebViewDead && isSupportedUrl(webView.url)) {
+            dispatchToPage(JSONObject().put("type", "setLowNet").put("on", prefs.lowNetworkMode))
+        }
+    }
+
+    private fun updateNetworkStatusIndicator() {
+        val p = chromePalette(prefs.darkMode)
+        val showChip = !networkOnline || prefs.lowNetworkMode || networkHasVpn || networkIsCellular
+        if (!showChip) {
+            btnNetStatus.visibility = View.GONE
+            return
+        }
+        btnNetStatus.visibility = View.VISIBLE
+        val dotColor: Int
+        val label: String
+        when {
+            !networkOnline -> {
+                dotColor = p.dotErr
+                label = "Офлайн"
+            }
+            prefs.lowNetworkMode && BlindTcpProxy.isActive() -> {
+                dotColor = p.dotOk
+                label = "LTE+"
+            }
+            prefs.lowNetworkMode -> {
+                dotColor = p.dotBusy
+                label = "LTE"
+            }
+            networkHasVpn -> {
+                dotColor = p.dotBusy
+                label = "VPN"
+            }
+            else -> {
+                dotColor = p.dotOk
+                label = "4G"
+            }
+        }
+        viewNetDot.backgroundTintList = ColorStateList.valueOf(dotColor)
+        tvNetLabel.text = label
+    }
+
+    private fun isTransientWebError(code: Int): Boolean = when (code) {
+        WebViewClient.ERROR_TIMEOUT,
+        WebViewClient.ERROR_HOST_LOOKUP,
+        WebViewClient.ERROR_CONNECT,
+        WebViewClient.ERROR_IO,
+        WebViewClient.ERROR_FAILED_SSL_HANDSHAKE,
+        WebViewClient.ERROR_PROXY_AUTHENTICATION,
+        WebViewClient.ERROR_UNKNOWN -> true
+        else -> false
+    }
+
+    private fun showNetErrorOverlay(url: String, detail: String) {
+        failedMainFrameUrl = url
+        mainErrorRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+        mainErrorRetryRunnable = null
+
+        val delaysMs = longArrayOf(1500L, 3500L, 6000L)
+        val attempt = mainErrorRetryAttempt
+        val reason = detail.ifBlank { "Таймаут или обрыв соединения" }
+        tvNetErrorTitle.text = if (!networkOnline) "Нет подключения к сети" else "Связь временно пропала"
+        if (attempt < delaysMs.size && networkOnline) {
+            val delayMs = delaysMs[attempt]
+            val sec = "%.1f".format(delayMs / 1000.0)
+            tvNetErrorDetail.text = "$reason\nАвтоповтор через $sec с…"
+            mainErrorRetryAttempt++
+            val r = Runnable {
+                if (!activityDestroyed && netErrorOverlay.visibility == View.VISIBLE) {
+                    retryMainFrameNow()
+                }
+            }
+            mainErrorRetryRunnable = r
+            mainHandler.postDelayed(r, delayMs)
+        } else {
+            tvNetErrorDetail.text = "$reason\nНажмите «Повторить» или дождитесь восстановления связи."
+        }
+        netErrorOverlay.visibility = View.VISIBLE
+        netErrorOverlay.bringToFront()
+    }
+
+    private fun hideNetErrorOverlay() {
+        mainErrorRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+        mainErrorRetryRunnable = null
+        mainErrorRetryAttempt = 0
+        failedMainFrameUrl = null
+        if (netErrorOverlay.visibility != View.GONE) {
+            netErrorOverlay.visibility = View.GONE
+        }
+    }
+
+    private fun retryMainFrameNow() {
+        mainErrorRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+        mainErrorRetryRunnable = null
+        val target = failedMainFrameUrl ?: mainFrameUrl ?: Prefs.HOME_URL
+        if (mainWebViewDead) ensureLiveMainWebView()
+        tvNetErrorDetail.text = "Переподключение…"
+        webView.loadUrl(target)
+    }
+
     // ==================== NATIVE JS BRIDGE (TOKEN-AUTHENTICATED, NON-PRIVATE FOR R8) ====================
 
     inner class NativeBridge {
@@ -3135,7 +3414,24 @@ class MainActivity : AppCompatActivity() {
                 .put("scale", prefs.pageScale)
                 .put("dpW", webViewDpWidth().toDouble())
                 .put("sysIme", prefs.mathPadSystemIme)
+                .put("lowNet", prefs.lowNetworkMode)
+                .put("assetVer", MatAssetStore.getAssetVersionTag())
+                .put("hasXp", prefs.hasSavedXp())
+                .put("xpCount", prefs.xpCount)
+                .put("xpGoal", prefs.xpGoal)
                 .toString()
+        }
+
+        @JavascriptInterface
+        fun savePageInk(token: String?, pageKey: String, json: String) {
+            if (!isBridgeAuthorized(token) || !isSupportedUrl(mainFrameUrl)) return
+            inkDraftStore.save(pageKey, json)
+        }
+
+        @JavascriptInterface
+        fun loadPageInk(token: String?, pageKey: String): String {
+            if (!isBridgeAuthorized(token) || !isSupportedUrl(mainFrameUrl)) return ""
+            return inkDraftStore.load(pageKey)
         }
 
         @JavascriptInterface
@@ -3159,7 +3455,11 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {
                 ""
             }
-            val exec = if (type == "translate" || type == "explain") netExecutor else fastExecutor
+            val exec = when (type) {
+                "translate", "explain" -> netExecutor
+                "cacheGet" -> cacheExecutor
+                else -> fastExecutor
+            }
             safeExecute(exec) {
                 val reply: JSONObject = try {
                     handleBridgeMessage(JSONObject(msgJson))
@@ -3789,6 +4089,13 @@ class MainActivity : AppCompatActivity() {
         runCatching { scalePopup?.dismiss() }
         scalePopup = null
         unregisterPenReceiver()
+        if (networkCallbackRegistered) {
+            runCatching { connectivityManager?.unregisterNetworkCallback(networkCallback) }
+            networkCallbackRegistered = false
+        }
+        BlindTcpProxy.onAutoDisabled = null
+        BlindTcpProxy.disableAndClear()
+        (application as MatApplication).allowGeminiNetwork = false
         inkHost.detachWebView()
 
         // Detach & destroy WebViews BEFORE shutting down executors (prevents RejectedExecutionException & attached-WebView crash)
@@ -3806,6 +4113,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        cacheExecutor.shutdownNow()
         fastExecutor.shutdownNow()
         netExecutor.shutdownNow()
         super.onDestroy()

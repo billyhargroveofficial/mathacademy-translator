@@ -326,12 +326,24 @@ html body .mat-tr-loading.mat-tr-1line::after {
   }
 }
 
-/* Android WebView: композиторный pulse вместо перерисовки background-position на 144Hz */
-@keyframes mat-skel-pulse-android {
-  0%, 100% { opacity: 0.45; }
-  50% { opacity: 0.85; }
+/* Android WebView: не прячем английский текст за 28-секундными серыми полосками на слабой LTE-сети —
+   текст сразу читается на английском и плавно заменяется русским по мере прихода батча. */
+html.mat-android body .mat-tr-loading,
+html.mat-android body .mat-tr-loading * {
+  color: inherit !important;
+  -webkit-text-fill-color: unset !important;
+  text-decoration-color: currentColor !important;
+  user-select: auto !important;
+}
+html.mat-android body .mat-tr-loading img,
+html.mat-android body .mat-tr-loading svg,
+html.mat-android body .mat-tr-loading mjx-container,
+html.mat-android body .mat-tr-loading .MathJax,
+html.mat-android body .mat-tr-loading .katex {
+  opacity: 1 !important;
 }
 html.mat-android body .mat-tr-loading::after {
-  background-image: none !important;
-  animation: mat-skel-pulse-android 1.1s ease-in-out infinite !important;
+  content: none !important;
+  display: none !important;
+  animation: none !important;
 }

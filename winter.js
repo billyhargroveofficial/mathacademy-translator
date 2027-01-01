@@ -780,9 +780,26 @@
     }
   }
 
-  const STATIC_EXACT_SKIP = '#header, #stepsFrame, #stepsFrame > div, #progressBar, #progressBarPreviousButton, #progressBarNextButton, #exitButton, [id^="stepButton-"], #questions, table#buttonBar, table#buttonBar *, div:has(+ #questions), div:has(+ #questions) *, body > div:has(#questions), body > div:has(table#buttonBar), table.choicesTable, table.choicesTable td:first-child > div, #dailyGoalProgressBarFrame, #dailyGoalProgressBarFrame > div, [id^="day"], .button, a.button, .continueButton, .questionWidget-submitButton, .questionWidget-skipButton, #i406, #i701, #i403, #i188, #i190, #i1071, .enabledButton, .c281, .c110, .questionWidget-choiceLetterCircle, .questionWidget-healthFrame, .questionWidget-healthFrame *, .selectListFrame, .selectListOptions, .selectListOption, .c833, .selected, #confirmationDialog, #processingDialog, #flagContentDialog, #messageBox, #supportDialog, #xpGoalsDialog, #courseDialog, #i672, #i884, #coursesMenu, #userMenu, #adminMenu, #contentMenu, #i473, div.menu, [data-mat-w="tooltip"], div.c396, div.unitProgressBarFrame, div.unitProgressBarFrame table, .mathIcon, [class^="matheditor-"], .matheditor-wrapper-answer, .taskProgressBarFrame, .taskProgressBarFrame *, .leagueLevelColorFrame, .leagueLevelColorFrame *, .sidebarFrame div.course, .c75, .difficultyEasy, .difficultyModerate, .difficultyHard';
+  const STATIC_EXACT_SKIP = '#header, #stepsFrame, #stepsFrame > div, #progressBar, #progressBarPreviousButton, #progressBarNextButton, #exitButton, [id^="stepButton-"], #questions, table#buttonBar, table#buttonBar *, table.choicesTable, table.choicesTable td:first-child > div, #dailyGoalProgressBarFrame, #dailyGoalProgressBarFrame > div, [id^="day"], .button, a.button, .continueButton, .questionWidget-submitButton, .questionWidget-skipButton, #i406, #i701, #i403, #i188, #i190, #i1071, .enabledButton, .c281, .c110, .questionWidget-choiceLetterCircle, .questionWidget-healthFrame, .questionWidget-healthFrame *, .selectListFrame, .selectListOptions, .selectListOption, .c833, .selected, #confirmationDialog, #processingDialog, #flagContentDialog, #messageBox, #supportDialog, #xpGoalsDialog, #courseDialog, #i672, #i884, #coursesMenu, #userMenu, #adminMenu, #contentMenu, #i473, div.menu, [data-mat-w="tooltip"], div.c396, div.unitProgressBarFrame, div.unitProgressBarFrame table, .mathIcon, [class^="matheditor-"], .matheditor-wrapper-answer, .taskProgressBarFrame, .taskProgressBarFrame *, .leagueLevelColorFrame, .leagueLevelColorFrame *, .sidebarFrame div.course, .c75, .difficultyEasy, .difficultyModerate, .difficultyHard';
   const GLASS_CARDS_SEL = '.sidebarFrame, [id^="task-"], .step, .question, .questionWidget, .unit, #courseProgress > div, div.taskCompleted';
   const CTA_ANCESTOR_SEL = '.selected, .selectListOption, .button, a.button, .continueButton, .questionWidget-submitButton, #i406, #i701, #i190, #i1071.enabledButton, .enabledButton, [data-mat-w="cta"]';
+
+  function getQuizProgressBar() {
+    const q = document.getElementById('questions');
+    const prev = q && q.previousElementSibling;
+    return prev && prev.tagName === 'DIV' ? prev : null;
+  }
+
+  function isQuizChromeNode(el, qProg) {
+    if (qProg && (el === qProg || qProg.contains(el))) return true;
+    if (el.parentElement === document.body && el.tagName === 'DIV') {
+      const q = document.getElementById('questions');
+      if (q && el.contains(q)) return true;
+      const bb = document.getElementById('buttonBar');
+      if (bb && el.contains(bb)) return true;
+    }
+    return false;
+  }
 
   function setAttrIfChanged(el, name, val) {
     if (val == null) {
@@ -894,8 +911,8 @@
         || (bg && bg[0] > 180 && bg[1] > 180 && bg[2] > 180 && Math.abs(bg[0] - bg[2]) < 15);
       ops.push([sb, 'data-mat-w-dis', dis ? '1' : null]);
     }
-    // Страница теста / квиза: стрелки листания (< / >), нижние кнопки Назад/Далее и сегменты прогресса
-    const qProg = document.querySelector('div:has(+ #questions)');
+    // Страница теста / квиза: стрелки листания (< / >), нижние кнопки Назад/Далее и сегменты прогресса (без :has())
+    const qProg = getQuizProgressBar();
     if (qProg) {
       for (const arrow of [qProg.firstElementChild, qProg.lastElementChild]) {
         if (!arrow || arrow.tagName !== 'DIV') continue;
@@ -1026,10 +1043,22 @@
       }
     }
 
+    const quizRoots = [];
+    if (!scanRoot) {
+      const qEl = document.getElementById('questions');
+      const bbEl = document.getElementById('buttonBar');
+      for (const anchor of [qEl, bbEl]) {
+        if (!anchor) continue;
+        let top = anchor;
+        while (top.parentElement && top.parentElement !== document.body) top = top.parentElement;
+        if (top.parentElement === document.body && top.tagName === 'DIV') quizRoots.push(top);
+      }
+    }
     const bases = scanRoot
       ? [scanRoot]
-      : [document.getElementById('wrap'), ...document.querySelectorAll('body > div:has(#questions), body > div:has(table#buttonBar)')]
+      : [document.getElementById('wrap'), ...quizRoots]
           .filter((el, i, arr) => el && el.isConnected && arr.indexOf(el) === i);
+    const qProg = getQuizProgressBar();
     if (bases.length) {
       const mode = winterMode();
       const sel = 'div, section, article, aside, table, td, th, tr, span, p, li, h1, h2, h3, h4, h5, h6, label, blockquote, button, a, strong, b, em, small, dt, dd';
@@ -1039,95 +1068,132 @@
         for (const n of base.querySelectorAll(sel)) nodes.push(n);
       }
 
-      // ФАЗА 1: ТОЛЬКО ЧТЕНИЕ (0 forced synchronous reflow!)
-      for (const el of nodes) {
-        if (scannedEls.has(el)) continue;
-        if (el.closest(SKIP_SEL)) { scannedEls.add(el); continue; }
-        if (el.matches(STATIC_EXACT_SKIP)) { scannedEls.add(el); continue; }
-        // Пропускаем скрытые/свёрнутые узлы (перепроверим их, когда раскроются!)
-        if (el.offsetWidth === 0 && el.offsetHeight === 0 && el.tagName !== 'TR' && el.tagName !== 'TD') continue;
+      const processNodeSlice = (startIdx, endIdx) => {
+        const localWrites = [];
+        const localQueueWrite = (el, attr, val) => {
+          let set = queued.get(el);
+          if (set?.has(attr)) return;
+          if (!set) { set = new Set(); queued.set(el, set); }
+          set.add(attr);
+          if (attr === 'data-mat-w' && val === 'cta') queuedCta.add(el);
+          if (el.getAttribute(attr) !== val) localWrites.push([el, attr, val]);
+        };
 
-        scannedEls.add(el);
-        const cs = getComputedStyle(el);
-        const inCta = !!el.closest(CTA_ANCESTOR_SEL);
+        // ФАЗА 1: ТОЛЬКО ЧТЕНИЕ (0 forced synchronous reflow!)
+        for (let idx = startIdx; idx < endIdx; idx++) {
+          const el = nodes[idx];
+          if (!el || !el.isConnected || scannedEls.has(el)) continue;
+          if (el.closest(SKIP_SEL)) { scannedEls.add(el); continue; }
+          if (el.matches(STATIC_EXACT_SKIP) || isQuizChromeNode(el, qProg)) { scannedEls.add(el); continue; }
+          // Пропускаем скрытые/свёрнутые узлы (перепроверим их, когда раскроются!)
+          if (el.offsetWidth === 0 && el.offsetHeight === 0 && el.tagName !== 'TR' && el.tagName !== 'TD') continue;
 
-        if (!el.hasAttribute('data-mat-w') && !el.hasAttribute('data-mat-w-m')
-            && !isQueued(el, 'data-mat-w') && !isQueued(el, 'data-mat-w-m')) {
-          const bg = parseRgb(cs.backgroundColor);
-          if (bg) {
-            const [r, g, b, a] = bg;
-            const max = Math.max(r, g, b), min = Math.min(r, g, b);
-            const sat = max ? (max - min) / max : 0;
-            const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-            const blueBg = isBlueTint(r, g, b);
+          scannedEls.add(el);
+          const cs = getComputedStyle(el);
+          const inCta = !!el.closest(CTA_ANCESTOR_SEL);
 
-            const isMasteryCell = (el.tagName === 'TD' && el.childElementCount === 0 && el.textContent.trim() === '')
-              || (el.tagName === 'DIV' && el.childElementCount === 0 && el.textContent.trim() === '' && el.offsetHeight <= 24 && el.offsetWidth > 0);
-            if (isMasteryCell && blueBg && b >= 80) {
-              const lvl = luma < 85 ? '6' : luma < 115 ? '5' : luma < 145 ? '4' : luma < 175 ? '3' : luma < 205 ? '2' : '1';
-              queueWrite(el, 'data-mat-w-m', lvl);
-              const barWrap = el.closest('div.unitProgressBarFrame');
-              if (barWrap && !barWrap.hasAttribute('data-mat-w')) queueWrite(barWrap, 'data-mat-w', 'prog-bar');
-            } else if (isMasteryCell && luma > 235 && sat < 0.08 && a > 0.96 && (el.closest('div.unitProgressBarFrame') || el.closest('[data-mat-w="prog-bar"]') || el.offsetWidth <= 24)) {
-              queueWrite(el, 'data-mat-w-m', '0');
-            } else if (blueBg && luma <= 185 && el.offsetHeight >= 24 && el.offsetHeight <= 56 && el.textContent.trim().length > 0 && el.textContent.trim().length < 40) {
-              queueWrite(el, 'data-mat-w', 'cta');
-            } else if (blueBg) {
-              queueWrite(el, 'data-mat-w', 'tint');
-            } else if (luma > 200 && g > r + 14 && g > b + 10) {
-              queueWrite(el, 'data-mat-w', 'tint-green');
-            } else if (luma > 200 && r > g + 14 && r > b + 10) {
-              queueWrite(el, 'data-mat-w', 'tint-red');
-            } else if (luma > 215 && sat < 0.14 && a > 0.96) {
-              // a > 0.96 гарантирует, что светлые полупрозрачные glass-карточки Winter Light никогда не самотегируются
-              const isGlassCard = el.matches(GLASS_CARDS_SEL);
-              if (!isGlassCard) {
-                const isSmallCell = el.offsetWidth <= 32 && el.offsetHeight <= 32 && el.childElementCount === 0;
-                const hasBd = parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0;
-                queueWrite(el, 'data-mat-w', (!isSmallCell && el.offsetWidth >= 180 && el.offsetHeight >= 40 && hasBd) ? 'card' : 'subtle');
+          if (!el.hasAttribute('data-mat-w') && !el.hasAttribute('data-mat-w-m')
+              && !isQueued(el, 'data-mat-w') && !isQueued(el, 'data-mat-w-m')) {
+            const bg = parseRgb(cs.backgroundColor);
+            if (bg) {
+              const [r, g, b, a] = bg;
+              const max = Math.max(r, g, b), min = Math.min(r, g, b);
+              const sat = max ? (max - min) / max : 0;
+              const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+              const blueBg = isBlueTint(r, g, b);
+
+              const isMasteryCell = (el.tagName === 'TD' && el.childElementCount === 0 && el.textContent.trim() === '')
+                || (el.tagName === 'DIV' && el.childElementCount === 0 && el.textContent.trim() === '' && el.offsetHeight <= 24 && el.offsetWidth > 0);
+              if (isMasteryCell && blueBg && b >= 80) {
+                const lvl = luma < 85 ? '6' : luma < 115 ? '5' : luma < 145 ? '4' : luma < 175 ? '3' : luma < 205 ? '2' : '1';
+                localQueueWrite(el, 'data-mat-w-m', lvl);
+                const barWrap = el.closest('div.unitProgressBarFrame');
+                if (barWrap && !barWrap.hasAttribute('data-mat-w')) localQueueWrite(barWrap, 'data-mat-w', 'prog-bar');
+              } else if (isMasteryCell && luma > 235 && sat < 0.08 && a > 0.96 && (el.closest('div.unitProgressBarFrame') || el.closest('[data-mat-w="prog-bar"]') || el.offsetWidth <= 24)) {
+                localQueueWrite(el, 'data-mat-w-m', '0');
+              } else if (blueBg && luma <= 185 && el.offsetHeight >= 24 && el.offsetHeight <= 56 && el.textContent.trim().length > 0 && el.textContent.trim().length < 40) {
+                localQueueWrite(el, 'data-mat-w', 'cta');
+              } else if (blueBg) {
+                localQueueWrite(el, 'data-mat-w', 'tint');
+              } else if (luma > 200 && g > r + 14 && g > b + 10) {
+                localQueueWrite(el, 'data-mat-w', 'tint-green');
+              } else if (luma > 200 && r > g + 14 && r > b + 10) {
+                localQueueWrite(el, 'data-mat-w', 'tint-red');
+              } else if (luma > 215 && sat < 0.14 && a > 0.96) {
+                const isGlassCard = el.matches(GLASS_CARDS_SEL);
+                if (!isGlassCard) {
+                  const isSmallCell = el.offsetWidth <= 32 && el.offsetHeight <= 32 && el.childElementCount === 0;
+                  const hasBd = parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0;
+                  localQueueWrite(el, 'data-mat-w', (!isSmallCell && el.offsetWidth >= 180 && el.offsetHeight >= 40 && hasBd) ? 'card' : 'subtle');
+                }
+              }
+            }
+          }
+
+          if (!el.hasAttribute('data-mat-w-bd')) {
+            for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+              if (parseFloat(cs[`border${side}Width`]) <= 0) continue;
+              const bd = parseRgb(cs[`border${side}Color`]);
+              if (!bd) continue;
+              const [r, g, b] = bd;
+              if (isBlueTint(r, g, b)) { localQueueWrite(el, 'data-mat-w-bd', 'blue'); break; }
+              if (r > 185 && g > 185 && b > 185 && Math.abs(r - b) < 24) { localQueueWrite(el, 'data-mat-w-bd', '1'); break; }
+            }
+          }
+
+          const isCta = inCta || queuedCta.has(el) || hasQueuedCtaAncestor(el);
+          if (!isCta && !el.hasAttribute('data-mat-w-ink') && !isQueued(el, 'data-mat-w-ink') && !el.classList.contains('mat-keep')) {
+            const col = parseRgb(cs.color);
+            if (col) {
+              const [r, g, b] = col;
+              const max = Math.max(r, g, b), min = Math.min(r, g, b);
+              const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+              if (isBlueTint(r, g, b)) {
+                localQueueWrite(el, 'data-mat-w-ink', luma < 105 ? 'heading' : 'accent');
+              } else if (g > 90 && r < 45 && b < 65) {
+                localQueueWrite(el, 'data-mat-w-ink', 'green');
+              } else if (r > 130 && g < 55 && b < 65) {
+                localQueueWrite(el, 'data-mat-w-ink', 'red');
+              } else if (max - min < 22) {
+                if (mode === 'light' && luma > 210) localQueueWrite(el, 'data-mat-w-ink', 'body');
+                else if (mode === 'dark' && luma < 95) localQueueWrite(el, 'data-mat-w-ink', 'body');
+                else if (!(mode === 'dark' && r === g && g === b && (r === 163 || r === 115))) {
+                  if (luma >= 95 && luma < 155) localQueueWrite(el, 'data-mat-w-ink', 'muted');
+                  else if (luma >= 155 && luma < 185) localQueueWrite(el, 'data-mat-w-ink', 'subtle');
+                }
               }
             }
           }
         }
 
-        if (!el.hasAttribute('data-mat-w-bd')) {
-          for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
-            if (parseFloat(cs[`border${side}Width`]) <= 0) continue;
-            const bd = parseRgb(cs[`border${side}Color`]);
-            if (!bd) continue;
-            const [r, g, b] = bd;
-            if (isBlueTint(r, g, b)) { queueWrite(el, 'data-mat-w-bd', 'blue'); break; }
-            if (r > 185 && g > 185 && b > 185 && Math.abs(r - b) < 24) { queueWrite(el, 'data-mat-w-bd', '1'); break; }
-          }
+        // ФАЗА 2: ТОЛЬКО ЗАПИСЬ (единый батч)
+        for (const [el, attr, val] of localWrites) {
+          el.setAttribute(attr, val);
         }
+      };
 
-        const isCta = inCta || queuedCta.has(el) || hasQueuedCtaAncestor(el);
-        if (!isCta && !el.hasAttribute('data-mat-w-ink') && !isQueued(el, 'data-mat-w-ink') && !el.classList.contains('mat-keep')) {
-          const col = parseRgb(cs.color);
-          if (col) {
-            const [r, g, b] = col;
-            const max = Math.max(r, g, b), min = Math.min(r, g, b);
-            const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-            if (isBlueTint(r, g, b)) {
-              queueWrite(el, 'data-mat-w-ink', luma < 105 ? 'heading' : 'accent');
-            } else if (g > 90 && r < 45 && b < 65) {
-              queueWrite(el, 'data-mat-w-ink', 'green');
-            } else if (r > 130 && g < 55 && b < 65) {
-              queueWrite(el, 'data-mat-w-ink', 'red');
-            } else if (max - min < 22) {
-              if (mode === 'light' && luma > 210) queueWrite(el, 'data-mat-w-ink', 'body');
-              else if (mode === 'dark' && luma < 95) queueWrite(el, 'data-mat-w-ink', 'body');
-              else if (!(mode === 'dark' && r === g && g === b && (r === 163 || r === 115))) {
-                if (luma >= 95 && luma < 155) queueWrite(el, 'data-mat-w-ink', 'muted');
-                else if (luma >= 155 && luma < 185) queueWrite(el, 'data-mat-w-ink', 'subtle');
-              }
-            }
-          }
-        }
+      // На Android чанкуем проход по 120 узлов на rAF, чтобы не блокировать тапы и стилус на тяжёлых страницах
+      if (isAndroid() && nodes.length > 140) {
+        for (const [el, attr, val] of writes) el.setAttribute(attr, val);
+        writes.length = 0;
+        const CHUNK = 120;
+        let cursor = 0;
+        const stepChunk = () => {
+          if (!isWinter()) return;
+          const end = Math.min(nodes.length, cursor + CHUNK);
+          processNodeSlice(cursor, end);
+          cursor = end;
+          if (cursor < nodes.length) requestAnimationFrame(stepChunk);
+        };
+        stepChunk();
+      } else {
+        for (const [el, attr, val] of writes) el.setAttribute(attr, val);
+        writes.length = 0;
+        processNodeSlice(0, nodes.length);
       }
     }
 
-    // ФАЗА 2: ТОЛЬКО ЗАПИСЬ (единый батч)
+    // Дописываем оставшиеся заголовки/топбар если bases был пуст
     for (const [el, attr, val] of writes) {
       el.setAttribute(attr, val);
     }
@@ -1198,7 +1264,7 @@
   function startBodyObserver() {
     if (!document.body) return;
     new MutationObserver((muts) => {
-      if (!isWinter()) return;
+      if (!isWinter() || window.__matMutating) return;
       let needsDyn = false;
       for (const m of muts) {
         if (m.target.nodeType === 1 && m.target.closest?.(SKIP_SEL)) continue;
@@ -1221,6 +1287,10 @@
           if (sawElem) needsDyn = true;
         } else if (m.type === 'attributes') {
           const el = m.target;
+          if (m.attributeName === 'class') {
+            const stripCls = (v) => (v || '').replace(/\b(?:mat-tr-(?:loading|rel|1line|reveal)|mq-blink)\b/g, '').replace(/\s+/g, ' ').trim();
+            if (stripCls(m.oldValue) === stripCls(el.getAttribute('class'))) continue;
+          }
           if (m.attributeName === 'style') {
             const strip = (v) => (v || '')
               .replace(/--m[xy]\s*:[^;]*;?/g, '')

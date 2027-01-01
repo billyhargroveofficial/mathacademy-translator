@@ -86,6 +86,17 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("mathPadSystemIme", false)
         set(v) = sp.edit().putBoolean("mathPadSystemIme", v).apply()
 
+    // Режим слабой сети (4G LTE / WebRTC VPN): включает blind TCP proxy, concurrency=1 и убирает лишние CSS-анимации
+    var lowNetworkMode: Boolean
+        get() = sp.getBoolean("lowNetworkMode", true)
+        set(v) = sp.edit().putBoolean("lowNetworkMode", v).apply()
+
+    var lastGeminiUrl: String
+        get() = sp.getString("lastGeminiUrl", "https://gemini.google.com/app")
+            ?.takeIf { it.startsWith("https://gemini.google.com/") || it.startsWith("https://bard.google.com/") }
+            ?: "https://gemini.google.com/app"
+        set(v) = sp.edit().putString("lastGeminiUrl", v).apply()
+
     var xpCount: Int
         get() = sp.getInt("xpCount", 0)
         set(v) = sp.edit().putInt("xpCount", v).apply()

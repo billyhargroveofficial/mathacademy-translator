@@ -2,6 +2,7 @@ package ru.billyhargrove.matranslator
 
 import android.content.Context
 import android.content.res.AssetManager
+import android.os.Looper
 import android.os.Process
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -13,13 +14,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.CRC32
 
 /**
- * Process-wide, two-phase background asset preloader and virtual same-origin HTTP asset server.
+ * Process-wide, two-phase background asset preloader, tiered same-origin virtual asset server,
+ * and offline vendor interceptor (MathJax v3.2.2 + KaTeX fonts + Symbola + jQuery/MathQuill/Prism).
  *
- * Hardening (Wave 1):
- * - Enforces HTTPS scheme in intercept().
- * - Guaranteed countDown() for both latches even on asset I/O failure + bounded 5s await.
- * - Wraps DOCUMENT_START_SCRIPT in top-frame-only IIFE with injected per-process bridgeToken.
- * - Style injector retries via MutationObserver if documentElement is null at document_start.
+ * v2.1.0 LTE Optimizations:
+ * - Splits MathAcademy JS/CSS into Tier 1 (content+draw), Tier 1b (colors+winter), Tier 2 (cheat+calc+lazy KaTeX).
+ * - Exposes versionTag & MatNative draft/toast hooks in DOCUMENT_START_SCRIPT so Tier 1 starts on document.body
+ *   without waiting for onPageFinished.
+ * - Intercepts MathJax v3.2.2, KaTeX woff2, Symbola.woff2, jQuery, MathQuill, Prism locally with ACAO: * and CORP: cross-origin.
+ * - Caps UI-thread latch await to 350ms so MainActivity never stalls for seconds.
  */
 object MatAssetStore {
 
@@ -37,7 +40,11 @@ object MatAssetStore {
 
     private val staticBundles = ConcurrentHashMap<String, AssetEntry>()
     private val fontCache = ConcurrentHashMap<String, ByteArray>()
-    private val safeFontNameRegex = Regex("""^[A-Za-z0-9_-]+\.woff2$""")
+    private val vendorCache = ConcurrentHashMap<String, ByteArray>()
+
+    private val safeFontWoff2Regex = Regex("""^[A-Za-z0-9_-]+\.woff2$""")
+    private val safeMathJaxWoffRegex = Regex("""^[A-Za-z0-9_-]+\.woff$""")
+    private val mathJaxExtRegex = Regex("""^(color|cancel|bbox)\.js$""")
 
     private class AssetEntry(
         val bytes: ByteArray,
@@ -48,6 +55,7 @@ object MatAssetStore {
     private val IMMUTABLE_HEADERS = mapOf(
         "Cache-Control" to "public, max-age=31536000, immutable",
         "Access-Control-Allow-Origin" to "*",
+        "Cross-Origin-Resource-Policy" to "cross-origin",
         "X-Content-Type-Options" to "nosniff"
     )
 
@@ -116,51 +124,124 @@ object MatAssetStore {
         val uri = request?.url ?: return null
         if (!uri.scheme.equals("https", ignoreCase = true)) return null
         val path = uri.encodedPath ?: return null
-        if (!path.startsWith(VIRTUAL_PREFIX)) return null
-        val host = uri.host
-        if (!isSupportedHost(host)) return null
+        val host = uri.host?.lowercase() ?: return null
         val method = request.method
-        if (method != null && method != "GET" && method != "HEAD") return notFound()
-
-        val afterPrefix = path.substring(VIRTUAL_PREFIX.length)
-        val slash = afterPrefix.indexOf('/')
-        if (slash <= 0 || slash >= afterPrefix.length - 1) return notFound()
-        val relPath = afterPrefix.substring(slash + 1)
-
-        if (relPath.startsWith("bundle-ma.") && !isMathAcademyHost(host)) return notFound()
-        if (relPath.startsWith("bundle-arxiv.") && !isArxivHost(host)) return notFound()
-
-        awaitLatch(bundlesLatch)
-
-        staticBundles[relPath]?.let { entry ->
-            return WebResourceResponse(
-                entry.mimeType,
-                entry.encoding,
-                200,
-                "OK",
-                IMMUTABLE_HEADERS,
-                ByteArrayInputStream(entry.bytes)
-            )
+        if (method != null && method != "GET" && method != "HEAD") {
+            return if (path.startsWith(VIRTUAL_PREFIX)) notFound() else null
         }
 
-        if (relPath.startsWith("mat/katex/fonts/")) {
-            val fileName = relPath.substring("mat/katex/fonts/".length)
-            if (safeFontNameRegex.matches(fileName)) {
-                val bytes = loadFontBytes(fileName)
-                if (bytes != null) {
-                    return WebResourceResponse(
-                        "font/woff2",
-                        null,
-                        200,
-                        "OK",
-                        IMMUTABLE_HEADERS,
-                        ByteArrayInputStream(bytes)
-                    )
+        // 1. Virtual same-origin extension bundles
+        if (path.startsWith(VIRTUAL_PREFIX)) {
+            if (!isSupportedHost(host)) return null
+            val afterPrefix = path.substring(VIRTUAL_PREFIX.length)
+            val slash = afterPrefix.indexOf('/')
+            if (slash <= 0 || slash >= afterPrefix.length - 1) return notFound()
+            val relPath = afterPrefix.substring(slash + 1)
+
+            if (relPath.startsWith("bundle-ma") && !isMathAcademyHost(host)) return notFound()
+            if (relPath.startsWith("bundle-arxiv") && !isArxivHost(host)) return notFound()
+
+            awaitLatch(bundlesLatch)
+
+            staticBundles[relPath]?.let { entry ->
+                return WebResourceResponse(
+                    entry.mimeType,
+                    entry.encoding,
+                    200,
+                    "OK",
+                    IMMUTABLE_HEADERS,
+                    ByteArrayInputStream(entry.bytes)
+                )
+            }
+
+            if (relPath.startsWith("mat/katex/fonts/")) {
+                val fileName = relPath.substring("mat/katex/fonts/".length)
+                if (safeFontWoff2Regex.matches(fileName)) {
+                    val bytes = loadFontBytes(fileName)
+                    if (bytes != null) {
+                        return WebResourceResponse(
+                            "font/woff2",
+                            null,
+                            200,
+                            "OK",
+                            IMMUTABLE_HEADERS,
+                            ByteArrayInputStream(bytes)
+                        )
+                    }
                 }
             }
+
+            return notFound()
         }
 
-        return notFound()
+        // 2. Bundled offline vendor overrides (0 network RTT, ACAO: *, CORP: cross-origin)
+        return interceptBundledVendor(host, path)
+    }
+
+    private fun interceptBundledVendor(host: String, path: String): WebResourceResponse? {
+        // MathAcademy KaTeX fonts -> reuse already-bundled mat/katex/fonts/ (+0 KB to APK!)
+        if (host == "assets.mathacademy.com") {
+            if (path.startsWith("/js/katex/fonts/")) {
+                val fn = path.substring("/js/katex/fonts/".length)
+                if (safeFontWoff2Regex.matches(fn)) {
+                    loadFontBytes(fn)?.let { bytes ->
+                        return WebResourceResponse("font/woff2", null, 200, "OK", IMMUTABLE_HEADERS, ByteArrayInputStream(bytes))
+                    }
+                }
+                return null
+            }
+            val vendorAsset: Pair<String, String>? = when (path) {
+                "/css/font/Symbola.woff2" -> "vendor/ma/Symbola.woff2" to "font/woff2"
+                "/js/jquery.1.11.0.min.js" -> "vendor/ma/jquery.1.11.0.min.js" to "application/javascript"
+                "/js/mathquill.v2.1.min.js" -> "vendor/ma/mathquill.v2.1.min.js" to "application/javascript"
+                "/js/prism.js" -> "vendor/ma/prism.js" to "application/javascript"
+                else -> null
+            }
+            if (vendorAsset != null) {
+                loadVendorBytes(vendorAsset.first)?.let { bytes ->
+                    val enc = if (vendorAsset.second.startsWith("font/")) null else "utf-8"
+                    return WebResourceResponse(vendorAsset.second, enc, 200, "OK", IMMUTABLE_HEADERS, ByteArrayInputStream(bytes))
+                }
+            }
+            return null
+        }
+
+        // MathJax v3.2.2 on cdn.jsdelivr.net or www.mathacademy.com
+        val mjSubPath = when {
+            host == "cdn.jsdelivr.net" && path.startsWith("/npm/mathjax@3/es5/") ->
+                path.removePrefix("/npm/mathjax@3/es5/")
+            host == "cdn.jsdelivr.net" && path.startsWith("/npm/mathjax@3.2.2/es5/") ->
+                path.removePrefix("/npm/mathjax@3.2.2/es5/")
+            (host == "www.mathacademy.com" || host == "mathacademy.com") && path.startsWith("/js/mathjax/") ->
+                path.removePrefix("/js/mathjax/")
+            else -> null
+        } ?: return null
+
+        if (mjSubPath == "tex-mml-chtml.js") {
+            loadVendorBytes("vendor/mathjax/tex-mml-chtml.js")?.let { bytes ->
+                return WebResourceResponse("application/javascript", "utf-8", 200, "OK", IMMUTABLE_HEADERS, ByteArrayInputStream(bytes))
+            }
+            return null
+        }
+        if (mjSubPath.startsWith("input/tex/extensions/")) {
+            val ext = mjSubPath.removePrefix("input/tex/extensions/")
+            if (mathJaxExtRegex.matches(ext)) {
+                loadVendorBytes("vendor/mathjax/input/tex/extensions/$ext")?.let { bytes ->
+                    return WebResourceResponse("application/javascript", "utf-8", 200, "OK", IMMUTABLE_HEADERS, ByteArrayInputStream(bytes))
+                }
+            }
+            return null
+        }
+        if (mjSubPath.startsWith("output/chtml/fonts/woff-v2/")) {
+            val fn = mjSubPath.removePrefix("output/chtml/fonts/woff-v2/")
+            if (safeMathJaxWoffRegex.matches(fn)) {
+                loadVendorBytes("vendor/mathjax/output/chtml/fonts/woff-v2/$fn")?.let { bytes ->
+                    return WebResourceResponse("font/woff", null, 200, "OK", IMMUTABLE_HEADERS, ByteArrayInputStream(bytes))
+                }
+            }
+            return null
+        }
+        return null
     }
 
     private fun loadPhase1DocStart(am: AssetManager, bridgeToken: String) {
@@ -207,17 +288,31 @@ object MatAssetStore {
         val cssSep = "\n".toByteArray(Charsets.UTF_8)
         val jsSep = "\n;\n".toByteArray(Charsets.UTF_8)
 
+        // Tiered MathAcademy bundles:
+        // Tier 1 (critical, runs on document.body without waiting for onPageFinished): content + draw
+        // Tier 1b (deferred 1 rAF): colors + winter
+        // Tier 2 (idle / lazy on demand): cheat + calc (KaTeX loads ONLY when cheat sheet actually expands!)
+        val bundleMaCoreCss = drawCss
+        val bundleMaToolsCss = concat(cssSep, cheatCss, calcCss)
         val bundleMaCss = concat(cssSep, cheatCss, calcCss, drawCss)
         val bundleArxivCss = concat(cssSep, calcCss, drawCss)
-        // Strict order: colors -> winter -> content -> cheat -> calc -> draw
+
+        val bundleMaCoreJs = concat(jsSep, contentJs, drawJs)
+        val bundleMaThemeJs = concat(jsSep, colorsJs, winterJs)
+        val bundleMaToolsJs = concat(jsSep, cheatJs, calcJs)
         val bundleMaJs = concat(jsSep, colorsJs, winterJs, contentJs, cheatJs, calcJs, drawJs)
         val bundleArxivJs = concat(jsSep, colorsJs, contentJs, calcJs, drawJs)
 
+        staticBundles["bundle-ma-core.css"] = AssetEntry(bundleMaCoreCss, "text/css", "utf-8")
+        staticBundles["bundle-ma-tools.css"] = AssetEntry(bundleMaToolsCss, "text/css", "utf-8")
         staticBundles["bundle-ma.css"] = AssetEntry(bundleMaCss, "text/css", "utf-8")
         staticBundles["bundle-arxiv.css"] = AssetEntry(bundleArxivCss, "text/css", "utf-8")
         staticBundles["mat/katex/katex.min.css"] = AssetEntry(katexCss, "text/css", "utf-8")
         staticBundles["mat/katex.min.js"] = AssetEntry(katexJs, "application/javascript", "utf-8")
         staticBundles["mat/arxiv-cats.js"] = AssetEntry(arxivCatsJs, "application/javascript", "utf-8")
+        staticBundles["bundle-ma-core.js"] = AssetEntry(bundleMaCoreJs, "application/javascript", "utf-8")
+        staticBundles["bundle-ma-theme.js"] = AssetEntry(bundleMaThemeJs, "application/javascript", "utf-8")
+        staticBundles["bundle-ma-tools.js"] = AssetEntry(bundleMaToolsJs, "application/javascript", "utf-8")
         staticBundles["bundle-ma.js"] = AssetEntry(bundleMaJs, "application/javascript", "utf-8")
         staticBundles["bundle-arxiv.js"] = AssetEntry(bundleArxivJs, "application/javascript", "utf-8")
 
@@ -241,16 +336,27 @@ object MatAssetStore {
         }
     }
 
+    private fun loadVendorBytes(assetPath: String): ByteArray? {
+        vendorCache[assetPath]?.let { return it }
+        val am = appAssets ?: return null
+        return try {
+            val bytes = am.open(assetPath).use { it.readBytes() }
+            // Keep large tex-mml-chtml.js cached in memory only if under 1.5 MB (it's 1.17 MB -> instant re-use)
+            vendorCache.putIfAbsent(assetPath, bytes) ?: bytes
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     private fun buildDocStartScript(
         bridgeToken: String,
         isMathAcademy: Boolean,
         bridgeJs: String,
         cssBlocks: List<String>,
         darkJs: String
-    ): String = buildString(bridgeJs.length + darkJs.length + cssBlocks.sumOf { it.length } + 1500) {
+    ): String = buildString(bridgeJs.length + darkJs.length + cssBlocks.sumOf { it.length } + 2200) {
         val quotedToken = quoteJsString(bridgeToken)
         val hostCheck = if (isMathAcademy) "/(^|\\.)mathacademy\\.com\$/i" else "/(^|\\.)arxiv\\.org\$/i"
-        // Top-frame + strict HTTPS host-gated IIFE: keeps __matTok & __matCfg completely private
         append("(function(){\n")
         append("if (window !== window.top) return;\n")
         append("if (location.protocol !== 'https:' || !$hostCheck.test(location.hostname)) return;\n")
@@ -271,7 +377,9 @@ object MatAssetStore {
                 onXpChanged: function(c, g){ return raw.onXpChanged(__matTok, c, g); },
                 copyToClipboard: function(t){ return raw.copyToClipboard(__matTok, t); },
                 onMathPreFocus: function(mq){ return raw.onMathPreFocus(__matTok, !!mq); },
-                onMathInputFocus: function(f, mq, wantIme){ return raw.onMathInputFocus(__matTok, !!f, !!mq, !!wantIme); }
+                onMathInputFocus: function(f, mq, wantIme){ return raw.onMathInputFocus(__matTok, !!f, !!mq, !!wantIme); },
+                savePageInk: function(k, j){ return raw.savePageInk(__matTok, k, j); },
+                loadPageInk: function(k){ return raw.loadPageInk(__matTok, k); }
               });
             })();
             """.trimIndent()
@@ -300,6 +408,9 @@ object MatAssetStore {
                 localStorage.setItem('mat-auto', __matCfg.auto ? '1' : '0');
                 localStorage.setItem('mat-lang', __matCfg.lang || 'русский');
                 window.__matInitSettings = { autoTranslate: !!__matCfg.auto, targetLang: __matCfg.lang || 'русский' };
+                window.__matLowNet = !!__matCfg.lowNet;
+                window.__matAssetVer = __matCfg.assetVer || '';
+                if (document.documentElement) document.documentElement.classList.toggle('mat-low-net', !!__matCfg.lowNet);
               } catch(e) {}
             }
             if (!window.__matDark) {
@@ -316,6 +427,7 @@ object MatAssetStore {
             if (__matCfg) {
               if (window.__matSetPageScale) window.__matSetPageScale(__matCfg.scale, __matCfg.dpW);
               if (window.__matMqSetSystemIme) window.__matMqSetSystemIme(!!__matCfg.sysIme);
+              if (window.__matAutoMountSuite) window.__matAutoMountSuite(__matCfg);
             }
             })();
             """.trimIndent()
@@ -384,9 +496,10 @@ object MatAssetStore {
     )
 
     private fun awaitLatch(latch: CountDownLatch) {
-        if (!started.get()) return
+        if (!started.get() || latch.count == 0L) return
+        val isUi = Looper.myLooper() == Looper.getMainLooper()
         try {
-            latch.await(5, TimeUnit.SECONDS)
+            latch.await(if (isUi) 350L else 5000L, TimeUnit.MILLISECONDS)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         }

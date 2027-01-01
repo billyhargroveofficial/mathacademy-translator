@@ -201,7 +201,41 @@
   head.append(gripEl, scaleWrap);
 
   const secEls = {};
-  function mkSection(key, title, bodyHtml) {
+  const secBuilders = {};
+  const secRendered = new Set();
+  let katexLoading = false;
+
+  function renderSectionNow(key) {
+    if (secRendered.has(key)) return;
+    const sec = secEls[key];
+    const builder = secBuilders[key];
+    if (!sec || !builder) return;
+    const body = sec.querySelector('.mc-sec-body');
+    if (!body) return;
+    body.innerHTML = builder();
+    secRendered.add(key);
+  }
+
+  function renderOpenSections() {
+    if (collapsed) return;
+    const needKeys = Object.keys(secEls).filter((k) => openState[k] && !secRendered.has(k));
+    if (!needKeys.length) return;
+    if (!globalThis.katex && typeof window.__matEnsureKatex === 'function') {
+      if (katexLoading) return;
+      katexLoading = true;
+      window.__matEnsureKatex()
+        .catch(() => {})
+        .finally(() => {
+          katexLoading = false;
+          renderOpenSections();
+        });
+      return;
+    }
+    for (const k of needKeys) renderSectionNow(k);
+    if (typeof applyPos === 'function') applyPos();
+  }
+
+  function mkSection(key, title, bodyBuilder) {
     const sec = document.createElement('div');
     sec.className = 'mc-sec' + (openState[key] ? '' : ' mc-closed');
 
@@ -215,15 +249,16 @@
       openState[key] = !openState[key];
       sec.classList.toggle('mc-closed', !openState[key]);
       try { localStorage.setItem(OPEN_KEY, JSON.stringify(openState)); } catch {}
+      if (openState[key]) renderOpenSections();
       if (typeof applyPos === 'function') applyPos();
     });
 
     const body = document.createElement('div');
     body.className = 'mc-sec-body';
-    body.innerHTML = bodyHtml;
 
     sec.append(btn, body);
     secEls[key] = sec;
+    secBuilders[key] = typeof bodyBuilder === 'function' ? bodyBuilder : () => bodyBuilder;
     return sec;
   }
 
@@ -233,8 +268,8 @@
       return `<div${cls ? ` class="${cls}"` : ''}>${tex(expr)}</div>`;
     }).join('')}</div>`;
 
-  // 1. Тождества (1 чистый столбец)
-  const secId = mkSection('id', 'Тождества', mkLines([
+  // 1. Тождества (1 чистый столбец — ленивый рендер при раскрытии!)
+  const secId = mkSection('id', 'Тождества', () => mkLines([
     '\\sin^2 x + \\cos^2 x = 1',
     ['\\sin^2 x = 1 - \\cos^2 x', 'mc-dim'],
     ['\\cos^2 x = 1 - \\sin^2 x', 'mc-dim'],
@@ -249,7 +284,7 @@
   ]));
 
   // 2. Производные (1 чистый столбец)
-  const secDeriv = mkSection('deriv', 'Производные', mkLines([
+  const secDeriv = mkSection('deriv', 'Производные', () => mkLines([
     '(x^n)\' = n x^{n-1}',
     '(\\ln |x|)\' = \\frac{1}{x}',
     '(\\log_a x)\' = \\frac{1}{x\\ln a}',
@@ -266,7 +301,7 @@
   ]));
 
   // 3. Интегралы (1 чистый столбец)
-  const secInteg = mkSection('integ', 'Интегралы', mkLines([
+  const secInteg = mkSection('integ', 'Интегралы', () => mkLines([
     '\\int x^n\\,\\mathrm{d}x = \\frac{x^{n+1}}{n+1}',
     '\\int \\frac{1}{x}\\,\\mathrm{d}x = \\ln |x|',
     '\\int \\ln x\\,\\mathrm{d}x = x\\ln x - x',
@@ -283,7 +318,7 @@
   ]));
 
   // 4. Прямые, касательные, параболы и кривые (1 чистый столбец)
-  const secGeom = mkSection('geom', 'Прямые и кривые', mkLines([
+  const secGeom = mkSection('geom', 'Прямые и кривые', () => mkLines([
     'y - y_1 = m(x - x_1)',
     ['y = mx + b, \\qquad m = \\frac{y_2 - y_1}{x_2 - x_1}', 'mc-dim'],
     'y - f(a) = f\'(a)(x - a)',
@@ -300,7 +335,7 @@
   ]));
 
   // 5. Статистика (1 чистый крупный столбец)
-  const secStat = mkSection('stat', 'Статистика', mkLines([
+  const secStat = mkSection('stat', 'Статистика', () => mkLines([
     'S_{xx} = \\sum (x_i - \\bar x)^2',
     ['S_{xx} = \\sum x_i^2 - \\frac{(\\sum x_i)^2}{n} = \\sum x_i^2 - n\\bar x^2', 'mc-dim'],
     ['S_{xy} = \\sum (x_i - \\bar x)(y_i - \\bar y)', 'mc-gap'],
@@ -312,8 +347,8 @@
     'b_1 = \\frac{S_{xy}}{S_{xx}}, \\qquad b_0 = \\bar y - b_1\\bar x',
   ]));
 
-  // 5. Графики (крупная сетка 2 колонки, масштабируется вместе с ползунком)
-  const secGraph = mkSection('graph', 'Графики', `
+  // 6. Графики (крупная сетка 2 колонки, ленивый рендер SVG)
+  const secGraph = mkSection('graph', 'Графики', () => `
     <div class="mc-graphs">
       ${GRAPHS.map((g) => `
         <div class="mc-gcard">
@@ -477,6 +512,7 @@
             secEls[k].classList.toggle('mc-closed', !next[k]);
           }
         }
+        renderOpenSections();
       } catch {}
     }
   });
@@ -547,7 +583,10 @@
     collapsed = !!next;
     try { localStorage.setItem(COLLAPSE_KEY, collapsed ? '1' : '0'); } catch {}
     ui.classList.toggle('mat-cheat-collapsed', collapsed);
-    if (!collapsed) applyPos();
+    if (!collapsed) {
+      renderOpenSections();
+      applyPos();
+    }
     window.__matCheat?.onChange?.();
   }
 
@@ -589,6 +628,7 @@
     if (!document.body) return;
     document.body.append(ui);
     syncTheme();
+    if (!collapsed) renderOpenSections();
     applyPos();
   }
   if (document.body) mount();

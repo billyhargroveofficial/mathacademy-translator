@@ -678,8 +678,34 @@
     return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
   }
 
-  // --- Штрихи живут только в памяти текущей страницы (при обновлении/переходе холст чистый) ---
-  function saveStrokes() {}
+  // --- Нативное сохранение стилусных черновиков на Android (переживает перезагрузки / LTE-дропы) ---
+  let draftSaveTimer = 0;
+  function inkDraftKey() {
+    return location.pathname + (location.search || '');
+  }
+
+  function saveStrokesNow() {
+    if (!isAndroidNativeInk() || !window.MatNative?.savePageInk) return;
+    try {
+      const compact = strokes.map((s) => ({
+        t: s.tool,
+        c: s.colorId,
+        w: s.width,
+        p: s.points.map((pt) => [
+          Math.round(pt.x * 10) / 10,
+          Math.round(pt.y * 10) / 10,
+          Math.round(pt.r * 100) / 100,
+        ]),
+      }));
+      window.MatNative.savePageInk(inkDraftKey(), compact.length ? JSON.stringify(compact) : '[]');
+    } catch {}
+  }
+
+  function saveStrokes() {
+    if (!isAndroidNativeInk() || !window.MatNative?.savePageInk) return;
+    clearTimeout(draftSaveTimer);
+    draftSaveTimer = setTimeout(saveStrokesNow, 400);
+  }
 
   function purgeLegacyStrokeStorage() {
     try {
@@ -708,6 +734,38 @@
     undoStack = [];
     redoStack = [];
     purgeLegacyStrokeStorage();
+    if (isAndroidNativeInk() && window.MatNative?.loadPageInk) {
+      try {
+        const raw = window.MatNative.loadPageInk(inkDraftKey());
+        if (raw && raw.startsWith('[')) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            for (const item of parsed) {
+              if (!item || !Array.isArray(item.p) || !item.p.length) continue;
+              const sTool = item.t === 'highlighter' ? 'highlighter' : 'pen';
+              const sColor = COLORS.some((c) => c.id === item.c) ? item.c : 'auto';
+              const sWidth = Number(item.w) || WIDTHS[0].px;
+              const pts = item.p.map((pt) => ({
+                x: Number(pt[0]) || 0,
+                y: Number(pt[1]) || 0,
+                r: Math.max(0.55, Number(pt[2]) || 1),
+              }));
+              const maxR = pts.reduce((m, p) => Math.max(m, p.r), sWidth);
+              const pad = sTool === 'highlighter' ? sWidth * 3.5 : maxR + 2;
+              strokes.push({
+                id: nextStrokeId++,
+                tool: sTool,
+                colorId: sColor,
+                width: sWidth,
+                points: pts,
+                bbox: computeBBox(pts, pad),
+                el: null,
+              });
+            }
+          }
+        }
+      } catch {}
+    }
     rebuildAllSVG();
     pushDrawStateToNative();
     if (isAndroidNativeInk() && svgEl.isConnected) pushMetricsNow();
@@ -1335,6 +1393,8 @@
   addEventListener('popstate', checkRoute);
   addEventListener('pagehide', () => {
     if (isAndroidNativeInk()) {
+      clearTimeout(draftSaveTimer);
+      saveStrokesNow();
       strokes = [];
       undoStack = [];
       redoStack = [];
@@ -1397,6 +1457,7 @@
     }
     strokes.push(s);
     createStrokeElement(s);
+    saveStrokes();
     if (extId) {
       committedNativeIds.add(extId);
       if (committedNativeIds.size > 500) {
@@ -1430,6 +1491,7 @@
     if (commit) {
       if (nativeEraseChanged && nativeEraseSnapshot) {
         pushUndo(nativeEraseSnapshot);
+        saveStrokes();
         pushDrawStateToNative();
       }
     } else if (nativeEraseChanged && nativeEraseSnapshot) {
@@ -1457,6 +1519,7 @@
         nativeEraseChanged = true;
       } else {
         pushUndo(snap);
+        saveStrokes();
         pushDrawStateToNative();
       }
     }

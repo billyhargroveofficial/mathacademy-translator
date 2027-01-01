@@ -13,8 +13,8 @@
     '.mq-editable-field', '.mq-math-mode', '[contenteditable=""]', '[contenteditable="true"]',
     '.ace_editor', '.notranslate', '#mat-badge', '#mat-winter-scene', '#mat-winter-bg', '#mat-winter-fg',
     '#mat-cheat-ui', '#mat-calc-ui', '#mat-gem-ui', '[data-mat-cheat]', '[data-mat-draw]', '[data-mat-calc]', '[data-mat-gem]',
-    // шапка сайта, меню курсов и диалоги целей — не учебный текст
-    '#topBarContainer', '[class^="coursesMenu"]', '[class^="xpGoalsDialog"]',
+    // шапка сайта, меню курсов, лидерборд и диалоги целей — не учебный текст
+    '#topBarContainer', '#leaderboardTableFrame', '[class^="coursesMenu"]', '[class^="xpGoalsDialog"]',
     ...(LAZY ? [
       '.ds-site-header', '.ds-site-footer', '.arxiv-html-header', '.ltx_page_navbar', '.ltx_authors',
       '.ltx_bibliography', '.authors', '.dateline', '.extra-services', '.submission-history', '.metatable',
@@ -23,7 +23,26 @@
     ] : []),
   ].join(',');
   const IGNORE_MUT = '#mat-badge, [data-mat-draw], [data-mat-cheat], [data-mat-calc], [data-mat-gem], #mat-calc-ui, #mat-gem-ui, #mat-winter-scene, #mat-winter-bg, #mat-winter-fg, .mq-editable-field, .mq-math-mode, .mq-cursor, mjx-container, .MathJax, .c582 svg';
-  const BATCH_UNITS = 35, BATCH_CHARS = 5500, VIEW_UNITS = 24, VIEW_CHARS = 3800, CONCURRENCY = 2;
+  const BATCH_UNITS = 35, BATCH_CHARS = 5500, VIEW_UNITS = 24, VIEW_CHARS = 3800, FIRST_VIEW_UNITS = 7, FIRST_VIEW_CHARS = 1200, CONCURRENCY = 2;
+  let didFirstBatch = false;
+  let activePointerTarget = null;
+  let deferredApplies = [];
+  addEventListener('pointerdown', (e) => { activePointerTarget = e.target || null; }, { capture: true, passive: true });
+  function flushDeferredApplies() {
+    activePointerTarget = null;
+    if (!deferredApplies.length) return;
+    const list = deferredApplies.splice(0);
+    if (!enabled) return;
+    withMutating(() => {
+      keepScroll(() => {
+        for (const [it, tr, rev] of list) {
+          if (it.u.isConnected) apply(it, tr, rev);
+        }
+      });
+    });
+  }
+  addEventListener('pointerup', flushDeferredApplies, { capture: true, passive: true });
+  addEventListener('pointercancel', flushDeferredApplies, { capture: true, passive: true });
 
   let done = new WeakMap();   // unit -> {src, tr, nodes, groups, atomicSet, orig, origKids, text}
   let pending = new WeakSet();
@@ -90,8 +109,92 @@
     (d !== 'inline' && d !== 'contents' && d !== 'none') || el.tagName === 'TD' || el.tagName === 'LI';
   const isBlock = (el) => isBlockDisplay(el, getComputedStyle(el).display);
   const hasWords = (s) => /[A-Za-z]{2,}/.test(s);
+  const isSkipPureToken = (plain) => {
+    const s = plain.replace(/[\u00A0\u200B]/g, ' ').trim();
+    if (!s) return true;
+    return /^[+\-−]?\d[\d,.\s/]*\s*(?:XP|pts?|%|°|rad|deg|ms|s|m|h|px|em|rem|KB|MB|GB)?$/i.test(s)
+      || /^\d+(?:st|nd|rd|th)$/i.test(s)
+      || /^\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?$/i.test(s);
+  };
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const RAW_TEX = /\\\(|\\\[|\$(?!\d[\d,.]*(?:[\s.,;:!?)\-–/+kMB]|$))[^$\n]+\$/;
+
+  // Проверка наличия переводимых слов СТРОГО вне ATOMIC-потомков (убирает гонку с colors.js <svg><title>)
+  function hasNonAtomicWords(el, displayCache) {
+    for (const n of el.childNodes) {
+      if (n.nodeType === 3) {
+        if (hasWords(n.data)) return true;
+        continue;
+      }
+      if (n.nodeType !== 1) continue;
+      const d = getDisplay(n, displayCache);
+      if (d === 'none' || isBlockDisplay(n, d) || n.matches(ATOMIC)) continue;
+      if (hasNonAtomicWords(n, displayCache)) return true;
+    }
+    return false;
+  }
+
+  // Канонизация ключа кэша: нормализация пробелов, снятие внешних <x> и внешней обёртки <gK>, перенумерация с 0
+  function canonicalizeSrc(rawSrc) {
+    let s = rawSrc.replace(/\u200B/g, '').replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
+    let prefix = '';
+    let suffix = '';
+    let m;
+    while ((m = /^(<x i="\d+"><\/x>\s*)/.exec(s))) {
+      prefix += m[1];
+      s = s.slice(m[1].length);
+    }
+    while ((m = /(\s*<x i="\d+"><\/x>)$/.exec(s))) {
+      suffix = m[1] + suffix;
+      s = s.slice(0, s.length - m[1].length);
+    }
+    const outerGroups = [];
+    while ((m = /^<g(\d+)>([\s\S]*)<\/g\1>$/.exec(s))) {
+      const idx = m[1];
+      const inner = m[2];
+      // Убеждаемся, что тег <gN> не закрывается раньше конца строки
+      if (inner.includes(`</g${idx}>`)) break;
+      outerGroups.push(idx);
+      s = inner.trim();
+    }
+    const origToCanon = new Map();
+    const canonToOrig = [];
+    const mapIdx = (orig) => {
+      let c = origToCanon.get(orig);
+      if (c === undefined) {
+        c = canonToOrig.length;
+        origToCanon.set(orig, c);
+        canonToOrig.push(orig);
+      }
+      return c;
+    };
+    const canonSrc = s.replace(/<x i="(\d+)"><\/x>|<(\/?)g(\d+)>/g, (_, xi, slash, gi) => {
+      if (xi !== undefined) return `<x i="${mapIdx(xi)}"></x>`;
+      return `<${slash || ''}g${mapIdx(gi)}>`;
+    }).trim();
+    return { canonSrc, prefix, suffix, outerGroups, canonToOrig };
+  }
+
+  function uncanonicalizeTr(canonTr, meta) {
+    if (!meta) return canonTr;
+    const { prefix, suffix, outerGroups, canonToOrig } = meta;
+    let body = canonTr;
+    if (canonToOrig.length) {
+      body = body.replace(/<x\s+i\s*=\s*["']?(\d+)["']?\s*\/?>(\s*<\/x>)?|<(\/?)g(\d+)>/gi, (full, xi, _end, slash, gi) => {
+        if (xi !== undefined) {
+          const orig = canonToOrig[+xi];
+          return orig !== undefined ? `<x i="${orig}"></x>` : full;
+        }
+        const orig = canonToOrig[+gi];
+        return orig !== undefined ? `<${slash || ''}g${orig}>` : full;
+      });
+    }
+    for (let i = outerGroups.length - 1; i >= 0; i--) {
+      const g = outerGroups[i];
+      body = `<g${g}>${body}</g${g}>`;
+    }
+    return prefix + body + suffix;
+  }
 
   function blockOf(node, displayCache, blockCache) {
     const p = node.parentElement;
@@ -133,7 +236,7 @@
         const i = nodes.push(n) - 1;
         if (parent === unit) top.add(i);
         const d = getDisplay(n, displayCache);
-        if (d === 'none' || isBlockDisplay(n, d) || n.matches(ATOMIC) || !hasWords(n.textContent)) s += `<x i="${i}"></x>`;
+        if (d === 'none' || isBlockDisplay(n, d) || n.matches(ATOMIC) || !hasNonAtomicWords(n, displayCache)) s += `<x i="${i}"></x>`;
         else { groups.add(i); s += `<g${i}>${walk(n)}</g${i}>`; }
       }
       return s;
@@ -177,12 +280,13 @@
     const rawTexUnits = [];
     for (const u of units) {
       const { src, nodes } = serialize(u, displayCache);
-      const plain = src.replace(/<[^>]+>/g, '');
-      if (!hasWords(plain)) continue;
+      const canon = canonicalizeSrc(src);
+      const plain = canon.canonSrc.replace(/<[^>]+>/g, '');
+      if (!hasWords(plain) || isSkipPureToken(plain)) continue;
       if (getFailCount(fails, u, src) >= 3 || getFailCount(netFails, u, src) >= 4) continue;
       const rawTex = RAW_TEX.test(plain);
       if (rawTex && !includeRawTex) { rawTexUnits.push({ u, src }); continue; }
-      out.push({ u, src, nodes, rawTex });
+      out.push({ u, src, canonSrc: canon.canonSrc, canon, nodes, rawTex });
     }
     out.rawTexUnits = rawTexUnits;
     out.hadRawTex = rawTexUnits.length > 0;
@@ -296,35 +400,152 @@
     'PREVIOUS': 'НАЗАД',
     'Submit Quiz': 'Отправить тест',
     'SUBMIT QUIZ': 'ОТПРАВИТЬ ТЕСТ',
+    'Finish': 'Завершить',
+    'FINISH': 'ЗАВЕРШИТЬ',
+    'Done': 'Готово',
+    'Close': 'Закрыть',
+    'Save': 'Сохранить',
+    'Cancel': 'Отмена',
+    'Confirm': 'Подтвердить',
+    'OK': 'ОК',
+    'Yes': 'Да',
+    'No': 'Нет',
+    'Start': 'Начать',
+    'Resume': 'Продолжить',
+    'Begin': 'Начать',
+    'Retry': 'Повторить',
+    'Try Again': 'Попробовать снова',
+    'Try again': 'Попробовать снова',
     'Correct!': 'Верно!',
     'Correct': 'Верно',
     'Incorrect': 'Неверно',
     'Incorrect.': 'Неверно.',
-    'Review': 'Обзор',
+    'Incorrect!': 'Неверно!',
+    'Partially Correct': 'Частично верно',
+    'Review': 'Повторение',
+    'REVIEW': 'ПОВТОРЕНИЕ',
     'Lesson': 'Урок',
+    'LESSON': 'УРОК',
     'Quiz': 'Оценивание',
+    'QUIZ': 'ОЦЕНИВАНИЕ',
+    'Diagnostic': 'Диагностика',
     'Multistep': 'Многошаговая',
+    'MULTISTEP': 'МНОГОШАГОВАЯ',
+    'Practice': 'Практика',
+    'Learn': 'Обучение',
+    'Courses': 'Курсы',
+    'Course': 'Курс',
+    'Progress': 'Прогресс',
+    'Activity': 'Активность',
+    'Settings': 'Настройки',
+    'Profile': 'Профиль',
+    'Help': 'Помощь',
+    'Sign Out': 'Выйти',
+    'Log Out': 'Выйти',
     'Today': 'Сегодня',
     'TODAY': 'СЕГОДНЯ',
     'Yesterday': 'Вчера',
     'YESTERDAY': 'ВЧЕРА',
+    'This Week': 'На этой неделе',
+    'Last Week': 'На прошлой неделе',
+    'Daily Goal': 'Дневная цель',
+    'DAILY GOAL': 'ДНЕВНАЯ ЦЕЛЬ',
+    'Weekly Activity': 'Недельная активность',
+    'WEEKLY ACTIVITY': 'НЕДЕЛЬНАЯ АКТИВНОСТЬ',
+    'Completed Tasks': 'Выполненные задания',
+    'COMPLETED TASKS': 'ВЫПОЛНЕННЫЕ ЗАДАНИЯ',
+    'Available Tasks': 'Доступные задания',
+    'Tasks': 'Задания',
+    'Units': 'Разделы',
+    'Topics': 'Темы',
+    'Prerequisites': 'Пререквизиты',
+    'Mastered': 'Освоено',
+    'In Progress': 'В процессе',
+    'Not Started': 'Не начато',
+    'Locked': 'Закрыто',
+    'Easy': 'Лёгкая',
+    'Moderate': 'Средняя',
+    'Hard': 'Сложная',
+    'Question': 'Вопрос',
+    'Solution': 'Решение',
+    'SOLUTION': 'РЕШЕНИЕ',
+    'Hint': 'Подсказка',
+    'Show Explanation': 'Показать объяснение',
+    'Hide Explanation': 'Скрыть объяснение',
+    'Show Solution': 'Показать решение',
+    'View Solution': 'Посмотреть решение',
+    'Your Answer': 'Ваш ответ',
+    'Your answer': 'Ваш ответ',
+    'Correct Answer': 'Правильный ответ',
+    'Correct answer': 'Правильный ответ',
+    'Select an answer': 'Выберите ответ',
+    'Select all that apply': 'Выберите все подходящие варианты',
+    'Select all that apply.': 'Выберите все подходящие варианты.',
+    'Simplify your answer.': 'Упростите ответ.',
+    'Simplify completely.': 'Упростите полностью.',
+    'Give an exact answer.': 'Дайте точный ответ.',
+    'Enter an exact answer.': 'Введите точный ответ.',
+    'True': 'Верно',
+    'False': 'Неверно',
+    'None of the above': 'Ничего из перечисленного',
+    'All of the above': 'Всё перечисленное',
+    'Undefined': 'Не определено',
+    'Does not exist': 'Не существует',
+    'No solution': 'Нет решений',
+    'Infinitely many solutions': 'Бесконечно много решений',
+    'Task Complete': 'Задание выполнено',
+    'Lesson Complete': 'Урок завершён',
+    'Review Complete': 'Повторение завершено',
+    'Quiz Complete': 'Тест завершён',
+    'Great job!': 'Отличная работа!',
+    'Good job!': 'Хорошая работа!',
+    'Well done!': 'Отлично!',
+    'Keep going!': 'Продолжай в том же духе!',
+    'Loading...': 'Загрузка…',
+    'Processing...': 'Обработка…',
+    'Submitting...': 'Отправка…',
+    'Please wait...': 'Подождите…',
     'Does something look wrong?': 'Что-то выглядит неправильно?',
     'Report a content error': 'Сообщить об ошибке в содержании',
     'Report Content Error': 'Сообщить об ошибке в содержании',
     'Flag Content': 'Пожаловаться на содержимое',
     'Did you notice an error, or do you simply believe that something could be improved? Please explain below.': 'Вы заметили ошибку или просто считаете, что что-то можно улучшить? Пожалуйста, объясните ниже.',
-    'Cancel': 'Отмена',
+    'Are you sure you want to exit?': 'Вы уверены, что хотите выйти?',
+    'Are you sure you want to skip this question?': 'Вы уверены, что хотите пропустить этот вопрос?',
+    'You have unanswered questions.': 'У вас есть вопросы без ответа.',
+    'Knowledge Points': 'Баллы знаний',
+    'Estimated Completion': 'Ожидаемое завершение',
+    'Course Progress': 'Прогресс по курсу',
+    'XP Earned': 'Заработано XP',
+    'Daily XP': 'XP за день',
+    'Total XP': 'Всего XP',
+    'Edit Goal': 'Изменить цель',
+    'Change Course': 'Сменить курс',
+    'Settings & Preferences': 'Настройки',
   };
-  function localFastTranslate(src) {
+  function localFastTranslate(canonSrc) {
     if (!/^(ru|рус)/i.test(targetLang)) return null;
-    const s = src.trim();
+    const s = canonSrc.trim();
     if (FAST_UI_RU[s]) return FAST_UI_RU[s];
     let m = /^Question\s+(\d+)$/i.exec(s);
     if (m) return `Вопрос ${m[1]}`;
     m = /^Example\s+(\d+)$/i.exec(s);
     if (m) return `Пример ${m[1]}`;
+    m = /^Step\s+(\d+)$/i.exec(s);
+    if (m) return `Шаг ${m[1]}`;
+    m = /^Part\s+(\d+|[A-Z])$/i.exec(s);
+    if (m) return `Часть ${m[1]}`;
+    m = /^Unit\s+(\d+)$/i.exec(s);
+    if (m) return `Раздел ${m[1]}`;
     m = /^Quiz\s+(\d+)$/i.exec(s);
     if (m) return `Тест ${m[1]}`;
+    m = /^(\d+)\s+min(?:ute)?s?$/i.exec(s);
+    if (m) return `${m[1]} мин`;
+    m = /^~?(\d+)\s+min(?:ute)?s?\s+remaining\.?$/i.exec(s);
+    if (m) {
+      const n = Number(m[1]);
+      return `${m[1]} ${ruPlural(n, 'минута осталась', 'минуты осталось', 'минут осталось')}`;
+    }
     m = /^Completed(?:\s+at|\s*@)\s+(.+)$/i.exec(s);
     if (m) return `Завершено в ${m[1]}`;
     m = /^(<g0>)?(\d+)(<\/g0>)?\s+minutes?\s+remaining\.?$/i.exec(s);
@@ -349,6 +570,20 @@
       const b = m[4] ? `<g1>${m[5]}</g1>` : m[5];
       return `${a} из ${b} вопросов отвечено`;
     }
+    m = /^(\d+)\s+of\s+(\d+)\s+(?:topics?|lessons?)\s+completed$/i.exec(s);
+    if (m) return `${m[1]} из ${m[2]} тем завершено`;
+    m = /^Find\s+(<x i="0"><\/x>)(\.?)$/i.exec(s);
+    if (m) return `Найдите ${m[1]}${m[2]}`;
+    m = /^Evaluate\s+(<x i="0"><\/x>)(\.?)$/i.exec(s);
+    if (m) return `Вычислите ${m[1]}${m[2]}`;
+    m = /^Simplify\s+(<x i="0"><\/x>)(\.?)$/i.exec(s);
+    if (m) return `Упростите ${m[1]}${m[2]}`;
+    m = /^Solve\s+(<x i="0"><\/x>)(\.?)$/i.exec(s);
+    if (m) return `Решите ${m[1]}${m[2]}`;
+    m = /^Compute\s+(<x i="0"><\/x>)(\.?)$/i.exec(s);
+    if (m) return `Вычислите ${m[1]}${m[2]}`;
+    m = /^Differentiate\s+(<x i="0"><\/x>)(\.?)$/i.exec(s);
+    if (m) return `Продифференцируйте ${m[1]}${m[2]}`;
     return null;
   }
   const INNER_BLOCK_OR_CTRL = 'p, div, table, ul, ol, form, input, textarea, select, button, .continueButton, .button, .mq-editable-field';
@@ -358,11 +593,13 @@
     const was = mutating;
     const preRecs = !was && mo ? mo.takeRecords() : null;
     mutating = true;
+    window.__matMutating = true;
     try { return fn(); }
     finally {
       if (!was) {
         mo?.takeRecords();
         mutating = false;
+        window.__matMutating = false;
         if (preRecs && preRecs.length && enabled && preRecs.some(isRealMutation)) {
           schedule(60);
         }
@@ -426,15 +663,22 @@
     loadTimers.set(u, setTimeout(() => withMutating(() => clearLoading(u)), ttlMs));
   }
 
-  function apply(item, tr, reveal = false) {
-    const { u, src } = item;
+  function apply(item, canonTr, reveal = false) {
+    const { u, src, canonSrc, canon } = item;
+    const cacheKey = canonSrc || src;
     const wasLoading = u.classList.contains('mat-tr-loading');
     clearLoading(u);
     if (!u.isConnected) return false;
     if (isDirectActiveEdit(u)) {
-      putTrCache(src, tr);
+      putTrCache(cacheKey, canonTr);
       saveSessionCache();
       return false;
+    }
+    // Не подменяем DOM под нажатым пальцем/стилусом — дожидаемся pointerup, чтобы не съесть клик!
+    if (activePointerTarget && (u === activePointerTarget || u.contains(activePointerTarget))) {
+      putTrCache(cacheKey, canonTr);
+      deferredApplies.push([item, canonTr, reveal]);
+      return true;
     }
     const prevActive = document.activeElement;
     const restoreFocus = prevActive && prevActive !== u && u.contains(prevActive);
@@ -450,16 +694,26 @@
     nodes.forEach((n, i) => { if (!groups.has(i)) atomicSet.add(n); });
     const orig = Array.from(u.childNodes);
     const origKids = nodes.map((n, i) => (groups.has(i) ? Array.from(n.childNodes) : null));
-    const repair = getFailCount(fails, u, src) >= 1;
-    const clones = nodes.map((n) => n.cloneNode(false)); clones.top = nodes.top; clones.groups = nodes.groups;
-    const probe = build(tr, clones, repair);
+    const tr = canon ? uncanonicalizeTr(canonTr, canon) : canonTr;
+    const clones1 = nodes.map((n) => n.cloneNode(false)); clones1.top = nodes.top; clones1.groups = nodes.groups;
+    let useRepair = false;
+    let probe = build(tr, clones1, false);
+    if (!probe.complete) {
+      // Сначала пробуем безопасный top-level repair — НЕ удаляем рабочий перевод из SQLite!
+      const clones2 = nodes.map((n) => n.cloneNode(false)); clones2.top = nodes.top; clones2.groups = nodes.groups;
+      const repairedProbe = build(tr, clones2, true);
+      if (repairedProbe.complete) {
+        probe = repairedProbe;
+        useRepair = true;
+      }
+    }
     if (!probe.complete) {
       bumpFailCount(fails, u, src);
-      if (trCache.delete(src)) saveSessionCache();
-      Promise.resolve(api.runtime.sendMessage({ type: 'invalidate', sources: [src] })).catch(() => {});
+      if (trCache.delete(cacheKey)) saveSessionCache();
+      Promise.resolve(api.runtime.sendMessage({ type: 'invalidate', sources: [cacheKey] })).catch(() => {});
       return false;
     }
-    const { frag } = build(tr, nodes, repair);
+    const { frag } = build(tr, nodes, useRepair);
     const shouldReveal = (reveal || wasLoading) && u.id !== 'i1122' && u.id !== 'i919' && !u.closest('#buttonBar');
     withMutating(() => {
       u.replaceChildren(frag);
@@ -472,8 +726,8 @@
       if (shouldReveal) u.classList.add('mat-tr-reveal');
     });
     if (shouldReveal) setTimeout(() => withMutating(() => u.classList.remove('mat-tr-reveal')), 280);
-    done.set(u, { src, tr, nodes, groups, atomicSet, orig, origKids, text: ownText(u, atomicSet), repair });
-    putTrCache(src, tr);
+    done.set(u, { src, tr, nodes, groups, atomicSet, orig, origKids, text: ownText(u, atomicSet), repair: useRepair });
+    putTrCache(cacheKey, canonTr);
     saveSessionCache();
     all.add(u);
     return true;
@@ -552,13 +806,14 @@
     let tid = 0;
     try {
       const work = (async () => {
+        const keysSrc = items.map((it) => it.canonSrc || it.src);
         if (globalThis.crypto?.subtle && api.storage?.local) {
           const prefix = `t:gemini:${targetLang}:`;
-          const keys = await Promise.all(items.map((it) => sha1Hex(it.src).then((h) => prefix + h)));
+          const keys = await Promise.all(keysSrc.map((s) => sha1Hex(s).then((h) => prefix + h)));
           const cached = await api.storage.local.get(keys);
           return keys.map((k) => cached[k] ?? null);
         }
-        const res = await api.runtime.sendMessage({ type: 'cacheGet', sources: items.map((it) => it.src) });
+        const res = await api.runtime.sendMessage({ type: 'cacheGet', sources: keysSrc });
         return res?.ok ? res.t : [];
       })();
       return await Promise.race([
@@ -575,9 +830,23 @@
   async function runBatch(batch) {
     const gen = generation;
     inFlight++; render();
+    // Дедупликация одинаковых canonSrc внутри батча — 0 дублирующихся строк в Gemini API
+    const uniqueSrcs = [];
+    const srcToIdx = new Map();
+    const itemMap = [];
+    for (const b of batch) {
+      const key = b.canonSrc || b.src;
+      let idx = srcToIdx.get(key);
+      if (idx === undefined) {
+        idx = uniqueSrcs.length;
+        srcToIdx.set(key, idx);
+        uniqueSrcs.push(key);
+      }
+      itemMap.push(idx);
+    }
     try {
       const res = await Promise.race([
-        api.runtime.sendMessage({ type: 'translate', sources: batch.map((b) => b.src) }),
+        api.runtime.sendMessage({ type: 'translate', sources: uniqueSrcs }),
         new Promise((_, rej) => setTimeout(() => rej(new Error('перевод не ответил за 95 с')), 95000)),
       ]);
       if (gen !== generation) return;
@@ -585,9 +854,10 @@
       let missed = false;
       withMutating(() => {
         keepScroll(() => batch.forEach((b, i) => {
-          if (res.t[i] && enabled && b.u.isConnected) {
-            if (!apply(b, res.t[i])) missed = true;
-          } else if (!res.t[i] && b.u.isConnected) {
+          const tr = res.t[itemMap[i]];
+          if (tr && enabled && b.u.isConnected) {
+            if (!apply(b, tr)) missed = true;
+          } else if (!tr && b.u.isConnected) {
             bumpFailCount(netFails, b.u, b.src);
             missed = true;
           }
@@ -600,7 +870,7 @@
       if (gen === generation) {
         errors++; lastError = String(e.message || e); console.warn('[MA translator]', e);
         const isOffline = navigator.onLine === false;
-        const isTransient = /\b(429|503|504)\b|RESOURCE_EXHAUSTED|overloaded|timed out|таймаут|не ответил/i.test(lastError);
+        const isTransient = /\b(429|500|502|503|504)\b|RESOURCE_EXHAUSTED|overloaded|timed out|timeout|таймаут|не ответил|EOF|unexpected end|reset|abort|resolve|UnknownHost|connect|SSL|socket|broken pipe|network|Failed to fetch|Canceled/i.test(lastError);
         if (!isOffline && !isTransient) {
           batch.forEach((b) => bumpFailCount(netFails, b.u, b.src));
         }
@@ -613,6 +883,7 @@
         withMutating(() => batch.forEach((b) => { pending.delete(b.u); clearLoading(b.u); }));
         inFlight = Math.max(0, inFlight - 1);
         render();
+        scheduleIdlePrewarm();
       } else if (enabled) {
         schedule(0);
       }
@@ -640,21 +911,42 @@
       return;
     }
     const gen = generation;
-    while (inFlight < CONCURRENCY && queue.length) {
+    const maxConc = window.__matLowNet ? 1 : CONCURRENCY;
+    while (inFlight < maxConc && queue.length) {
       const batch = [];
+      const instantHits = [];
       let chars = 0;
       const firstInView = inView(queue[0].u);
-      const maxUnits = firstInView ? VIEW_UNITS : BATCH_UNITS;
-      const maxChars = firstInView ? VIEW_CHARS : BATCH_CHARS;
+      const isFirst = !didFirstBatch && firstInView;
+      const maxUnits = isFirst ? FIRST_VIEW_UNITS : (firstInView ? VIEW_UNITS : BATCH_UNITS);
+      const maxChars = isFirst ? FIRST_VIEW_CHARS : (firstInView ? VIEW_CHARS : BATCH_CHARS);
       while (queue.length) {
         const it = queue[0];
         if (!it.u.isConnected) { queue.shift(); pending.delete(it.u); clearLoading(it.u); continue; }
-        if (batch.length && (batch.length >= maxUnits || chars + it.src.length > maxChars)) break;
+        const key = it.canonSrc || it.src;
+        const cached = localFastTranslate(key) || trCache.get(key);
+        if (cached) {
+          queue.shift();
+          pending.delete(it.u);
+          instantHits.push([it, cached]);
+          continue;
+        }
+        if (batch.length && (batch.length >= maxUnits || chars + key.length > maxChars)) break;
         queue.shift();
         batch.push(it);
-        chars += it.src.length;
+        chars += key.length;
       }
-      if (batch.length) runBatch(batch).then(() => { if (gen === generation) pump(); });
+      if (instantHits.length) {
+        withMutating(() => {
+          keepScroll(() => {
+            for (const [it, tr] of instantHits) apply(it, tr, false);
+          });
+        });
+      }
+      if (batch.length) {
+        didFirstBatch = true;
+        runBatch(batch).then(() => { if (gen === generation) pump(); });
+      }
     }
   }
 
@@ -678,18 +970,43 @@
         rawTexTimer = setTimeout(() => schedule(0), 450 * (minRetry + 1));
       }
     }
-    if (!items.length) return;
+    if (!items.length) {
+      scheduleIdlePrewarm();
+      return;
+    }
 
     const missMem = [];
     const syncHits = [];
     for (const it of items) {
-      const cached = localFastTranslate(it.src) || trCache.get(it.src);
+      const key = it.canonSrc || it.src;
+      const cached = localFastTranslate(key) || trCache.get(key);
       if (cached) syncHits.push([it, cached]);
       else {
         pending.add(it.u);
         missMem.push(it);
       }
     }
+
+    // Синхронный Android RAM-кэш (<0.2 мс) прямо в первичном scan() — без ожидания async SQLite!
+    const stillMiss = [];
+    if (missMem.length && window.__matCacheGetMem) {
+      const ramHits = window.__matCacheGetMem(missMem.map((it) => it.canonSrc || it.src));
+      if (Array.isArray(ramHits)) {
+        for (let i = 0; i < missMem.length; i++) {
+          if (ramHits[i]) {
+            pending.delete(missMem[i].u);
+            syncHits.push([missMem[i], ramHits[i]]);
+          } else {
+            stillMiss.push(missMem[i]);
+          }
+        }
+      } else {
+        stillMiss.push(...missMem);
+      }
+    } else {
+      stillMiss.push(...missMem);
+    }
+
     let missed = false;
     if (syncHits.length) {
       withMutating(() => {
@@ -700,16 +1017,17 @@
         });
       });
     }
-    if (!missMem.length) {
+    if (!stillMiss.length) {
       if (missed && enabled) schedule(250);
+      else scheduleIdlePrewarm();
       return;
     }
 
-    // Сначала достаём готовое из storage.local / LruCache (~0.2–3 мс) — без шиммера и без очереди к DeepSeek
-    const hits = await lookupPersistentCache(missMem);
+    // Сначала достаём готовое из storage.local / SQLite (~0.5–3 мс) — без очереди к Gemini
+    const hits = await lookupPersistentCache(stillMiss);
     if (!enabled || gen !== generation) {
       if (gen === generation) {
-        withMutating(() => missMem.forEach((it) => { pending.delete(it.u); clearLoading(it.u); }));
+        withMutating(() => stillMiss.forEach((it) => { pending.delete(it.u); clearLoading(it.u); }));
       }
       if (gen !== generation && enabled) schedule(0);
       return;
@@ -721,7 +1039,8 @@
     const toExtend = [];
     const todo = [];
     const dead = [];
-    missMem.forEach((it, i) => {
+    const hideShimmerOnAndroid = !!window.__matAndroidInk;
+    stillMiss.forEach((it, i) => {
       if (!it.u.isConnected) { dead.push(it); return; }
       if (hits[i]) {
         toApply.push([it, hits[i]]);
@@ -733,7 +1052,7 @@
         }
         const vis = inView(it.u);
         it.vis = vis ? 1 : 0;
-        if (vis) {
+        if (vis && !hideShimmerOnAndroid) {
           if (it.u.classList.contains('mat-tr-loading')) {
             toExtend.push(it.u);
           } else {
@@ -763,11 +1082,90 @@
       }
     });
     if (missed && enabled) schedule(250);
-    if (!todo.length) return;
+    if (!todo.length) {
+      scheduleIdlePrewarm();
+      return;
+    }
 
     queue.push(...todo);
     queue.sort((a, b) => (b.vis || 0) - (a.vis || 0));
     pump();
+  }
+
+  // Фоновый idle-предперевод 1–2 следующих скрытых шагов урока/квиза + префетч /graphics/* на Android
+  let idlePrewarmTimer = 0;
+  let idlePrewarmBusy = false;
+  const prewarmedHidden = new Set();
+  const prefetchedGraphics = new Set();
+  function scheduleIdlePrewarm() {
+    if (!window.__matAndroidInk || LAZY || !enabled) return;
+    if (inFlight > 0 || queue.length > 0 || idlePrewarmBusy) return;
+    clearTimeout(idlePrewarmTimer);
+    idlePrewarmTimer = setTimeout(runIdlePrewarm, 1800);
+  }
+  async function runIdlePrewarm() {
+    idlePrewarmTimer = 0;
+    if (!window.__matAndroidInk || LAZY || !enabled || inFlight > 0 || queue.length > 0 || idlePrewarmBusy) return;
+    if (document.hidden || navigator.onLine === false) return;
+    const steps = Array.from(document.querySelectorAll('#stepsFrame div.step, #questions div.question'));
+    if (steps.length < 2) return;
+    const hiddenNext = [];
+    let sawVisible = false;
+    for (const st of steps) {
+      const vis = st.offsetWidth > 0 && st.offsetHeight > 0;
+      if (vis) { sawVisible = true; continue; }
+      if (sawVisible) {
+        hiddenNext.push(st);
+        if (hiddenNext.length >= 2) break;
+      }
+    }
+    if (!hiddenNext.length) return;
+    // Префетч картинок /graphics/* из следующих шагов (попадают в StaticAssetDiskCache!)
+    for (const st of hiddenNext) {
+      for (const img of st.querySelectorAll('img[src]')) {
+        const s = img.getAttribute('src');
+        if (s && (s.startsWith('/graphics/') || s.includes('/graphics/')) && !prefetchedGraphics.has(s)) {
+          prefetchedGraphics.add(s);
+          try { const im = new Image(); im.src = s; } catch {}
+        }
+      }
+    }
+    // Собираем текстовые блоки скрытых шагов (read-only, без DOM-мутаций)
+    const candSrcs = [];
+    let chars = 0;
+    for (const st of hiddenNext) {
+      const blocks = st.querySelectorAll('p, li, div, td, h1, h2, h3, h4');
+      for (const el of blocks) {
+        if (el.closest(ATOMIC)) continue;
+        // Берём только листовые текстовые блоки без вложенных блочных потомков
+        if (el.querySelector('p, div, table, ul, ol')) continue;
+        const { src } = serialize(el);
+        const { canonSrc } = canonicalizeSrc(src);
+        const plain = canonSrc.replace(/<[^>]+>/g, '');
+        if (!hasWords(plain) || isSkipPureToken(plain) || RAW_TEX.test(plain)) continue;
+        if (prewarmedHidden.has(canonSrc) || localFastTranslate(canonSrc) || trCache.get(canonSrc)) continue;
+        prewarmedHidden.add(canonSrc);
+        candSrcs.push(canonSrc);
+        chars += canonSrc.length;
+        if (candSrcs.length >= 12 || chars >= 2200) break;
+      }
+      if (candSrcs.length >= 12 || chars >= 2200) break;
+    }
+    if (!candSrcs.length) return;
+    const ram = window.__matCacheGetMem ? window.__matCacheGetMem(candSrcs) : null;
+    const toFetch = Array.isArray(ram) ? candSrcs.filter((_, i) => !ram[i]) : candSrcs;
+    if (!toFetch.length) return;
+    idlePrewarmBusy = true;
+    try {
+      const res = await api.runtime.sendMessage({ type: 'translate', sources: toFetch });
+      if (res?.ok && Array.isArray(res.t)) {
+        toFetch.forEach((k, i) => { if (res.t[i]) putTrCache(k, res.t[i]); });
+      }
+    } catch {
+      toFetch.forEach((k) => prewarmedHidden.delete(k));
+    } finally {
+      idlePrewarmBusy = false;
+    }
   }
 
   let timer = 0, rafId = 0, lastScanAt = 0, lastScrollAt = 0, scanning = false, rescanQueued = false;
@@ -869,10 +1267,11 @@
     for (let i = 0; i < collected.length; i++) {
       const it = collected[i];
       if (!it.rawTex) {
-        const tr = localFastTranslate(it.src) || trCache.get(it.src);
+        const key = it.canonSrc || it.src;
+        const tr = localFastTranslate(key) || trCache.get(key);
         if (tr) { toApply.push([it, tr]); continue; }
         missIdx.push(i);
-        missSrc.push(it.src);
+        missSrc.push(key);
       }
     }
 
@@ -890,13 +1289,16 @@
     }
 
     const toLoad = [];
-    for (let i = 0; i < collected.length; i++) {
-      const it = collected[i];
-      if (ramMatched.has(i)) continue;
-      if (!it.rawTex && (localFastTranslate(it.src) || trCache.get(it.src))) continue;
-      if (inView(it.u)) {
-        const m = measureLoading(it.u);
-        if (m) toLoad.push([it.u, m, it.rawTex ? 1800 : 28000]);
+    if (!window.__matAndroidInk) {
+      for (let i = 0; i < collected.length; i++) {
+        const it = collected[i];
+        if (ramMatched.has(i)) continue;
+        const key = it.canonSrc || it.src;
+        if (!it.rawTex && (localFastTranslate(key) || trCache.get(key))) continue;
+        if (inView(it.u)) {
+          const m = measureLoading(it.u);
+          if (m) toLoad.push([it.u, m, it.rawTex ? 1800 : 28000]);
+        }
       }
     }
 
@@ -1202,6 +1604,23 @@
   api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg?.type === 'toggle') toggle();
     else if (msg?.type === 'setTranslate') { if (msg.on !== enabled) toggle(); }
+    else if (msg?.type === 'retry') {
+      netFails = new WeakMap();
+      errors = 0;
+      lastError = '';
+      retryAfter = 0;
+      clearTimeout(retryTimer);
+      retryTimer = 0;
+      render();
+      if (enabled) {
+        pump();
+        schedule(0);
+      }
+    }
+    else if (msg?.type === 'setLowNet') {
+      window.__matLowNet = !!msg.on;
+      document.documentElement.classList.toggle('mat-low-net', !!msg.on);
+    }
     else if (msg?.type === 'setTheme') { if (window.__matDark?.setTheme) window.__matDark.setTheme(msg.theme); }
     else if (msg?.type === 'setDark') { if (window.__matDark && msg.on !== window.__matDark.get()) window.__matDark.toggle(); }
     else if (msg?.type === 'setDraw') { if (window.__matDraw) window.__matDraw.set(!!msg.on); }
