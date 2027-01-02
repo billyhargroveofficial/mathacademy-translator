@@ -1743,14 +1743,30 @@
     '[class*="inputContainer" i]', '[id*="answerInput" i]', '[id*="mathInput" i]',
     'table#buttonBar td#buttons > div', 'div[data-mat-w="quiz-prog"] > div',
     'table.choicesTable td:first-child > div', 'table.choicesTable tr',
-    'table.questionWidget-choicesTable tr', '.selectListFrame', '.selectListOptions',
-    '.selectListOption', 'div.selectList > div:first-child', 'div.mathIcon',
+    'table.questionWidget-choicesTable tr', '.questionWidget-choiceLetterCircle',
+    '.selectListFrame', '.selectListOptions', '.selectListOption',
+    'div.selectList > div:first-child', 'div.mathIcon',
     '[class^="matheditor-toolbar-"]', '#progressBarPreviousButton',
-    '#progressBarNextButton', '#exitButton', '.button', '.continueButton',
-    '.questionWidget-submitButton', '.questionWidget-skipButton',
+    '#progressBarNextButton', '#exitButton', '[id^="stepButton-"]',
+    '.button', '.continueButton', '.questionWidget-submitButton', '.questionWidget-skipButton',
     '.ltx_note', '.ltx_note_mark',
-    '[onclick]', '[tabindex]:not([tabindex="-1"])',
   ].join(',');
+
+  // Формулы и основные рисунки/графики: поверх них ВСЕГДА можно рисовать стилусом
+  // (даже если MathJax ставит tabindex="0", cursor: pointer или обработчик контекстного меню),
+  // если только они не находятся внутри реальной кнопки/варианта ответа/дропдауна (проверяется выше через INTERACTIVE_SEL).
+  const DRAWABLE_CONTENT_SEL = [
+    'mjx-container', '.MathJax', '.MathJax_SVG', '.MathJax_Display',
+    '.MathJax_CHTML', '.MathJax_Preview', '.MJX_Assistive_MathML',
+    'svg[aria-labelledby^="MathJax"]', 'svg[data-mat-tex]',
+    '.katex', '.katex-display', 'math',
+    '.graphic', '.questionGraphicFrame', '.questionGraphic',
+    '.exampleGraphic', '.lessonGraphic', '.explanationGraphic',
+    'figure', 'figcaption', 'img', 'canvas', 'svg',
+    '.ltx_figure', '.ltx_equation', '.ltx_eqn_table', '.ltx_Math',
+  ].join(',');
+
+  const SOFT_INTERACTIVE_SEL = '[onclick], [tabindex]:not([tabindex="-1"])';
 
   function isStructuralQuizProgPill(el) {
     if (!el || !document.getElementById('buttonBar') || !document.getElementById('questions')) return false;
@@ -1814,7 +1830,12 @@
       const p = f.parentElement;
       if (p && p !== document.body && p !== document.documentElement) {
         const candidate = p.getBoundingClientRect();
-        if (candidate.width > 0 && candidate.height > 0 && candidate.width <= 680 && candidate.height <= 180) {
+        // Только тесная рамка-обёртка самого поля ввода (не общий абзац с формулами/рисунками рядом!)
+        if (
+          candidate.width > 0 && candidate.height > 0 &&
+          candidate.width <= r.width + 36 && candidate.height <= r.height + 24 &&
+          !p.querySelector('mjx-container, .MathJax, .MathJax_SVG, img, canvas')
+        ) {
           pr = candidate;
         }
       }
@@ -1835,38 +1856,36 @@
     const cached = getVisibleEditableRects();
     if (!cached.length) return false;
 
-    // 1. Поднимаемся до 4 уровней от элемента под курсором: если это компактная рамка/квадратик вокруг поля ответа MathAcademy —
-    // сразу переключаем карандаш на курсор по всей площади квадратика, а не только в узкой полоске текста внутри.
-    let node = el;
-    for (let depth = 0; depth < 4 && node && node !== document.body && node !== document.documentElement; depth++) {
+    const onDrawable = !!(el && el.closest?.(DRAWABLE_CONTENT_SEL));
+
+    // 1. Само поле ввода или его внутренний потомок
+    if (el) {
       for (let j = 0; j < cached.length; j++) {
         const cEl = cached[j].el;
         if (!cEl.isConnected) continue;
-        if (cEl === node) return true;
-        if (node.contains(cEl)) {
-          const r = node.getBoundingClientRect();
-          if (r.width > 0 && r.height > 0 && r.width <= 680 && r.height <= 200) return true;
-        }
+        if (cEl === el || cEl.contains(el)) return true;
       }
-      node = node.parentElement;
     }
 
-    // 2. Мягкий буфер 12px вокруг видимых полей ввода / MathQuill (и их ближайшей рамки), чтобы край квадратика тоже был курсором.
+    // 2. Компактный буфер вокруг реального прямоугольника поля ввода (и его тесной рамки-обёртки).
+    // Если перо прямо на формуле/рисунке рядом с полем — буфер минимальный (3px), чтобы можно было рисовать поверх формул!
+    const padX = onDrawable ? 3 : 10;
+    const padY = onDrawable ? 3 : 8;
     for (let i = 0; i < cached.length; i++) {
       const entry = cached[i];
       if (!entry.el.isConnected) continue;
       const r = entry.r;
       if (
-        clientX >= r.left - 14 && clientX <= r.right + 14 &&
-        clientY >= r.top - 12 && clientY <= r.bottom + 12
+        clientX >= r.left - padX && clientX <= r.right + padX &&
+        clientY >= r.top - padY && clientY <= r.bottom + padY
       ) {
         return true;
       }
       const pr = entry.pr;
       if (
-        pr &&
-        clientX >= pr.left - 10 && clientX <= pr.right + 10 &&
-        clientY >= pr.top - 10 && clientY <= pr.bottom + 10
+        !onDrawable && pr &&
+        clientX >= pr.left - 6 && clientX <= pr.right + 6 &&
+        clientY >= pr.top - 6 && clientY <= pr.bottom + 6
       ) {
         return true;
       }
@@ -1891,17 +1910,19 @@
 
       if (el.closest(INTERACTIVE_SEL) || isStructuralQuizProgPill(el)) return true;
       if (isInsideAnswerInputBox(el, clientX, clientY)) return true;
+      if (el.closest(DRAWABLE_CONTENT_SEL)) return false;
 
+      const vpArea = (document.documentElement.clientWidth || 1200) * (document.documentElement.clientHeight || 800);
+      const softHit = el.closest(SOFT_INTERACTIVE_SEL);
+      if (softHit) {
+        const sr = softHit.getBoundingClientRect();
+        if (sr.width * sr.height < vpArea * 0.5) return true;
+      }
       const cur = getComputedStyle(el).cursor;
       if (cur === 'pointer') {
         const r = el.getBoundingClientRect();
         const area = r.width * r.height;
-        const vpArea = (document.documentElement.clientWidth || 1200) * (document.documentElement.clientHeight || 800);
-        if (area < vpArea * 0.7) return true;
-      }
-      if (cur === 'text') {
-        const r = el.getBoundingClientRect();
-        if (r.width <= 680 && r.height <= 200) return true;
+        if (area < vpArea * 0.5) return true;
       }
       return false;
     }
@@ -1912,35 +1933,33 @@
     const cached = getVisibleEditableRects();
     if (!cached.length) return null;
 
-    let node = el;
-    for (let depth = 0; depth < 4 && node && node !== document.body && node !== document.documentElement; depth++) {
+    const onDrawable = !!(el && el.closest?.(DRAWABLE_CONTENT_SEL));
+
+    if (el) {
       for (let j = 0; j < cached.length; j++) {
         const cEl = cached[j].el;
         if (!cEl.isConnected) continue;
-        if (cEl === node) return cEl;
-        if (node.contains(cEl)) {
-          const r = node.getBoundingClientRect();
-          if (r.width > 0 && r.height > 0 && r.width <= 680 && r.height <= 200) return cEl;
-        }
+        if (cEl === el || cEl.contains(el)) return cEl;
       }
-      node = node.parentElement;
     }
 
+    const padX = onDrawable ? 3 : 10;
+    const padY = onDrawable ? 3 : 8;
     for (let i = 0; i < cached.length; i++) {
       const entry = cached[i];
       if (!entry.el.isConnected) continue;
       const r = entry.r;
       if (
-        clientX >= r.left - 14 && clientX <= r.right + 14 &&
-        clientY >= r.top - 12 && clientY <= r.bottom + 12
+        clientX >= r.left - padX && clientX <= r.right + padX &&
+        clientY >= r.top - padY && clientY <= r.bottom + padY
       ) {
         return entry.el;
       }
       const pr = entry.pr;
       if (
-        pr &&
-        clientX >= pr.left - 10 && clientX <= pr.right + 10 &&
-        clientY >= pr.top - 10 && clientY <= pr.bottom + 10
+        !onDrawable && pr &&
+        clientX >= pr.left - 6 && clientX <= pr.right + 6 &&
+        clientY >= pr.top - 6 && clientY <= pr.bottom + 6
       ) {
         return entry.el;
       }
@@ -2901,15 +2920,17 @@
       if (el.closest(INTERACTIVE_SEL) || isStructuralQuizProgPill(el)) return true;
       checkedAnswerBox = true;
       if (isInsideAnswerInputBox(el, clientX, clientY)) return true;
+      if (el.closest(DRAWABLE_CONTENT_SEL)) return false;
+      const softHit = el.closest(SOFT_INTERACTIVE_SEL);
+      if (softHit) {
+        const sr = softHit.getBoundingClientRect();
+        if (sr.width * sr.height < layoutArea * 0.5) return true;
+      }
       const cur = getComputedStyle(el).cursor;
       if (cur === 'pointer') {
         const r = el.getBoundingClientRect();
         const area = r.width * r.height;
-        if (area < layoutArea * 0.7) return true;
-      }
-      if (cur === 'text') {
-        const r = el.getBoundingClientRect();
-        if (r.width <= 680 && r.height <= 200) return true;
+        if (area < layoutArea * 0.5) return true;
       }
       return false;
     }

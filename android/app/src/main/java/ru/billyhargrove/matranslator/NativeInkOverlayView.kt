@@ -779,16 +779,16 @@ class NativeInkOverlayView @JvmOverloads constructor(
 
     fun clearPendingStroke(strokeId: Long, urgent: Boolean = false) {
         val removedStroke: BakedPendingStroke?
-        val pendingEmptyNow: Boolean
         synchronized(pendingLock) {
             removedStroke = pendingStrokes.remove(strokeId)
             if (removedStroke != null) pendingOrder.remove(strokeId)
-            pendingEmptyNow = pendingOrder.isEmpty()
         }
         if (removedStroke != null) {
             // Highlighter strokes double-darken over dry SVG if left in multi-buffered layer;
-            // urgent clears and transitions to empty pending queue must also flush immediately.
-            val mustFlush = urgent || removedStroke.style.isHighlighter || pendingEmptyNow
+            // opaque pen strokes defer flush while a new wet stroke is actively drawing on front buffer
+            // so renderMultiBufferedLayer() never hides the active front buffer mid-stroke.
+            // When idle (!hasActiveWet && !hasActiveEraser), flushPendingLayer() always flushes immediately.
+            val mustFlush = urgent || removedStroke.style.isHighlighter
             flushPendingLayer(allowDuringActive = mustFlush)
         }
     }

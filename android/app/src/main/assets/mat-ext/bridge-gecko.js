@@ -341,7 +341,8 @@
 
   // === Early lightweight hit-test BEFORE draw.js loads ===
   if (!window.__matHitTest) {
-    const EARLY_HIT_SEL = 'a[href],button,input,textarea,select,label,summary,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],[role="switch"],[role="option"],[role="textbox"],[contenteditable="true"],[contenteditable=""],.mq-editable-field,.mq-textarea,.mq-root-block,.button,.continueButton,.questionWidget-submitButton,.questionWidget-skipButton,.questionWidget-choiceLetterCircle,[id^="stepButton-"],[onclick],[tabindex]:not([tabindex="-1"]),table#buttonBar td#buttons > div,div[data-mat-w="quiz-prog"] > div,table.choicesTable td:first-child > div,table.choicesTable tr,table.questionWidget-choicesTable tr,.selectListFrame,.selectListOptions,.selectListOption,div.selectList > div:first-child,div.mathIcon,[class^="matheditor-toolbar-"],#progressBarPreviousButton,#progressBarNextButton,#exitButton';
+    const EARLY_HIT_SEL = 'a[href],button,input,textarea,select,label,summary,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],[role="switch"],[role="option"],[role="textbox"],[contenteditable="true"],[contenteditable=""],.mq-editable-field,.mq-textarea,.mq-root-block,.button,.continueButton,.questionWidget-submitButton,.questionWidget-skipButton,.questionWidget-choiceLetterCircle,[id^="stepButton-"],table#buttonBar td#buttons > div,div[data-mat-w="quiz-prog"] > div,table.choicesTable td:first-child > div,table.choicesTable tr,table.questionWidget-choicesTable tr,.selectListFrame,.selectListOptions,.selectListOption,div.selectList > div:first-child,div.mathIcon,[class^="matheditor-toolbar-"],#progressBarPreviousButton,#progressBarNextButton,#exitButton';
+    const EARLY_DRAWABLE_SEL = 'mjx-container,.MathJax,.MathJax_SVG,.MathJax_Display,.MathJax_CHTML,.MathJax_Preview,.MJX_Assistive_MathML,svg[aria-labelledby^="MathJax"],svg[data-mat-tex],.katex,.katex-display,math,.graphic,.questionGraphicFrame,.questionGraphic,.exampleGraphic,.lessonGraphic,.explanationGraphic,figure,figcaption,img,canvas,svg,.ltx_figure,.ltx_equation,.ltx_eqn_table,.ltx_Math';
     window.__matHitTest = (u, v) => {
       try {
         if (!document.body) return true;
@@ -360,8 +361,14 @@
           if (r.width * r.height < lw * lh * 0.65) return true;
         }
         if (isStructuralQuizProgElem(el)) return true;
+        if (el.closest && el.closest(EARLY_DRAWABLE_SEL)) return false;
+        const softHit = el.closest && el.closest('[onclick],[tabindex]:not([tabindex="-1"])');
+        if (softHit) {
+          const r = softHit.getBoundingClientRect();
+          if (r.width * r.height < lw * lh * 0.5) return true;
+        }
         const cur = getComputedStyle(el).cursor;
-        if (cur === 'pointer' || cur === 'text') {
+        if (cur === 'pointer') {
           const r = el.getBoundingClientRect();
           return r.width * r.height < lw * lh * 0.5;
         }
@@ -1140,10 +1147,10 @@
         id: m.id,
       };
       if (m.tool === 'highlighter') {
-        // 0 rAF for highlighter: Kotlin registers compositor draw callback before WebRender paints dry SVG
-        postInk(replyObj);
+        // 1 rAF ensures Gecko submits the dry SVG display list to WebRender before Kotlin arms addDrawCallback
+        requestAnimationFrame(() => postInk(replyObj));
       } else {
-        // Pen waits 2 rAFs so opaque dry SVG paints before native wet overlay clears
+        // Pen waits 2 rAFs before Kotlin synchronizes clear with WebRender presentation (zero pen-lift blink)
         requestAnimationFrame(() => requestAnimationFrame(() => postInk(replyObj)));
       }
     } else if (op === 'beginNativeErase') {

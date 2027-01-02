@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MathAcademy Translator",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "Переводит уроки MathAcademy и статьи arXiv через Gemini (AI Studio) и включает тёмную тему.",
   "permissions": [
     "storage"

@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "MathAcademy Translator Android Bridge",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "Built-in GeckoView 141 extension for MathAcademy Translator Android.",
   "browser_specific_settings": {
     "gecko": {

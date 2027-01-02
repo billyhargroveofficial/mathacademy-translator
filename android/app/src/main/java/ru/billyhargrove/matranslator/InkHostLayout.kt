@@ -460,7 +460,10 @@ class InkHostLayout @JvmOverloads constructor(
             lastCompScrollAtMs = SystemClock.uptimeMillis()
             refreshSurfaceBounds(session)
             compositorValid = true
-            if (changed) hoverCachedAt = 0L
+            if (changed) {
+                hoverCachedAt = 0L
+                flushCommittedOnScroll()
+            }
             syncFusedMetrics()
         }
     }
@@ -708,13 +711,24 @@ class InkHostLayout @JvmOverloads constructor(
     }
 
     private val activeHighlightDrawCbs = ArrayList<() -> Unit>(4)
+    private val committedScrollClearCbs = ArrayList<() -> Unit>(4)
     private val activeSafetyClears = HashMap<Long, Runnable>()
 
     private fun clearHighlightDrawCallbacks() {
         val cbs = ArrayList(activeHighlightDrawCbs)
         activeHighlightDrawCbs.clear()
+        committedScrollClearCbs.clear()
         for (cancel in cbs) {
             runCatching { cancel() }
+        }
+    }
+
+    private fun flushCommittedOnScroll() {
+        if (committedScrollClearCbs.isEmpty()) return
+        val cbs = ArrayList(committedScrollClearCbs)
+        committedScrollClearCbs.clear()
+        for (flush in cbs) {
+            runCatching { flush() }
         }
     }
 
@@ -2025,51 +2039,73 @@ class InkHostLayout @JvmOverloads constructor(
         port.sendRequest(payload, idField = "reqId", timeoutMs = 450L) { resp ->
             if (resp != null && resp.optBoolean("ok", false)) {
                 val session = geckoSession
-                if (tool == "highlighter" && session != null && session.isOpen) {
-                    // Translucent highlighter: clear wet ink on the exact compositor frame after WebRender paints SVG.
+                if (session != null && session.isOpen) {
+                    // Synchronize native pending clear with GeckoView WebRender GPU presentation
+                    // for BOTH pen and highlighter so the wet/pending stroke never disappears
+                    // 1-3 frames before WebRender swaps the dry SVG onto SurfaceFlinger (zero pen-lift blink!).
+                    // - Pen (opaque): overlap with identical dry SVG is visually invisible; wait for 2 WebRender
+                    //   compositor frames (or 110ms idle fallback / immediate scroll clear) + 1 Choreographer frame.
+                    // - Highlighter (translucent): wait for 1 WebRender frame (after JS 1-rAF) or 55ms fallback.
                     // CRITICAL: Never call removeDrawCallback synchronously inside cb.run() (ConcurrentModificationException)!
+                    val isHl = tool == "highlighter"
+                    val requiredDraws = if (isHl) 1 else 2
+                    val fallbackDelayMs = if (isHl) 55L else 110L
+                    var drawCount = 0
                     var cleared = false
                     lateinit var drawCb: Runnable
                     lateinit var cancelHandle: () -> Unit
-                    val fallbackClear = Runnable {
+                    lateinit var scrollFlushHandle: () -> Unit
+                    val finishClear: (Boolean) -> Unit = { useNextAnimFrame ->
                         if (!cleared) {
                             cleared = true
                             clearSafety()
                             activeHighlightDrawCbs.remove(cancelHandle)
-                            runCatching { session.compositorController.removeDrawCallback(drawCb) }
-                            inkOverlay?.clearPendingStroke(strokeId, urgent = false)
-                        }
-                    }
-                    drawCb = Runnable {
-                        if (!cleared) {
-                            cleared = true
-                            removeCallbacks(fallbackClear)
-                            clearSafety()
+                            committedScrollClearCbs.remove(scrollFlushHandle)
                             post {
-                                activeHighlightDrawCbs.remove(cancelHandle)
                                 runCatching { session.compositorController.removeDrawCallback(drawCb) }
                             }
-                            inkOverlay?.clearPendingStroke(strokeId, urgent = false)
+                            if (useNextAnimFrame) {
+                                postOnAnimation { inkOverlay?.clearPendingStroke(strokeId, urgent = false) }
+                            } else {
+                                inkOverlay?.clearPendingStroke(strokeId, urgent = false)
+                            }
                         }
+                    }
+                    val fallbackClear = Runnable {
+                        finishClear(false)
+                    }
+                    drawCb = Runnable {
+                        if (cleared) return@Runnable
+                        if (++drawCount < requiredDraws) return@Runnable
+                        removeCallbacks(fallbackClear)
+                        finishClear(!isHl)
                     }
                     cancelHandle = {
                         if (!cleared) {
                             cleared = true
                             removeCallbacks(fallbackClear)
                             clearSafety()
+                            committedScrollClearCbs.remove(scrollFlushHandle)
                             runCatching { session.compositorController.removeDrawCallback(drawCb) }
                         }
                     }
+                    scrollFlushHandle = {
+                        removeCallbacks(fallbackClear)
+                        finishClear(false)
+                    }
                     activeHighlightDrawCbs.add(cancelHandle)
-                    postDelayed(fallbackClear, 18L)
+                    committedScrollClearCbs.add(scrollFlushHandle)
+                    postDelayed(fallbackClear, fallbackDelayMs)
                     runCatching { session.compositorController.addDrawCallback(drawCb) }.onFailure {
+                        removeCallbacks(fallbackClear)
                         activeHighlightDrawCbs.remove(cancelHandle)
+                        committedScrollClearCbs.remove(scrollFlushHandle)
                         cancelHandle()
                         inkOverlay?.clearPendingStroke(strokeId, urgent = false)
                     }
                 } else {
                     clearSafety()
-                    postOnAnimation { inkOverlay?.clearPendingStroke(strokeId, urgent = false) }
+                    postDelayed({ inkOverlay?.clearPendingStroke(strokeId, urgent = false) }, if (tool == "highlighter") 32L else 64L)
                 }
                 return@sendRequest
             }
